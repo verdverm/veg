@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/help"
-	"github.com/charmbracelet/bubbles/key"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"google.golang.org/adk/v2/session"
 
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -41,9 +41,10 @@ type Model struct {
 	width, height       int
 	subwidth, subheight int
 
-	// keymap & help
+	// keymap, help, and terminal colors
 	keymap rootKeymap
 	help   help.Model
+	isDark bool
 
 	// curr view
 	curr      tea.Model
@@ -114,6 +115,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		height: h,
 		help:   help.New(),
 		keymap: rootKeymapDefaults,
+		isDark: true,
 		err:    nil,
 
 		// curr:      sess,
@@ -122,6 +124,8 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		currIdx:   0,
 		// sess:      sess,
 	}
+
+	m.help.Styles = help.DefaultStyles(m.isDark)
 
 	switch view {
 	case "list":
@@ -149,7 +153,7 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return m.runTick()
+	return tea.Batch(m.runTick(), tea.RequestBackgroundColor)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -168,23 +172,28 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case TickMsg:
 		// Return your Every command again to loop.
 		//
-		// The tick drives redraws for asynchronous updates: agent events
-		// arrive on a goroutine that mutates the model directly (chat.go
-		// event loop), which does NOT trigger a bubbletea Update/View cycle.
-		// Keeping the tick alive makes the TUI poll-and-redraw so new
-		// messages show up without the user resizing the window.
+		// The tick supplements redrawMsg values sent by agent-event
+		// goroutines, keeping periodic redraws alive without direct model
+		// mutation from those goroutines.
 		tickCmd = m.runTick()
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
 		m.width = msg.Width - 1
 		m.currDims()
-		newCurr, cmd := m.curr.Update(msg)
-		m.curr = newCurr
+		_, cmd := m.curr.Update(msg)
 		// include tickCmd so the redraw loop survives resizes
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
-	case tea.KeyMsg:
+	case tea.BackgroundColorMsg:
+		m.isDark = msg.IsDark()
+		m.help.Styles = help.DefaultStyles(m.isDark)
+		applyTheme(m.isDark)
+		if m.chat != nil {
+			m.chat.applyTheme(m.isDark)
+		}
+
+	case tea.KeyPressMsg:
 		// handle normally
 		// TODO, mode the input from list to this model, moves us towards a shared setup and possibility for bloomberg like UX
 		switch {
@@ -223,8 +232,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.currDims()
-		newCurr, cmd := m.curr.Update(msg)
-		m.curr = newCurr
+		_, cmd := m.curr.Update(msg)
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
 	// We handle errors just like any other message
@@ -237,12 +245,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// the current view so it can re-render, and tickCmd is returned so the
 	// periodic redraw loop keeps running
 	m.currDims()
-	newCurr, cmd := m.curr.Update(msg)
-	m.curr = newCurr
+	_, cmd := m.curr.Update(msg)
 	return m, tea.Sequence(cmd, mainCmd, tickCmd)
 }
 
-func (m *Model) View() string {
+func (m *Model) View() tea.View {
 	doc := strings.Builder{}
 
 	// header row
@@ -287,9 +294,11 @@ func (m *Model) View() string {
 
 	// main view
 	curr := m.curr.View()
-	doc.WriteString(curr)
+	doc.WriteString(curr.Content)
 
-	return doc.String()
+	view := tea.NewView(doc.String())
+	view.AltScreen = true
+	return view
 }
 
 func (m *Model) updateCurr(i int) {

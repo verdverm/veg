@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/textarea"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/glamour"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
@@ -46,13 +46,15 @@ func initialChatModel(root *Model) *chatModel {
 	ta.SetWidth(width)
 	ta.SetHeight(CHAT_INPUT_HEIGHT)
 
-	// Remove cursor line styling
-	ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
+	taStyles := textarea.DefaultStyles(root.isDark)
+	// Remove cursor line styling.
+	taStyles.Focused.CursorLine = lipgloss.NewStyle()
+	ta.SetStyles(taStyles)
 
 	ta.ShowLineNumbers = false
 	vh := height - ta.Height() - CHAT_HEIGHT_TRIM_LENGTH
 
-	vp := viewport.New(width, vh)
+	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(vh))
 	vp.SetContent(`Welcome to the chat room!
 Type a message and press Enter to send.`)
 
@@ -86,8 +88,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		vpCmd tea.Cmd
 	)
 
-	m.viewport.Height = m.root.subheight - m.textarea.Height() - CHAT_HEIGHT_TRIM_LENGTH
-	m.viewport.Width = m.root.subwidth
+	m.viewport.SetHeight(m.root.subheight - m.textarea.Height() - CHAT_HEIGHT_TRIM_LENGTH)
+	m.viewport.SetWidth(m.root.subwidth)
 	m.textarea.SetWidth(m.root.subwidth)
 
 	if m.textarea.Focused() {
@@ -98,7 +100,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	glam, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(m.viewport.Width),
+		glamour.WithWordWrap(m.viewport.Width()),
 	)
 	m.markglam = glam
 
@@ -133,7 +135,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
 		switch {
 		case key.Matches(msg, m.keymap.info):
@@ -331,7 +333,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(tiCmd, vpCmd)
 }
 
-func (m *chatModel) View() string {
+func (m *chatModel) View() tea.View {
 	if m.textarea.Focused() {
 		m.textarea.Prompt = m.agentStyle.Render("┃ ")
 	} else {
@@ -347,7 +349,13 @@ func (m *chatModel) View() string {
 	)
 
 	ws := m.chatStyle.Width((m.root.subwidth - windowStyle.GetHorizontalFrameSize()))
-	return ws.Render(s)
+	return tea.NewView(ws.Render(s))
+}
+
+func (m *chatModel) applyTheme(isDark bool) {
+	styles := textarea.DefaultStyles(isDark)
+	styles.Focused.CursorLine = lipgloss.NewStyle()
+	m.textarea.SetStyles(styles)
 }
 
 func (m *chatModel) refresh() {
@@ -428,5 +436,5 @@ func (m *chatModel) updateChatStatus() {
 func (m *chatModel) updateMessagesFromEvents() {
 	messages := renderMessages(m.root.subwidth, m.root.session)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
-	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width).Render(content))
+	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))
 }

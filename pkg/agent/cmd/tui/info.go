@@ -6,10 +6,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type infoModel struct {
@@ -26,7 +26,7 @@ func initialInfoModel(root *Model) *infoModel {
 	width, height := root.subwidth, root.subheight
 	tabs := []string{"info", "msgs", "files", "state"}
 	vh := height - 6
-	vp := viewport.New(width, vh)
+	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(vh))
 
 	return &infoModel{
 		root:     root,
@@ -41,13 +41,13 @@ func (m *infoModel) Init() tea.Cmd {
 }
 
 func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.viewport.Height = m.root.subheight - 6
-	m.viewport.Width = m.root.subwidth - 2
+	m.viewport.SetHeight(m.root.subheight - 6)
+	m.viewport.SetWidth(m.root.subwidth - 2)
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.renderTab()
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, m.keymap.back):
 			m.root.clearSession()
@@ -79,16 +79,7 @@ func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-var (
-	docStyle         = lipgloss.NewStyle()
-	highlightText    = lipgloss.AdaptiveColor{Light: "#a77ef8", Dark: "#a083fa"}
-	highlightColor   = lipgloss.AdaptiveColor{Light: "#874BFD", Dark: "#7D56F4"}
-	inactiveTabStyle = lipgloss.NewStyle().Border(lipgloss.NormalBorder()).Padding(0, 1)
-	activeTabStyle   = inactiveTabStyle.Foreground(highlightText).BorderForeground(highlightColor)
-	windowStyle      = lipgloss.NewStyle().BorderForeground(highlightColor).Padding(1, 1).Align(lipgloss.Left).Border(lipgloss.NormalBorder())
-)
-
-func (m *infoModel) View() string {
+func (m *infoModel) View() tea.View {
 	doc := strings.Builder{}
 
 	var renderedTabs []string
@@ -119,7 +110,7 @@ func (m *infoModel) View() string {
 	doc.WriteString(row)
 	doc.WriteString("\n")
 	doc.WriteString(windowStyle.Render(m.viewport.View()))
-	return docStyle.Render(doc.String())
+	return tea.NewView(docStyle.Render(doc.String()))
 }
 
 func (m *infoModel) renderTab() {
@@ -139,7 +130,7 @@ func (m *infoModel) renderTab() {
 			content = m.renderTabMessages()
 		}
 	}
-	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width).Render(content))
+	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))
 	// ws := windowStyle.Width((width - windowStyle.GetHorizontalFrameSize()))
 	// return ws.Render(content)
 }

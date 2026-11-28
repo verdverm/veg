@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/table"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/table"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/consts"
 	"google.golang.org/adk/v2/session"
@@ -95,7 +95,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 
 	switch msg := msg.(type) {
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		// if the input is focused*
 		if m.input.Focused() {
 			switch {
@@ -187,14 +187,14 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *listModel) View() string {
+func (m *listModel) View() tea.View {
 	t := baseStyle.Render(m.table.View()) + "\n"
 
 	switch m.mode {
 	case "sort":
-		return fmt.Sprintf("%s\n%s", m.input.View(), t)
+		return tea.NewView(fmt.Sprintf("%s\n%s", m.input.View(), t))
 	default:
-		return t
+		return tea.NewView(t)
 	}
 }
 

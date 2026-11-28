@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui"
@@ -26,7 +26,7 @@ func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(m, tea.WithAltScreen())
+	p := tea.NewProgram(m)
 
 	// wire the program into the model so background goroutines (agent
 	// events) can request redraws via p.Send

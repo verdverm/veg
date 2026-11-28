@@ -8,7 +8,13 @@ Repository baseline: `e4758a6` (2026-11-28). Upstream facts and versions were
 checked against the Go module proxy and tagged package sources during this
 review.
 
-The TUI still uses Charm v1 directly. Neither dialog is implemented, and no
+Implementation status: the Charm v2 baseline upgrade is complete at the reviewed
+versions, including declarative views, background-color handling, and component
+API migrations. `go install ./cmd/veg` and `veg version` pass. The `ctrl+p` and
+`ctrl+t` dialogs remain unimplemented. The baseline descriptions below are
+retained as the upgrade reference.
+
+At the repository baseline, the TUI used Charm v1 directly. Neither dialog is implemented, and no
 Charm v2 upgrade has started. The old repository porting pipeline is no longer
 used. Any upgrade will be made through focused edits to the current source;
 the archived files under `port/00-initial/` are historical material, not an
