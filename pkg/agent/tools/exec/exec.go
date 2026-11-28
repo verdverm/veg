@@ -8,7 +8,6 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
 
-	"github.com/kr/pretty"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
 
@@ -42,7 +41,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 }
 
 func execError(err error) ExecResult {
-	fmt.Println("EXEC.error:", err)
+	// fmt.Println("EXEC.error:", err) // the error is returned to the LLM; printing here clobbers the TUI
 	return ExecResult{Status: "error", Error: err.Error()}
 }
 
@@ -50,7 +49,8 @@ func Exec(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("%s:%s", ctx.AgentName(), input.Script[:min(42, len(input.Script))])
-		fmt.Printf("%s:%s\n", name, k)
+		_ = k // debug key, kept for future logging
+		// fmt.Printf("%s:%s\n", name, k)
 
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -76,7 +76,7 @@ func Exec(name, description string) (tool.Tool, error) {
 
 		// return exec results
 		final := ExecResult{Status: status, ExitCode: resp.ExitCode, Stdout: resp.Stdout, Stderr: resp.Stderr}
-		fmt.Printf("final: %#+v\n", pretty.Formatter(final))
+		// fmt.Printf("final: %#+v\n", pretty.Formatter(final))
 		return final, nil
 	}
 	return functiontool.New(functiontool.Config{

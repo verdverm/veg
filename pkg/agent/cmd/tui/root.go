@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"maps"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +23,10 @@ import (
 type (
 	errMsg error
 )
+
+// redrawMsg is sent from the agent-event goroutine through the bubbletea
+// program so that new messages/events are rendered on the UI thread.
+type redrawMsg struct{}
 
 type ViewModel interface {
 	init(root *Model)
@@ -71,6 +76,24 @@ type Model struct {
 	currModel  string
 	currEnv    string
 	currDir    string
+
+	// program is set by the cmd layer before p.Run(), enabling Send from
+	// background goroutines (see sendRedraw)
+	program *tea.Program
+}
+
+// SetProgram wires the running tea.Program into the model. Must be called
+// before p.Run() so background goroutines can push redrawMsg values.
+func (m *Model) SetProgram(p *tea.Program) {
+	m.program = p
+}
+
+// sendRedraw asks the bubbletea event loop for an Update/View cycle so that
+// freshly loaded session data gets rendered. Safe to call from goroutines.
+func (m *Model) sendRedraw() {
+	if m.program != nil {
+		m.program.Send(redrawMsg{})
+	}
 }
 
 var views = []string{"list", "chat", "info"}
@@ -144,7 +167,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// This is needed so that ticks act like intervals and we have a polling sync like mechanism
 	case TickMsg:
 		// Return your Every command again to loop.
-		// tickCmd = m.runTick()
+		//
+		// The tick drives redraws for asynchronous updates: agent events
+		// arrive on a goroutine that mutates the model directly (chat.go
+		// event loop), which does NOT trigger a bubbletea Update/View cycle.
+		// Keeping the tick alive makes the TUI poll-and-redraw so new
+		// messages show up without the user resizing the window.
+		tickCmd = m.runTick()
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
@@ -152,7 +181,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.currDims()
 		newCurr, cmd := m.curr.Update(msg)
 		m.curr = newCurr
-		return m, tea.Sequence(cmd, mainCmd)
+		// include tickCmd so the redraw loop survives resizes
+		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
 	case tea.KeyMsg:
 		// handle normally
@@ -160,8 +190,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case key.Matches(msg, m.keymap.add):
 			if (m.currName == "chat" && m.chat != nil && !m.chat.textarea.Focused()) || (m.currName == "list" && !m.list.input.Focused()) {
-				// m.createSession()
 				m.updateCurrName("chat")
+				if err := m.createSession(); err != nil {
+					// createSession sets m.err, but show it also in the message slot
+					m.msg = "session create failed: " + err.Error()
+				}
+				if m.chat != nil {
+					m.chat.refresh()
+				}
 				m.chat.textarea.Focus()
 				return m, tea.Sequence(mainCmd)
 			}
@@ -187,7 +223,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 		m.currDims()
-		_, cmd := m.curr.Update(msg)
+		newCurr, cmd := m.curr.Update(msg)
+		m.curr = newCurr
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
 	// We handle errors just like any other message
@@ -196,7 +233,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	return m, tea.Sequence(mainCmd)
+	// all remaining messages (TickMsg, redrawMsg, ...) are forwarded to
+	// the current view so it can re-render, and tickCmd is returned so the
+	// periodic redraw loop keeps running
+	m.currDims()
+	newCurr, cmd := m.curr.Update(msg)
+	m.curr = newCurr
+	return m, tea.Sequence(cmd, mainCmd, tickCmd)
 }
 
 func (m *Model) View() string {
@@ -339,13 +382,28 @@ func (m *Model) currDims() {
 func (m *Model) createSession() error {
 	m.clearSession()
 
+	// default the environment to the current working directory when the
+	// user has not set a dir or a named env. The exec/filesys agent tools
+	// hard-require a Dagger environ in state "currEnv", so every session
+	// must have one attached at creation time.
+	srcUri := m.currDir
+	if srcUri == "" && m.currEnv == "" {
+		d, err := filepath.Abs(".")
+		if err != nil {
+			m.err = err
+			return err
+		}
+		srcUri = "file://" + d
+	}
+
 	session, err := common.SessionCreate(m.R.Ctx, m.AR, common.CreatePayload{
 		User:    consts.VEG_DEFAULT_USER,
+		Title:   m.currTitle,
 		Agent:   m.currAgent,
 		Model:   m.currModel,
 		EnvName: m.currEnv,
 		Environ: &environ.EnvironCreateOptions{
-			SrcUri: m.currDir,
+			SrcUri: srcUri,
 		},
 	})
 	if err != nil {
@@ -391,17 +449,37 @@ func (m *Model) delSession(sid string) error {
 	return nil
 }
 
+// setState persists a session-level setting (e.g. agent, model, envName)
+// into the session state as a state-delta event, so that reloading the
+// session (or the automatic reload after each message) restores the same
+// values. No-op when there is no active session.
+func (m *Model) setState(key string, val any) {
+	if m.session == nil {
+		return
+	}
+	err := common.SessionStatePut(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, m.currSid, key, val)
+	if err != nil {
+		m.err = fmt.Errorf("failed to set state %q: %w", key, err)
+	}
+}
+
 func (m *Model) setSession(session session.Session) error {
 	m.session = session
 	m.currSid = session.ID()
 
+	state := maps.Collect(session.State().All())
+
+	// reset all session-sourced settings to their defaults (empty), then
+	// restore any values present in the session state. The state is the
+	// single source of truth: values not stored in the session fall back
+	// to the defaults, and are only non-empty when explicitly persisted
+	// via setState (e.g. $agent/$model/$env commands, session creation).
 	m.currSessTitle = ""
 	m.currAgent = ""
 	m.currModel = ""
 	m.currEnv = ""
 	m.currDir = ""
 
-	state := maps.Collect(session.State().All())
 	if v, ok := state["title"]; ok {
 		m.currSessTitle = v.(string)
 	}
@@ -414,11 +492,18 @@ func (m *Model) setSession(session session.Session) error {
 	if v, ok := state["envName"]; ok {
 		m.currEnv = v.(string)
 	}
-	// this is probably wrong
+	// initEnv is stored with two shapes: the in-memory session returned
+	// from Create holds the original *environ.EnvironCreateOptions struct,
+	// while a session loaded from the DB holds a JSON-decoded map.
+	// Handle both and extract the source URI.
 	if v, ok := state["initEnv"]; ok {
-		vm := v.(map[string]any)
-		if vd, ok := vm["srcUri"]; ok {
-			m.currDir = vd.(string)
+		switch vm := v.(type) {
+		case *environ.EnvironCreateOptions:
+			m.currDir = vm.SrcUri
+		case map[string]any:
+			if vd, ok := vm["srcUri"].(string); ok {
+				m.currDir = vd
+			}
 		}
 	}
 

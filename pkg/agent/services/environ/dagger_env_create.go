@@ -9,7 +9,6 @@ import (
 	"cuelang.org/go/cue"
 	dagger "dagger.io/dagger/core"
 	"github.com/google/uuid"
-	"github.com/kr/pretty"
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
@@ -37,7 +36,7 @@ type EnvironCreateOptions struct {
 // 1. srcUri is files (typically from the outside via a ref, extract just the files from a oci://...)
 // 2. fromUri is containers (outside and everything inside)
 func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err error) {
-	fmt.Printf("fs.Create.input: %#+v\n", pretty.Formatter(opts))
+	// fmt.Printf("fs.Create.input: %#+v\n", pretty.Formatter(opts))
 
 	// setup container for consistency, `FROM scratch` if not set
 	c := le.dag.Container().WithEnvVariable("BUSTED_CACHE", time.Now().Local().String())
@@ -69,9 +68,9 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	} else if opts.FromUri != "" {
 		furi, err := url.Parse(opts.FromUri)
 		if err != nil {
-			fmt.Println("error:", err)
+			// fmt.Println("error:", err)
 		} else {
-			fmt.Println("  furi:", furi.Scheme, furi.Host, furi.Path, furi.Query())
+			// fmt.Println("  furi:", furi.Scheme, furi.Host, furi.Path, furi.Query())
 		}
 
 		switch furi.Scheme {
@@ -82,7 +81,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 			// dagger/buildkit doesn't like docker.io in the FROM value?
 			from = strings.TrimPrefix(from, "docker.io/")
-			fmt.Println("from:", from)
+			// fmt.Println("from:", from)
 
 			// FROM that image
 			c, err = c.From(from).Sync(le.ctx)
@@ -115,9 +114,9 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		// get source filesystem
 		suri, err := url.Parse(opts.SrcUri)
 		if err != nil {
-			fmt.Println("error:", err)
+			// fmt.Println("error:", err)
 		} else {
-			fmt.Println("  suri:", suri.Scheme, suri.Host, suri.Path, suri.Query())
+			// fmt.Println("  suri:", suri.Scheme, suri.Host, suri.Path, suri.Query())
 		}
 
 		var d *dagger.Directory
@@ -151,7 +150,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			if err != nil {
 				return "", fmt.Errorf("while fetching source image: %w", err)
 			}
-			fmt.Println("filsys from:", opts.SrcUri)
+			// fmt.Println("filsys from:", opts.SrcUri)
 
 		default:
 			if err != nil {
@@ -175,7 +174,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 	}
 
-	fmt.Printf("sf.createSession.opts.final: %#+v\n", pretty.Formatter(opts))
+	// fmt.Printf("sf.createSession.opts.final: %#+v\n", pretty.Formatter(opts))
 	name := opts.Name
 	if name == "" {
 		name = opts.SrcUri
@@ -195,9 +194,9 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	}
 
 	// persist
-	fmt.Println("saving as:", envUri)
+	// fmt.Println("saving as:", envUri)
 	err = le.persistEnviron(envUri, tEnv, c)
-	fmt.Println("saved:", envUri, err)
+	// fmt.Println("saved:", envUri, err)
 
 	return envUri, err
 }

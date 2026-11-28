@@ -2,18 +2,18 @@ We are working on a large port, read AGENTS.md and NOTES.md for context.
 
 Major porting tasks:
 
-- update ADK for given code
-- port docs, change tech stack
-- port tests (that make sense), get running in CI
-- CUE SDKs for Dagger and ADK (more thorough / accurate)
+- [x] update ADK for given code
+- [ ] port docs, change tech stack
+- [ ] port tests (that make sense), get running in CI
+- [ ] CUE SDKs for Dagger and ADK (more thorough / accurate)
 
 Major port-porting tasks:
 
-- refactor `veg` agentic subsystem
-- rewrite the TUI
-- embed/port `gdb` (separate project)
-- integrate SpiceDB for permissions, especially agents
-- regenerate AGENTS.md for project and core dependencies
+- [ ] refactor `veg` agentic subsystem
+- [ ] rewrite the TUI
+- [ ] embed/port `gdb` (separate project)
+- [ ] integrate SpiceDB for permissions, especially agents
+- [ ] regenerate AGENTS.md for project and core dependencies
 
 ## Update ADK
 

@@ -13,7 +13,7 @@ func (R *Runtime) InitServices() error {
 	// // open comms to the db
 	dia := sqlite.Open(config.Veg.DatabaseConn)
 
-	fmt.Printf("db: %v | %v\n", dia, config.Veg.DatabaseConn)
+	// fmt.Printf("db: %v | %v\n", dia, config.Veg.DatabaseConn)
 
 	db, err := gorm.Open(dia, &gorm.Config{})
 	if err != nil {

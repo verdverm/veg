@@ -14,7 +14,6 @@ models: [string]~(n, _): {
 }
 
 models: {
-  "gemma-4":   { id: "gemma4:31b",     baseurl: "http://nitrogen-lan:11434/v1"}
-  "qwen-3.6": { id: "qwen3.6:35b-a3b", baseurl: "http://nitrogen-lan:11434/v1"}
+  "primary":   { id: "primary",     baseurl: "http://192.168.4.26:31604/v1"}
 }
 

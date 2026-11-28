@@ -152,7 +152,7 @@ func (le *localEnviron) ReadFile(envUri, path string, diff bool) (string, error)
 }
 
 func (le *localEnviron) ReadDirectory(envUri, path string, diff bool) (*DirList, error) {
-	fmt.Println("le.ReadDirectory.input", envUri, path, diff)
+	// fmt.Println("le.ReadDirectory.input", envUri, path, diff)
 	d, err := le.getDagDir(envUri, diff)
 	if err != nil {
 		return nil, fmt.Errorf("while getting base fs(%s): %s %v %w", envUri, path, diff, err)
@@ -172,13 +172,13 @@ func (le *localEnviron) ReadDirectory(envUri, path string, diff bool) (*DirList,
 	if path == "" {
 		path = ruri.Query().Get("path")
 	}
-	fmt.Println("le.ReadDirectory.vars", ruri, path, diff)
+	// fmt.Println("le.ReadDirectory.vars", ruri, path, diff)
 
 	envEntries, err := d.Directory(path).Entries(le.ctx)
 	if err != nil {
 		return nil, fmt.Errorf("while listing directory(%s): %w", path, err)
 	}
-	fmt.Println("le.ReadDirectory.envEntries", envEntries)
+	// fmt.Println("le.ReadDirectory.envEntries", envEntries)
 
 	entries := []DirEntry{}
 	for _, e := range envEntries {
@@ -195,7 +195,7 @@ func (le *localEnviron) ReadDirectory(envUri, path string, diff bool) (*DirList,
 			}
 		}
 
-		fmt.Printf("le.ReadDirectory.entry: path=%q real=%q isDir=%v\n", path, realPath, ok)
+		// fmt.Printf("le.ReadDirectory.entry: path=%q real=%q isDir=%v\n", path, realPath, ok)
 		entries = append(entries, DirEntry{Name: e, Dir: ok})
 	}
 
@@ -292,26 +292,26 @@ func (le *localEnviron) Watch(envUri, path string, excludes []string, recursive 
 }
 
 func (le *localEnviron) DiffDirectory(prevUri, nextUri string) (*DiffInfo, error) {
-	fmt.Printf("le.DiffDirectory: prev=%s next=%s\n", prevUri, nextUri)
+	// fmt.Printf("le.DiffDirectory: prev=%s next=%s\n", prevUri, nextUri)
 	if prevUri == "" {
 		prevUri = ReplaceTag(nextUri, "0")
 	}
 
 	_, prev, err := le.LookupEnviron(prevUri)
 	if err != nil {
-		fmt.Println("dirdiff.lookup.prev.error:", err)
+		// fmt.Println("dirdiff.lookup.prev.error:", err)
 		return nil, fmt.Errorf("while looking up environment(%s): %w", prevUri, err)
 	}
 
 	prevDir := prev.Directory(".")
 	_, next, err := le.LookupEnviron(nextUri)
 	if err != nil {
-		fmt.Println("dirdiff.lookup.next.error:", err)
+		// fmt.Println("dirdiff.lookup.next.error:", err)
 		return nil, fmt.Errorf("while looking up environment(%s): %w", nextUri, err)
 	}
 	nextDir := next.Directory(".")
 
-	fmt.Println("le.DiffDirectory: calculating changes", prevUri, nextUri)
+	// fmt.Println("le.DiffDirectory: calculating changes", prevUri, nextUri)
 	changes := nextDir.Changes(prevDir)
 
 	addpaths, err := changes.AddedPaths(le.ctx)
@@ -329,7 +329,7 @@ func (le *localEnviron) DiffDirectory(prevUri, nextUri string) (*DiffInfo, error
 		return nil, fmt.Errorf("while getting DelPaths(%s): %w", nextUri, err)
 	}
 
-	fmt.Printf("le.DiffDirectory: paths count: add=%d mod=%d del=%d\n", len(addpaths), len(modpaths), len(delpaths))
+	// fmt.Printf("le.DiffDirectory: paths count: add=%d mod=%d del=%d\n", len(addpaths), len(modpaths), len(delpaths))
 
 	// gather current files
 	diffFiles := make(map[string]string)
@@ -363,7 +363,7 @@ func (le *localEnviron) DiffDirectory(prevUri, nextUri string) (*DiffInfo, error
 		diffFiles[fp] = f
 	}
 
-	fmt.Println("le.DiffDirectory: generating patch")
+	// fmt.Println("le.DiffDirectory: generating patch")
 	pfile := changes.AsPatch()
 	patch, err := pfile.Contents(le.ctx)
 	if err != nil {

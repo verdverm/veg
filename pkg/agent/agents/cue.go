@@ -416,7 +416,7 @@ func RenderInstructionsWithNameAndState(cfg *config.Config, agt config.Agent, na
 		return "", err
 	}
 
-	debugPrintData(data)
+	// debugPrintData(data)
 
 	// render instruction (first time) to get length
 	b, err := t.Render(data)

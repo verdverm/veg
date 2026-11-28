@@ -64,7 +64,7 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 
 		// calculate our real key
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		// Get environ
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -73,7 +73,7 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 		}
 
 		// TODO path shenanigans
-		fmt.Printf("%s:%s @ %s\n", name, k, currUri)
+		// fmt.Printf("%s:%s @ %s\n", name, k, currUri)
 
 		// Read file content
 		content, err := environ.Client().ReadFile(currUri, input.Path, false)
@@ -110,7 +110,7 @@ func FilesysList(name, description string) (tool.Tool, error) {
 		}
 
 		// TODO path shenanigans
-		fmt.Printf("%s:%s @ %s\n", name, input.Path, currUri)
+		// fmt.Printf("%s:%s @ %s\n", name, input.Path, currUri)
 
 		// Get directory list
 		dirList, err := environ.Client().ReadDirectory(currUri, input.Path, false)
@@ -230,7 +230,7 @@ type FilesysEditArgs struct {
 func FilesysEdit(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysEditArgs) (FilesysResult, error) {
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		fmt.Printf("fsEdit.key: %s:%s\n", name, k)
+		// fmt.Printf("fsEdit.key: %s:%s\n", name, k)
 
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -274,7 +274,7 @@ func FilesysWrite(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysWriteArgs) (FilesysResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -405,9 +405,9 @@ func FilesysDel(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
 		// calculate our real key
 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		fmt.Printf("%s:%s\n", name, f)
+		// fmt.Printf("%s:%s\n", name, f)
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)

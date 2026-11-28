@@ -108,6 +108,31 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case redrawMsg:
+		// an agent event arrived (sent by the event goroutine). Reload the
+		// session and re-render here, on the UI thread, so the new message
+		// shows up without a resize or tick.
+		if m.root.session != nil {
+			err := m.root.loadSession(m.root.currSid)
+			if err != nil {
+				m.root.err = err
+				return m, nil
+			}
+			m.updateMessagesFromEvents()
+			m.updateChatStatus()
+			m.viewport.GotoBottom()
+
+			// surface any errors from the agent turn
+			if sess := m.root.asession; sess != nil {
+				select {
+				case err := <-sess.ErrorChan:
+					m.root.err = err
+				default:
+				}
+			}
+		}
+		return m, nil
+
 	case tea.KeyMsg:
 		// m.root.msg = msg.String()
 		switch {
@@ -148,18 +173,21 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							} else {
 								m.root.currAgent = parts[1]
 							}
+							m.root.setState("agent", m.root.currAgent)
 						case "model":
 							if len(parts) == 1 {
 								m.root.currModel = ""
 							} else {
 								m.root.currModel = parts[1]
 							}
+							m.root.setState("model", m.root.currModel)
 						case "env":
 							if len(parts) == 1 {
 								m.root.currEnv = ""
 							} else {
 								m.root.currEnv = parts[1]
 							}
+							m.root.setState("envName", m.root.currEnv)
 						case "dir":
 							if len(parts) == 1 {
 								m.root.currDir = ""
@@ -207,6 +235,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.root.currAgent = p.Agent
 							m.root.currModel = p.Model
 							m.root.currEnv = p.Env
+							m.root.setState("agent", m.root.currAgent)
+							m.root.setState("model", m.root.currModel)
+							m.root.setState("envName", m.root.currEnv)
 							if strings.HasPrefix(p.Dir, ".") || strings.HasPrefix(p.Dir, "/") {
 								d, err := filepath.Abs(p.Dir)
 								if err != nil {
@@ -224,7 +255,10 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							if len(parts) == 2 {
 								m.root.currTitle = parts[1]
 							}
-							m.root.createSession()
+							if err := m.root.createSession(); err != nil {
+								m.root.err = err
+								return m, nil
+							}
 
 						// modify state
 						case "state":
@@ -264,32 +298,13 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 						m.textarea.Reset()
 
-						// call loadSession on new events so we get all the info
+						// listen for agent events, request a redraw on each one.
+						// the actual session reload + render happens in the
+						// redrawMsg handler below, on the UI thread.
 						go func() {
 							sess := m.root.asession
-							// every time we get an event...
 							for _ = range sess.EventChan {
-								// fmt.Println("event:", e.Author, e.ID)
-								// load the full lasest (being lazy, but also don't have to deal with state deltas and updates)
-								// we should send the latest state back or make a func/api for returning session details w/o event list (between list & get today)
-								err := m.root.loadSession(m.root.currSid)
-								if err != nil {
-									// fmt.Println("sess.ChatLoop.error:", err)
-									m.root.err = err
-									continue
-								}
-
-								m.updateMessagesFromEvents()
-								m.updateChatStatus()
-
-								// look for any errors
-								select {
-								case err := <-sess.ErrorChan:
-									// fmt.Println("sess.ErrorChat:", err)
-									m.root.err = err
-								default:
-								}
-								// fmt.Println("loop around")
+								m.root.sendRedraw()
 							}
 						}()
 					} else {

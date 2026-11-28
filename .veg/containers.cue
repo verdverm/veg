@@ -65,11 +65,11 @@ ctr: {
 
 			// tools for agents
 			_packs.tool.github.cli,
-			_packs.tool.agents.lsp2mcp,
+			// _packs.tool.agents.lsp2mcp,
 
 			// add a bunch of tools (from packs)
 			_packs.containers.docker.cli.install,
-			_packs.containers.dagger.cli.install,
+			// _packs.containers.dagger.cli.install,
 			_packs.containers.cosign.cli.install,
 			_packs.containers.buildah.cli.install,
 			_packs.containers.dive.cli.install,

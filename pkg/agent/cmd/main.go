@@ -28,6 +28,10 @@ func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	}
 	p := tea.NewProgram(m, tea.WithAltScreen())
 
+	// wire the program into the model so background goroutines (agent
+	// events) can request redraws via p.Send
+	m.SetProgram(p)
+
 	if _, err := p.Run(); err != nil {
 		return err
 	}

@@ -36,7 +36,7 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 	}
 
 	// maybe attach an environment
-	if pe.FromUri == "" && payload.EnvName != "" {
+	if pe.FromUri == "" && (payload.EnvName != "" || pe.SrcUri != "") {
 		// fmt.Println("searching for env:", payload.EnvName)
 		for _, e := range ar.GetAgenticConfig().Environs {
 			// fmt.Printf(" ? %#+v\n", e)

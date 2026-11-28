@@ -19,7 +19,7 @@ type CacheResult struct {
 }
 
 func cacheError(key string, err error) CacheResult {
-	fmt.Println("ERROR:", key, err)
+	// fmt.Println("ERROR:", key, err) // the error is returned to the LLM; printing here clobbers the TUI
 	return CacheResult{Key: key, Status: "error", Error: err.Error()}
 }
 
@@ -27,9 +27,9 @@ func CacheRemove(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheRemoveArgs) (CacheResult, error) {
 		// calculate our real key
 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Key)
-		fmt.Printf("%s:%s\n", name, f)
+		// fmt.Printf("%s:%s\n", name, f)
 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		//
 		// Add nil to State ("delete", update)
@@ -61,7 +61,7 @@ func CacheWrite(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheWriteArgs) (CacheResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		//
 		// update state
@@ -90,7 +90,7 @@ type CacheEditArgs struct {
 func CacheEdit(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheEditArgs) (CacheResult, error) {
 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		fmt.Printf("%s:%s\n", name, k)
+		// fmt.Printf("%s:%s\n", name, k)
 
 		//
 		// Get from State

@@ -12,7 +12,7 @@ agents: [string]~(n,_): {
   @agentic(agent)
 
   name: string | *n
-  model: string | *"qwen-3.6"
+  model: string | *"primary"
   description: string
   instruction: string
   // globalInstruction: string
@@ -28,7 +28,7 @@ agents: [string]~(n,_): {
 agents: veggie: {
   description: string | *"Veggie, a general assistant helpful for any task"
   instruction: string | *"agents/veggie.md"
-  model: "qwen-3.6"
+  // model: "qwen-3.6"
   // model: "gemma-4"
   tools: [
     "cache_put",
