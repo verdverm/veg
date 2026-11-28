@@ -1,5 +1,9 @@
 We are working on a large port, read AGENTS.md and NOTES.md for context.
 
+## Next
+
+## Tasks
+
 Major porting tasks:
 
 - [x] update ADK for given code
@@ -14,6 +18,12 @@ Major port-porting tasks:
 - [ ] embed/port `gdb` (separate project)
 - [ ] integrate SpiceDB for permissions, especially agents
 - [ ] regenerate AGENTS.md for project and core dependencies
+
+Side quests:
+
+- [ ] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
+- [ ] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
+- [ ] support vim input / mode
 
 ## Update ADK
 
