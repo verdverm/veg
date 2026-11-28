@@ -1,124 +1,264 @@
 # Charm v2 Report
 
-What the "v2-line" update of the charm stack looks like, and what it means for
-the veg TUI (`pkg/agent/cmd/tui`) and the two side quests (ctrl+p menu dialog,
-ctrl+t session-history tree). Facts verified against the module proxy and the
-published sources (2026-02), not from memory.
+This report describes the Charm v2 stack, the changes required for the veg TUI,
+and the two planned chat dialogs: `ctrl+p` for a menu and `ctrl+t` for session
+history. It is an upgrade reference, not an implementation report.
+
+Repository baseline: `e4758a6` (2026-11-28). Upstream facts and versions were
+checked against the Go module proxy and tagged package sources during this
+review.
+
+The TUI still uses Charm v1 directly. Neither dialog is implemented, and no
+Charm v2 upgrade has started. The old repository porting pipeline is no longer
+used. Any upgrade will be made through focused edits to the current source;
+the archived files under `port/00-initial/` are historical material, not an
+input or regeneration mechanism for this work.
 
 ## TL;DR
 
-- No project was renamed, but Charm moved its **publish paths** to a vanity
-  domain: **`charm.land`**. All v2 modules live there; the `github.com/charmbracelet/*`
-  v2 paths fail with a module-path mismatch.
-- The v2 generation is real and tagged, not vaporware: bubbletea v2.2.0,
-  bubbles v2.2.2, lipgloss v2.1.1, huh v2.0.3, glamour v2.2.0.
-- Bubbles v2 **now ships a first-party `tree` component** - that removes the
-  third-party dependency question for the ctrl+t side quest.
-- bubbletea v2 is built on `charmbracelet/ultraviolet` (cell-buffer renderer,
-  layered rendering, synchronized output). That is the mechanism behind real
-  overlay dialogs.
-- Upgrade is mechanical: there is a shipped `UPGRADE_GUIDE_V2.md` in
-  `charm.land/bubbles/v2` (it even says it is written for LLM-assisted
-  migration). veg's TUI surface is small (chat.go, list.go, dash.go, info.go,
-  msgs.go, styles.go, keymaps.go, root.go), so a v1 -> v2 port is a modest
+- Charm's v2 modules use the **`charm.land`** vanity domain. The corresponding
+  `github.com/charmbracelet/*` v2 module paths are not valid substitutes.
+- The verified v2 versions are Bubble Tea v2.2.0, Bubbles v2.2.2, Lip Gloss
+  v2.1.1, Huh v2.0.3, and Glamour v2.0.1. The earlier reference to Glamour
+  v2.2.0 was incorrect; that tag does not exist.
+- Bubbles v2 includes a first-party `tree` component, removing the need for a
+  third-party tree dependency for the session-history dialog.
+- Bubble Tea v2 uses Ultraviolet for cell-buffer rendering and synchronized
+  output. Lip Gloss v2 provides layers and composition for positioned overlays.
+  These APIs make overlays cleaner, but veg must still implement dialog state,
+  placement, input routing, and composition.
+- The upgrade is focused but not merely an import rewrite. All TUI `View`
+  methods change return type, alternate-screen setup becomes declarative, key
+  events and component sizing change, and styles need explicit light/dark
+  handling.
+- Expected source scope is `pkg/agent/cmd/tui/` plus the Bubble Tea setup in
+  `pkg/agent/cmd/main.go` and `pkg/agent/cmd/chat.go`. Agent, session, and ADK
+  behavior should remain unchanged.
 
-## Versions (as of 2026-02)
+## Current repository context
 
-| v1 (veg today) | v2 line (charm.land) |
-|---|---|
-| bubbletea v1.3.10 | `charm.land/bubbletea/v2` v2.2.0 |
-| bubbles v1.0.0 | `charm.land/bubbles/v2` v2.2.2 |
-| lipgloss v1.1.1-dev | `charm.land/lipgloss/v2` v2.1.1 |
-| huh (indirect) v1.0.0 | `charm.land/huh/v2` v2.0.3 |
-| glamour v0.10.0 | `charm.land/glamour/v2` v2.2.0 |
-| - | `charm.land/bubbles/v2/tree` (new, first-party) |
-| - | ultraviolet (bubbletea v2's renderer, via github.com/charmbracelet) |
+Recent commits affect the baseline that an upgrade must preserve:
 
-Only the core bubbles/lipgloss/bubbletea/huh moved to charm.land so far;
-support libs (`x/ansi`, `ultraviolet`, `colorprofile`, ...) still publish under
-`github.com/charmbracelet/*`. A v2 go.mod therefore mixes both paths.
+- `06522d4` upgraded the agent runtime to ADK v2 and adjusted related TUI event
+  imports. It did not upgrade Charm.
+- `d3d327d` fixed session creation and state persistence. It also added
+  `Model.SetProgram`, `Program.Send(redrawMsg{})`, UI-thread session reloads,
+  message forwarding to the active view, and redraw-loop handling. An upgrade
+  must preserve this event flow rather than restore direct model mutation from
+  the agent-event goroutine.
+- `e4758a6` added this report and grouped the initial repository port assets
+  under `port/00-initial/`. Current development edits the repository directly
+  and does not rerun that porting process.
+
+The active TUI consists of eight files under `pkg/agent/cmd/tui/`: `chat.go`,
+`list.go`, `dash.go`, `info.go`, `msgs.go`, `styles.go`, `keymaps.go`, and
+`root.go`. The two command entrypoints construct programs with
+`tea.WithAltScreen()` and connect them to the root model with `SetProgram`.
+
+The existing `a`, `m`, `e`, and `o` chat bindings are placeholders for other
+UI work. There are currently no `ctrl+p` or `ctrl+t` bindings or dialog models.
+
+## Versions
+
+| Component | Current direct dependency | Verified v2 release |
+|---|---|---|
+| Bubble Tea | `github.com/charmbracelet/bubbletea` v1.3.10 | `charm.land/bubbletea/v2` v2.2.0 |
+| Bubbles | `github.com/charmbracelet/bubbles` v1.0.0 | `charm.land/bubbles/v2` v2.2.2 |
+| Lip Gloss | `github.com/charmbracelet/lipgloss` v1.1.1-dev pseudo-version | `charm.land/lipgloss/v2` v2.1.1 |
+| Huh | `github.com/charmbracelet/huh` v1.0.0, indirect | `charm.land/huh/v2` v2.0.3 |
+| Glamour | `github.com/charmbracelet/glamour` v0.10.0 | `charm.land/glamour/v2` v2.0.1 |
+| Tree | No Bubbles tree in v1 | `charm.land/bubbles/v2/tree` in Bubbles v2.2.2 |
+
+The module graph already mixes v1 and v2 Charm packages. Dagger's `idtui`
+brings in `charm.land/glamour/v2` v2.0.1 and `charm.land/lipgloss/v2` v2.0.5
+indirectly, while the veg TUI imports the v1 packages directly. Ultraviolet
+and Huh v1 are also present indirectly through that path. Their presence does
+not mean the veg TUI has been upgraded.
+
+Support libraries such as `github.com/charmbracelet/x/ansi`, Ultraviolet, and
+`colorprofile` retain their `github.com/charmbracelet/*` paths. A v2 `go.mod`
+therefore legitimately mixes both domains.
 
 ## Import path changes
 
 ```go
-// v1 (today)
+// v1
 "github.com/charmbracelet/bubbletea"
 "github.com/charmbracelet/bubbles/textarea"
 "github.com/charmbracelet/lipgloss"
+"github.com/charmbracelet/glamour"
 
 // v2
 tea "charm.land/bubbletea/v2"
 "charm.land/bubbles/v2/textarea"
 "charm.land/lipgloss/v2"
+"charm.land/glamour/v2"
 ```
 
-`x/ansi` imports inside charm sources become `github.com/charmbracelet/x/ansi`
-(still), so a sed sweep must be path-aware: `charmbracelet/bubbletea ->
-charm.land/bubbletea/v2`, etc., but leave the support libs alone.
+Import rewrites must be limited to the modules being upgraded. In particular,
+they must not rewrite support-library imports such as
+`github.com/charmbracelet/x/ansi`.
 
-## Key breaking changes relevant to veg's TUI
+Bubbles v2, Bubble Tea v2, and Lip Gloss v2 are companion upgrades and should
+be updated together. Use a coherent, reviewed version set rather than changing
+one component independently.
 
-From `UPGRADE_GUIDE_V2.md` in bubbles v2 (skimmed; full per-component sections
-exist for cursor, filepicker, help, list, paginator, progress, spinner,
-stopwatch, table, textarea, textinput, timer, viewport):
+## Required changes in veg
 
-1. `tea.KeyMsg` -> `tea.KeyPressMsg` (v2 event model; also new
-   `ReleaseMsg`/text events).
-2. Exported `Width`/`Height` fields -> `SetWidth`/`SetHeight` +
-   `Width()`/`Height()` methods. veg touches `ta.SetWidth`, `vp.SetWidth`, and
-   `m.Width`/`m.Height` patterns everywhere (every `Update` resize branch).
-3. `DefaultKeyMap` variables -> functions: `textarea.DefaultKeyMap()`,
-   `list.DefaultKeyMap()`, etc. Affects veg's `keymaps.go` defaults if we
-   derive from bubble keymaps.
-4. Textarea styles restructured: `ta.FocusedStyle.CursorLine` ->
-   `ta.Styles.Focused...`; `DefaultStyles(isDark bool)`. chat.go uses exactly
-   the old form.
-5. `AdaptiveColor` -> `LightDark` with an `isDark bool` (or `compat` package
-   for a quick port). styles.go uses colors; check for AdaptiveColor usage.
-6. lipgloss v2: `lipgloss.NewStyle()` largely unchanged; colorprofile-aware
-   rendering moves into the program. `lipgloss.Place` still exists for
-   centering.
-7. bubbletea v2 `NewProgram` same shape; renderer is ultraviolet; supports
-   synchronized output and querying terminal capabilities.
+The following items come from the tagged Bubble Tea, Bubbles, Lip Gloss, and
+Glamour v2 upgrade guides and are mapped to current veg call sites.
 
-## Impact on the side quests
+### 1. Declarative views and alternate-screen setup
 
-### ctrl+p menu dialog
+Every model used through the current `tea.Model` interface has a `View() string`
+method. In Bubble Tea v2 the interface requires `View() tea.View`.
 
-On v1 we were choosing between `huh` v1 (indirect dep today) and a
-lipgloss-boxed `bubbles/list` with no true overlay. On v2:
+This affects `root.go`, `chat.go`, `list.go`, `dash.go`, and `info.go`. String
+content can be wrapped with `tea.NewView(content)`. The root view must also set
+`AltScreen = true`, replacing `tea.WithAltScreen()` in both
+`pkg/agent/cmd/main.go` and `pkg/agent/cmd/chat.go`.
 
-- `charm.land/huh/v2` v2.0.3 is a direct, current dep - a select/form dialog
-  themed with lipgloss v2, matching the stack.
-- ultraviolet's layered rendering under bubbletea v2 makes a real floating
-  dialog (menu over chat) feasible without swapping the whole view state.
-- Recommendation unchanged in spirit: a dialog view state in the chat model
-  backed by `huh` select (with its built-in filtering) is the smallest correct
-  build.
+The direct upgrade is to return `tea.View` from each model and compose child
+`Content` deliberately in the root. Keeping child rendering as string helpers
+would also require decoupling their update methods from `tea.Model`. The current
+`curr tea.Model` field makes this a cross-file interface change, not an isolated
+root-model edit.
 
-### ctrl+t session history tree
+`tea.NewProgram` and `Program.Send` still exist, so the recent redraw mechanism
+can remain. Its containing view and program options still require the changes
+above.
 
-- v1: no first-party tree; we were facing `evertras/bubble-tree` (third-party)
-  or an indented `bubbles/list` delegate.
-- v2: `charm.land/bubbles/v2/tree` exists (Model + Node, Open/Close/IsOpen,
-  per-node styles, selection). A session -> turn -> message/event tree maps
-  directly onto `*tree.Node` children. This becomes the recommended option -
-  first-party, expand/collapse built in, consistent keybinding style.
+### 2. Key events
 
-## Migration shape for veg
+Change `case tea.KeyMsg:` to `case tea.KeyPressMsg:` in `root.go`, `chat.go`,
+`list.go`, `dash.go`, and `info.go` when handling ordinary key presses.
+`tea.KeyMsg` is now an interface covering both presses and releases.
 
-- Mechanical (sed/`go fix`-style): import path rewrite across
-  `pkg/agent/cmd/tui` plus the `charm.land` module additions to go.mod.
-- Hand edits (small, per-file): KeyMsg->KeyPressMsg, Width/Height accessors,
-  textarea style struct, glamour v2 (`charm.land/glamour/v2`, same API
-  surface for the dark renderer chat.go uses), light/dark color handling.
-- Pin exact versions since the v2 API is still moving (huh v2 and
-  bubbletea v2 minor versions keep landing).
-- The current TUI keeps working on v1, so the v2 port can be done on its own
-  timeline without touching agent behavior - it is a render-layer change
-  only.
+The current code primarily uses `msg.String()` and `key.Matches`, so its key
+handling is otherwise close to v2. Code that later accesses key fields must use
+`Code`, `Text`, and `Mod` instead of the v1 `Type`, `Runes`, and `Alt` fields.
 
-## Scratch verification
+### 3. Viewport construction and dimensions
 
-Verified by resolving the v2 modules against the module proxy and reading
-the published sources; no repo files were changed for this report.
+`viewport.New(width, height)` becomes either:
+
+```go
+viewport.New(viewport.WithWidth(width), viewport.WithHeight(height))
+```
+
+or `viewport.New()` followed by `SetWidth` and `SetHeight`.
+
+This affects constructors in `chat.go`, `dash.go`, and `info.go`. Direct
+viewport assignments such as
+`m.viewport.Width = ...` and `m.viewport.Height = ...` become setters, and
+reads such as `m.viewport.Width` become `m.viewport.Width()`.
+
+The root model's own lowercase `width` and `height` fields are unrelated and do
+not need accessor changes. The table already uses `SetWidth` and `SetHeight` in
+v1, so those calls remain valid.
+
+### 4. Textarea and text input APIs
+
+`chat.go` must replace:
+
+```go
+ta.FocusedStyle.CursorLine = lipgloss.NewStyle()
+```
+
+with the corresponding `ta.Styles.Focused.CursorLine` assignment.
+
+`DefaultKeyMap` variables became functions for several components, including
+`textarea` and `textinput`. Current veg keymaps define their own bindings and do
+not derive from those defaults, so there is no required `keymaps.go` edit for
+this item today. New component customizations must use the function form.
+
+### 5. Light/dark styles
+
+`info.go` defines two `lipgloss.AdaptiveColor` values. Lip Gloss v2 moves that
+compatibility type to `lipgloss/v2/compat` and replaces the root-package pattern
+with explicit `lipgloss.LightDark(isDark)` selection.
+
+Bubble Tea v2 can request the terminal background and deliver a
+`tea.BackgroundColorMsg`. That is the preferred approach inside the event loop.
+The `compat` package is a quicker compatibility option, but performs blocking
+terminal detection outside the Bubble Tea event loop and does not detect remote
+client backgrounds over SSH.
+
+Help and other component defaults no longer auto-adapt in the same way. Apply
+`help.DefaultStyles(isDark)` and equivalent component styles where preserving
+light/dark behavior matters.
+
+### 6. Glamour
+
+Glamour v2 retains the APIs used by `chat.go` and `msgs.go`:
+`NewTermRenderer`, `WithStylePath("dark")`, and `WithWordWrap(width)`. The direct
+change for those call sites is therefore the import path.
+
+Glamour v2 removes automatic style detection and color-profile options. veg
+already selects the dark style explicitly and does not use those removed
+options. Bubble Tea v2 handles terminal color downsampling for rendered output.
+
+## Dialog implications
+
+### `ctrl+p` menu dialog
+
+Huh v2 is a suitable direct dependency for a select/form-based menu and includes
+filtering support. It does not provide the surrounding chat-dialog behavior for
+free.
+
+The implementation still needs:
+
+- a `ctrl+p` binding and chat-level dialog state;
+- focus and input routing between the textarea, background view, and dialog;
+- cancel, submit, and resize behavior;
+- explicit positioning and composition over the chat view.
+
+Lip Gloss v2 layers, `Compositor`, and `Canvas` provide the composition
+primitives. They improve overlay rendering but do not replace the state and
+input work above. A Huh select is a reasonable choice for the eventual menu;
+a small custom menu may be simpler for the initial "hello from menu" task.
+
+### `ctrl+t` session-history tree
+
+Bubbles v2's `tree` package provides `Model` and `Node`, selection,
+expand/collapse behavior, and per-node styling. This is now the preferred tree
+UI primitive over `evertras/bubble-tree` or a manually indented list.
+
+The component does not derive history structure automatically. veg must map its
+session events into nodes, decide how turns and event types are grouped, retain
+stable session/event identifiers for selection, and define what selecting a
+message or event does. Dialog state, input routing, resizing, and overlay
+composition are shared requirements with `ctrl+p`.
+
+## Upgrade approach
+
+Work directly in the current source tree. Do not use the archived repository
+port scripts.
+
+1. Upgrade Bubble Tea, Bubbles, and Lip Gloss together, then update the direct
+   Glamour import to v2.0.1.
+2. Convert all view implementations and alternate-screen setup as one coherent
+   change so every model continues to satisfy `tea.Model`.
+3. Update key messages, viewport construction/accessors, textarea styles, and
+   light/dark handling at the call sites listed above.
+4. Preserve session creation, persisted state deltas, UI-thread session reloads,
+   `Program.Send` redraws, and periodic redraw behavior from `d3d327d`.
+5. Validate the upgraded baseline before implementing either dialog.
+6. Add shared dialog state/composition first, then build `ctrl+p` and `ctrl+t` on
+   that foundation.
+
+The upgrade should remain confined to the terminal UI and its two command
+entrypoints. It is not an agent-runtime or ADK migration.
+
+## Verification sources
+
+Checked during this review:
+
+- current `go.mod`, `go.sum`, TUI source, and recent Git history;
+- Go module-proxy version lists and tagged module source;
+- `UPGRADE_GUIDE_V2.md` in Bubble Tea v2.2.0, Bubbles v2.2.2, Lip Gloss v2.1.1,
+  and Glamour v2.0.1;
+- Bubbles v2.2.2 `tree` source and Huh v2.0.3 select/filtering source.
+
+This was a documentation review. No Charm dependencies or Go source files were
+changed.

@@ -23,7 +23,9 @@ Side quests:
 
 - [ ] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
 - [ ] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
-- [ ] support vim input / mode
+- [ ] (tui): support vim input / mode
+- [ ] (adk/tui): support streaming response (write thinking to chat)
+- [ ] (adk): stream file writes so we get partial if it hangs up in the middle
 
 ## Update ADK
 
