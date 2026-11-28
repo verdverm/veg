@@ -11,11 +11,11 @@ import (
 
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
-	"google.golang.org/adk/agent"
-	"google.golang.org/adk/agent/llmagent"
-	"google.golang.org/adk/model"
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/agenttool"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/agent/llmagent"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/agenttool"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
@@ -273,7 +273,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, c *llmagent.Config) {
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
-		func(ctx agent.CallbackContext, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
+		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
 			// 	fmt.Printf("ModelError.%s: %s\n", ctx.AgentName(), llmResponseError)
 			// }
@@ -282,14 +282,14 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 	}
 
 	c.BeforeAgentCallbacks = []agent.BeforeAgentCallback{
-		func(ctx agent.CallbackContext) (*genai.Content, error) {
+		func(ctx agent.Context) (*genai.Content, error) {
 			// fmt.Printf("\nBAC.%s\n", ctx.AgentName())
 			return nil, nil
 		},
 	}
 
 	c.BeforeModelCallbacks = []llmagent.BeforeModelCallback{
-		func(ctx agent.CallbackContext, req *model.LLMRequest) (*model.LLMResponse, error) {
+		func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
 			// fmt.Printf("\nBMC.%s\n", ctx.AgentName())
 
 			// This next section is all about making sure the state is in a good place
@@ -346,7 +346,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 	}
 
 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
-		func(ctx tool.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
 			// fmt.Printf("\nBTC.%s.%s\n", ctx.AgentName(), t.Name())
 			return nil, nil
 		},
@@ -357,21 +357,21 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 	//
 
 	c.AfterToolCallbacks = []llmagent.AfterToolCallback{
-		func(ctx tool.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
+		func(ctx agent.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
 			// fmt.Printf("\nATC.%s.%s %v\n", ctx.AgentName(), t.Name(), err)
 			return result, err
 		},
 	}
 
 	c.AfterModelCallbacks = []llmagent.AfterModelCallback{
-		func(ctx agent.CallbackContext, res *model.LLMResponse, err error) (*model.LLMResponse, error) {
+		func(ctx agent.Context, res *model.LLMResponse, err error) (*model.LLMResponse, error) {
 			// fmt.Printf("\nAMC.%s %v\n", ctx.AgentName(), err)
 			return res, err
 		},
 	}
 
 	c.AfterAgentCallbacks = []agent.AfterAgentCallback{
-		func(ctx agent.CallbackContext) (*genai.Content, error) {
+		func(ctx agent.Context) (*genai.Content, error) {
 			// fmt.Printf("\nAAC.%s\n", ctx.AgentName())
 			return nil, nil
 		},

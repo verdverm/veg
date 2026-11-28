@@ -83,7 +83,7 @@ func upgradeAttrs[T any](node *Node[T], label string) bool {
 				node.Veg.Flow.Pool.Make = true
 				c, err := strconv.Atoi(parts[1])
 				if err != nil {
-					fmt.Println("warning: unable to parse %q to int", parts[1])
+					fmt.Printf("warning: unable to parse %q to int\n", parts[1])
 
 				} else {
 					node.Veg.Flow.Pool.Number = c

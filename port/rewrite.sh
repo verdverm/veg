@@ -178,7 +178,7 @@ for f in $CUEFILES; do
   sed -i '' -e 's|\$hof|$veg|g' -e 's|[[:<:]]hofmods[[:>:]]|vegmods|g' "$f"
 done
 
-# .veg files: package veg (half-done rebrand in source) collides with root package veg -> import cycle
+# .veg files: package veg collides with root package veg -> import cycle
 for f in $(find .veg -type f -name '*.cue'); do
   sed -i '' 's|^package veg$|package config|' "$f"
 done
@@ -236,10 +236,44 @@ for f in $GAFILES; do
   sed -i '' -e '/ga\.SendCommandPath/d' "$f"
 done
 
+# ---------- ADK: google.golang.org/adk -> google.golang.org/adk/v2 ----------
+# Mechanical import sweep. go.mod/go.sum are handled by the dependency patch
+# (0008) plus the single go mod tidy at the end of this script.
+for f in $TARGETS; do
+  [ -f "$f" ] || continue
+  sed -i '' -E -e 's|google.golang.org/adk/(v2/)?|google.golang.org/adk/v2/|g' "$f"
+done
+
+# module-level rewrites: copy.sh resets go.mod from the hof sources, so the
+# module path and local replaces are renamed here, not patched.
+sed -i '' \
+  -e 's|^module github.com/hofstadter-io/hof$|module github.com/verdverm/veg|' \
+  -e 's|github.com/hofstadter-io/hof/lib/|github.com/verdverm/veg/pkg/|g' \
+  go.mod
+
+# port toolchain decisions: Go 1.27.4, CUE v0.18.0-rc.4
+sed -i '' \
+  -e 's|^go 1.24.4$|go 1.27.4|' \
+  -e 's|cuelang.org/go v0.15.4|cuelang.org/go v0.18.0-rc.4|' \
+  go.mod
+
+# ADK v2 module swap
+sed -i '' \
+  -e 's|google.golang.org/adk v0.3.0|google.golang.org/adk/v2 v2.8.0|' \
+  -e 's|replace google.golang.org/adk => ../adk$|replace google.golang.org/adk/v2 => ../adk2|' \
+  go.mod
+
+# dagger distconsts replace points into the renamed tree
+sed -i '' 's|\./lib/env/incept/distconsts|./pkg/env/incept/distconsts|' go.mod
+
+# ADK v2: vertex/Gemini model path removed; upstream openaimodel replaces the
+# hand-written adapter (the openai.go rewrite is hand-work, patch 0008)
+rm -f pkg/agent/models/vertex.go
+
 # ---------- patches: post-rewrite hand edits, applied in order ----------
-# A clean copy applies every new source hunk. On re-runs, --forward skips
-# patches already present in files copy.sh does not reset (go.mod/go.sum).
-# Genuine failed hunks are fatal; ignored previously-applied hunks are not.
+# Every input copy.sh resets (now including go.mod/go.sum) is fresh hof state,
+# so each run applies all source hunks cleanly. Genuine failed hunks are fatal;
+# ignored previously-applied hunks are not.
 shopt -s nullglob
 for p in "$DST"/port/patches/*.patch; do
   echo "patching $(basename "$p")"
@@ -262,6 +296,10 @@ for p in "$DST"/port/patches/*.patch; do
   fi
 done
 rm -f "$DST/port/patches/.rejects"
-find "$DST" \( -name '*.orig' -o -name '*.rej' \) -not -path '*/port/patches/orig/*' -delete
+
+# ---------- derive module state: go.sum and transitive indirects ----------
+# go.sum is a generated file. Dependency patches carry only the intentional
+# pins in go.mod; tidy settles everything else deterministically.
+go mod tidy
 
 echo "rewrite done"

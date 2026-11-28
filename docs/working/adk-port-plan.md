@@ -1,6 +1,16 @@
 # ADK Port - Plan
 
+Status: IMPLEMENTED (phases 0-2, 4 complete; phase 3 runtime validation with a live gateway remains). Implementation summary below; original plan retained for reference.
+
 Goal: replace the patched `google.golang.org/adk v0.3.0` dependency (`../adk`) with `google.golang.org/adk/v2 v2.8.0` (`../adk2`), retaining only the SDK changes required by veg. Investigation and API details are in `docs/working/adk-port-report.md`.
+
+## Implementation summary
+
+- adk2 patch: Clone/Splice added to `session.Service`; full in-memory implementations; compile stubs for `session/database`, `session/vertexai`, and the REST fakes. No adk2 test changes.
+- Module: `google.golang.org/adk/v2 v2.8.0`, `replace => ../adk2`. Dagger bumped to `v1.0.0-beta.30` (forced by adk2's otel v1.47 requirement); single bump in `0006-dagger-v1.patch` including the engine image const.
+- Pipeline: `0008-adk-v2.patch` carries all hand edits (models rewrite, vertex removal, artifact plumbing removal, runner options, session-service v2 port, CUE config). go.mod/go.sum reset from the hof sources by `copy.sh`; module-level rewrites are mechanical in `rewrite.sh`; `go.sum` derived by one `go mod tidy` at the end.
+- Session service: v2 event shape persisted (IsolationScope, Routes, RequestedInput, Output, NodeInfo), `ErrNotFound` wrapping, event-ID assignment, Clone/Splice, partial accumulation. Deliberate deviation from upstream: partial events are persisted for crash durability; the final event finalizes them.
+- Validation done: full pipeline runs clean (no rejected hunks), `go build ./...`, `go install ./cmd/veg`, session service tests. Remaining: phase 3 runtime validation through a live gateway (streaming, tools, MCP, Clone/Splice over REST/WS).
 
 ## Decisions
 

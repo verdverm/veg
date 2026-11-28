@@ -1,6 +1,6 @@
 # ADK Port - Investigation Report
 
-Status: investigation complete; implementation pending. The implementation sequence is in `docs/working/adk-port-plan.md`.
+Status: implementation complete for phases 0-2 and 4; see the summary in `docs/working/adk-port-plan.md`. Phase 3 runtime validation with a live gateway remains. The investigation below is retained as reference.
 
 ## Baseline
 

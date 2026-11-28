@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/labstack/echo/v4"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"github.com/verdverm/veg/pkg/consts"
-	"github.com/labstack/echo/v4"
 )
 
 type fsPayload struct {

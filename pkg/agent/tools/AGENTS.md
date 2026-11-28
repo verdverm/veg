@@ -13,7 +13,7 @@ File manipulation tools interacting with the agent's environment (`environ.Clien
 ```go
 // Example: FilesysRead
 func FilesysRead(name, description string) (tool.Tool, error) {
-    handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
+    handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
         // ... gets content from environ.Client().ReadFile ...
         return FilesysResult{Path: input.Path, Status: "ok"}, nil
     }

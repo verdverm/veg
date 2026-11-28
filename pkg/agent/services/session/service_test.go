@@ -26,8 +26,8 @@ import (
 	"google.golang.org/genai"
 	"gorm.io/gorm"
 
-	"google.golang.org/adk/model"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 )
 
 func Test_databaseService_Create(t *testing.T) {
@@ -725,7 +725,7 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 			wantEventCount: 1, // Expect 1 event
 		},
 		{
-			name:  "agent partial events are still ignored",
+			name:  "agent partial events are persisted for durability",
 			setup: serviceDbWithData,
 			session: &localSession{
 				appName:   "app1",
@@ -743,12 +743,20 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 				appName:   "app1",
 				userID:    "user1",
 				sessionID: "session1",
-				events:    []*session.Event{},
+				events: []*session.Event{
+					{
+						ID:     "agent_partial",
+						Author: "agent",
+						LLMResponse: model.LLMResponse{
+							Partial: true,
+						},
+					},
+				},
 				state: map[string]any{
 					"k1": "v1",
 				},
 			},
-			wantEventCount: 0,
+			wantEventCount: 1,
 		},
 	}
 	for _, tt := range tests {

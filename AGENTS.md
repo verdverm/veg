@@ -64,9 +64,9 @@ Per-package keep/drop details: NOTES.md section 0 and 8.
 - CLI codegen: hand-port the generated cmd files for now; the hofmod-cli copy already exists in hof at `catalogs/gen/cli` - port it and rewrite its imports so self-codegen works again
 - CLI keep-list: keep feedback and update; drop `run` (script-based) and `tui` (tcell) commands; charm TUI remains reachable via agent commands until lifted
 - schemas: repo-root `schemas/` is the ONLY source of truth; the external `hofstadter-io/schemas` CUE module goes away (imports rewrite to root schemas); eventually published as a CUE module from a naked repo `verdverm/schema`
-- ADK: keep the local `../adk` replace for the first pass; investigate its patches against upstream v1+ later (patches likely still needed)
+- ADK: ported to `google.golang.org/adk/v2 v2.8.0` via the local `../adk2` checkout; the minimal adk2 patch adds Clone/Splice to `session.Service` (in-memory impl included, database/vertexai/fakes stubbed). Models are upstream `model/openaimodel` with `APIChatCompletions` against a user-run gateway; the hand-written OpenAI adapter and the Vertex/Gemini path are gone
 - ADK auth: the tool must NOT manage Google/Gemini auth; use the OpenAI-compatible model path pointed at a user-run gateway that holds credentials
-- Dagger: port as-is for the first pass (`incept` + distconsts replace included); reassess against modern Dagger later
+- Dagger: bumped to `v1.0.0-beta.30` (single bump, patch `0006-dagger-v1.patch`); adk2's otel v1.47 requirement is incompatible with beta28. `incept` + distconsts replace remain
 - `lib/container` + `lib/fmt` formatters: keep, core subsystems
 - flow tasks: drop IRC; keep watermill (important for pkg/flow workflows) and the rest (`db.*`, etc.)
 - datamodel subsystem: keep; `.hof/dm` -> `.veg/dm`
@@ -91,11 +91,11 @@ Per-package keep/drop details: NOTES.md section 0 and 8.
 
 ## Gotchas
 
-- go.mod local replaces to preserve during the rename: `google.golang.org/adk => ../adk` and `github.com/dagger/dagger/engine/distconsts => ./lib/env/incept/distconsts`; the patched ADK checkout exists at `~/verdverm/adk`
+- go.mod local replaces: `google.golang.org/adk/v2 => ../adk2` (patched ADK checkout at `~/verdverm/adk2`) and `github.com/dagger/dagger/engine/distconsts => ./pkg/env/incept/distconsts`; `copy.sh` resets `go.mod`/`go.sum` from the hof sources, module-level rewrites are mechanical in `rewrite.sh`, `go.sum` is derived by the single `go mod tidy` at the end
 - all CUE imports use the Go module path - the module rename forces a sweep of every CUE import (schemas, catalogs, design, examples, .veg)
 - half-done rebrand already in hof: `VEG_*` env vars, `// [[ hof2veg ]]` markers, `.veg` CUE files with `package veg`
 - two distinct "schemas": repo-local `schemas/` dir vs external CUE module `github.com/hofstadter-io/schemas`
-- pinned versions during rename: Dagger SDK v0.20.0, ADK v0.3.0; known drift: dagger engine image const v0.19.10 vs SDK v0.20.x
+- pinned versions: Dagger SDK v1.0.0-beta.30, ADK v2.8.0; engine image const v1.0.0-beta.30 tracks the SDK
 - CUE version: hof pins v0.15.4 (`language.version: v0.15.1`); target is latest `v0.18.0-rc.3` (language v0.18.0, matches veg cue.mod) - local binary verified at rc.3; run `cue fix` after the bump; expect previously silent errors to surface
 - Go toolchain: local go is 1.27.4 (verified); veg go.mod still says `go 1.23.0`, hof pinned 1.24.4 - bump the go directive during the port; modern `go fix` is available
 - validate loop: `go install ./cmd/veg` + `veg version` only, unless instructed otherwise

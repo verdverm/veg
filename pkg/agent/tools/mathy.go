@@ -1,8 +1,9 @@
 package tools
 
 import (
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 )
 
 type SumArgs struct {
@@ -14,7 +15,7 @@ type SumResult struct {
 }
 
 func NewSummer() (tool.Tool, error) {
-	handler := func(ctx tool.Context, input SumArgs) (SumResult, error) {
+	handler := func(ctx agent.Context, input SumArgs) (SumResult, error) {
 		return SumResult{Sum: input.A + input.B}, nil
 	}
 	return functiontool.New(functiontool.Config{
@@ -32,7 +33,7 @@ type SubResult struct {
 }
 
 func NewSubber() (tool.Tool, error) {
-	handler := func(ctx tool.Context, input SumArgs) (SumResult, error) {
+	handler := func(ctx agent.Context, input SumArgs) (SumResult, error) {
 		return SumResult{Sum: input.A - input.B}, nil
 	}
 	return functiontool.New(functiontool.Config{

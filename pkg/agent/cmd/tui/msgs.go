@@ -8,7 +8,7 @@ import (
 	"github.com/charmbracelet/glamour"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/sergi/go-diff/diffmatchpatch"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 )
 
 func renderMessages(width int, session session.Session) []string {

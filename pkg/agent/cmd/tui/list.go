@@ -14,7 +14,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/consts"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 )
 
 const SESSION_LIST_ID_POS = 4

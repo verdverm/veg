@@ -27,7 +27,7 @@ import (
 	"google.golang.org/genai"
 	"gorm.io/gorm"
 
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 )
 
 // databaseService is an database implementation of sessionService.Service.
@@ -199,7 +199,7 @@ func (s *databaseService) Get(ctx context.Context, req *session.GetRequest) (*se
 		return nil, fmt.Errorf("database error while fetching session: %w", result.Error)
 	}
 	if result.RowsAffected == 0 {
-		return nil, fmt.Errorf("session not found: %w", gorm.ErrRecordNotFound)
+		return nil, fmt.Errorf("%w: %q", session.ErrNotFound, sessionID)
 	}
 
 	// Fetch events
@@ -377,7 +377,7 @@ func (s *databaseService) Clone(ctx context.Context, sess session.Session) (sess
 			return fmt.Errorf("failed to fetch source session: %w", result.Error)
 		}
 		if result.RowsAffected == 0 {
-			return fmt.Errorf("source session not found: %w", gorm.ErrRecordNotFound)
+			return fmt.Errorf("%w: source session not found", session.ErrNotFound)
 		}
 
 		// 2. Create new storage session
@@ -553,7 +553,7 @@ func (s *databaseService) Splice(ctx context.Context, sess session.Session, star
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+			return fmt.Errorf("%w: session not found, cannot splice", session.ErrNotFound)
 		}
 
 		updatedSession = &localSession{
@@ -597,6 +597,10 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 		return fmt.Errorf("event is nil")
 	}
 
+	// veg persists partial events for crash durability: a system recovering
+	// from downtime wants the most recent state it can get, and the final
+	// event finalizes the stored records.
+
 	// Truncate timestamp to microsecond precision to match database precision and prevent rounding errors.
 	event.Timestamp = time.UnixMicro(event.Timestamp.UnixMicro()).UTC()
 
@@ -606,6 +610,14 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 	sess, ok := curSession.(*localSession)
 	if !ok {
 		return fmt.Errorf("unexpected session type %T", sess)
+	}
+
+	// Assign an ID on the caller's event when it arrived without one: an
+	// event built as a struct literal never passes through session.NewEvent,
+	// and a stored event without a name cannot be referred to by compaction
+	// records or anything else that identifies events by ID.
+	if event.ID == "" {
+		event.ID = uuid.NewString()
 	}
 
 	// applyChanges and persist them
@@ -631,7 +643,7 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 			return fmt.Errorf("failed to get session: %w", err)
 		}
 		if storageSess.ID == "" {
-			return fmt.Errorf("session not found, cannot apply event")
+			return fmt.Errorf("%w: %q, cannot apply event", session.ErrNotFound, sess.ID())
 		}
 
 		// Ensure the session object is not stale.
@@ -658,7 +670,10 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 
 		appDelta, userDelta, sessionDelta := extractStateDeltas(event.Actions.StateDelta)
 
-		// Check for partial accumulation
+		// Check for partial accumulation: an incoming partial event continues
+		// the previous stored partial from the same author, merging content
+		// parts and state deltas into that record. veg persists partial events
+		// for crash durability, so the final event finalizes them below.
 		var merged bool
 		var lastEvent storageEvent
 		result := tx.Where("app_name = ? AND user_id = ? AND session_id = ?", sess.AppName(), sess.UserID(), sess.ID()).
@@ -740,6 +755,17 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 
 		// Create the new event record in the database.
 		if !merged {
+			// A final event from the same invocation finalizes any partial
+			// records the accumulator left behind: the persisted history keeps
+			// the terminal event, not the transient streaming views.
+			if !event.Partial {
+				del := tx.Where("app_name = ? AND user_id = ? AND session_id = ? AND author = ? AND invocation_id = ? AND partial = ?",
+					sess.AppName(), sess.UserID(), sess.ID(), event.Author, event.InvocationID, true).
+					Delete(&storageEvent{})
+				if del.Error != nil {
+					return fmt.Errorf("failed to finalize partial events: %w", del.Error)
+				}
+			}
 			storageEv, err := createStorageEvent(sess, event)
 			if err != nil {
 				return fmt.Errorf("failed to map event to storage model: %w", err)

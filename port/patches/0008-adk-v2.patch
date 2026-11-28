@@ -1,0 +1,1625 @@
+--- a/.veg/agents.cue
++++ b/.veg/agents.cue
+@@ -12,7 +12,7 @@
+   @agentic(agent)
+ 
+   name: string | *n
+-  model: string | *"gemini-3-flash"
++  model: string | *"qwen-3.6"
+   description: string
+   instruction: string
+   // globalInstruction: string
+--- a/.veg/models.cue
++++ b/.veg/models.cue
+@@ -5,26 +5,16 @@
+   @agentic(model)
+   name: string| *n
+   id: string | *n
+-  provider: string | *"vertex" | "openai"
++  provider: string | *"openai"
+ 
+-  baseurl: string | *""
++  // OpenAI-compatible gateway holding the credentials
++  baseurl: string
+ 
+   // other settings
+ }
+ 
+ models: {
+-  "gemini-3-flash": id: "gemini-3-flash-preview"
+-  "gemini-3-pro": id: "gemini-3.1-pro-preview"
+-
+-  "gemma-4": { id: "gemma4:31b", provider: "openai", baseurl: "http://nitrogen-lan:11434/v1"}
+-  "qwen-3.6": { id: "qwen3.6:35b-a3b", provider: "openai", baseurl: "http://nitrogen-lan:11434/v1"}
+-
+-  // "gemini-2.5-flash-lite": id: "gemini-2.5-flash-lite-preview-09-2025"
+-  // "gemini-2.5-flash": id: "gemini-2.5-flash-preview-09-2025"
+-  // "gemini-2.5-pro": id: "gemini-2.5-pro"
+-
+-  // third party need some extra registration (wonder if implementation too...?)
+-  // "kimi-k2-thinking": id: "moonshot/kimi-k2-thinking-maas"
+-  // "deepseek-r1": id: "deepseek-ai/deepseek-r1-0528-maas"
++  "gemma-4":   { id: "gemma4:31b",     baseurl: "http://nitrogen-lan:11434/v1"}
++  "qwen-3.6": { id: "qwen3.6:35b-a3b", baseurl: "http://nitrogen-lan:11434/v1"}
+ }
+ 
+--- a/pkg/agent/agents/cue.go
++++ b/pkg/agent/agents/cue.go
+@@ -273,7 +273,7 @@
+ 
+ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, c *llmagent.Config) {
+ 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
+-		func(ctx agent.CallbackContext, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
++		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
+ 			// if llmResponseError != nil {
+ 			// 	fmt.Printf("ModelError.%s: %s\n", ctx.AgentName(), llmResponseError)
+ 			// }
+@@ -282,14 +282,14 @@
+ 	}
+ 
+ 	c.BeforeAgentCallbacks = []agent.BeforeAgentCallback{
+-		func(ctx agent.CallbackContext) (*genai.Content, error) {
++		func(ctx agent.Context) (*genai.Content, error) {
+ 			// fmt.Printf("\nBAC.%s\n", ctx.AgentName())
+ 			return nil, nil
+ 		},
+ 	}
+ 
+ 	c.BeforeModelCallbacks = []llmagent.BeforeModelCallback{
+-		func(ctx agent.CallbackContext, req *model.LLMRequest) (*model.LLMResponse, error) {
++		func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
+ 			// fmt.Printf("\nBMC.%s\n", ctx.AgentName())
+ 
+ 			// This next section is all about making sure the state is in a good place
+@@ -346,7 +346,7 @@
+ 	}
+ 
+ 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
+-		func(ctx tool.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
++		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+ 			// fmt.Printf("\nBTC.%s.%s\n", ctx.AgentName(), t.Name())
+ 			return nil, nil
+ 		},
+@@ -357,21 +357,21 @@
+ 	//
+ 
+ 	c.AfterToolCallbacks = []llmagent.AfterToolCallback{
+-		func(ctx tool.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
++		func(ctx agent.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
+ 			// fmt.Printf("\nATC.%s.%s %v\n", ctx.AgentName(), t.Name(), err)
+ 			return result, err
+ 		},
+ 	}
+ 
+ 	c.AfterModelCallbacks = []llmagent.AfterModelCallback{
+-		func(ctx agent.CallbackContext, res *model.LLMResponse, err error) (*model.LLMResponse, error) {
++		func(ctx agent.Context, res *model.LLMResponse, err error) (*model.LLMResponse, error) {
+ 			// fmt.Printf("\nAMC.%s %v\n", ctx.AgentName(), err)
+ 			return res, err
+ 		},
+ 	}
+ 
+ 	c.AfterAgentCallbacks = []agent.AfterAgentCallback{
+-		func(ctx agent.CallbackContext) (*genai.Content, error) {
++		func(ctx agent.Context) (*genai.Content, error) {
+ 			// fmt.Printf("\nAAC.%s\n", ctx.AgentName())
+ 			return nil, nil
+ 		},
+--- a/pkg/agent/models/openai.go
++++ b/pkg/agent/models/openai.go
+@@ -1,804 +1,26 @@
+-// Copyright 2025 achetronic
++// Package models provides model constructors for the agent runtime.
+ //
+-// Licensed under the Apache License, Version 2.0 (the "License");
+-// you may not use this file except in compliance with the License.
+-// You may obtain a copy of the License at
+-//
+-//     http://www.apache.org/licenses/LICENSE-2.0
+-//
+-// Unless required by applicable law or agreed to in writing, software
+-// distributed under the License is distributed on an "AS IS" BASIS,
+-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+-// See the License for the specific language governing permissions and
+-// limitations under the License.
+-
+-// Package openai provides an OpenAI-compatible LLM implementation for the ADK.
+-// It supports both native OpenAI API and compatible providers like Ollama.
++// Models are OpenAI-compatible: the LLM traffic goes to a user-run gateway
++// that holds the credentials. veg itself never talks to Google auth.
+ package models
+ 
+ import (
+ 	"context"
+-	"crypto/sha256"
+-	"encoding/base64"
+-	"encoding/hex"
+-	"encoding/json"
+-	"errors"
+-	"fmt"
+-	"iter"
+-	"net/http"
+ 	"os"
+-	"strings"
+-	"sync"
+ 
+-	"github.com/openai/openai-go/v3"
+-	"github.com/openai/openai-go/v3/option"
+-	"github.com/openai/openai-go/v3/shared"
+ 	"google.golang.org/adk/v2/model"
+-	"google.golang.org/genai"
++	"google.golang.org/adk/v2/model/openaimodel"
+ )
+ 
+-func OpenAI(ctx context.Context, model, baseurl string) (model.LLM, error) {
+-	fmt.Println("openai:", model, baseurl)
+-	m := New(Config{
+-		APIKey:    os.Getenv("OPENAI_API_KEY"),
+-		BaseURL:   baseurl, // For Ollama
+-		ModelName: model,   // Or "qwen3:8b" for Ollama
++// OpenAI returns an upstream OpenAI-compatible model using the Chat
++// Completions API against the given gateway base URL. Credentials live at
++// the gateway, so the API key here is only a placeholder unless the gateway
++// passes one through.
++func OpenAI(ctx context.Context, modelName, baseURL string) (model.LLM, error) {
++	apiKey := os.Getenv("OPENAI_API_KEY")
++	return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
++		APIKey:  apiKey,
++		BaseURL: baseURL,
++		API:     openaimodel.APIChatCompletions,
+ 	})
+-	return m, nil
+-	// use := os.Getenv("GOOGLE_GENAI_USE_VERTEXAI")
+-	// if use != "" { // todo, be more truthy
+-	// 	// creds file
+-	// 	// creds := os.Getenv("GOOGLE_APPLICATION_CREDENTIALS")
+-	// 	proj := os.Getenv("GOOGLE_CLOUD_PROJECT")
+-	// 	loc := os.Getenv("GOOGLE_CLOUD_LOCATION")
+-	// 	if loc == "" {
+-	// 		loc = "global"
+-	// 	}
+-
+-	// 	fmt.Println("vertex:", proj, loc)
+-
+-	// 	// default inference (same as Go SDK) (typically a service account)
+-	// 	return gemini.NewModel(ctx, model, &genai.ClientConfig{
+-	// 		Project:  proj,
+-	// 		Location: loc,
+-	// 		Backend:  genai.BackendVertexAI,
+-	// 	})
+-	// }
+-
+-	// // default inference (same as Go SDK)
+-	// return gemini.NewModel(ctx, model, &genai.ClientConfig{})
+-}
+-
+-var _ model.LLM = &Model{}
+-
+-var (
+-	ErrNoChoicesInResponse = errors.New("no choices in OpenAI response")
+-)
+-
+-// OpenAI enforces a 40-character limit on tool_call_id fields.
+-const maxToolCallIDLength = 40
+-
+-// Model implements model.LLM using the official OpenAI Go SDK.
+-// Works with OpenAI API and compatible providers (Ollama, vLLM, etc.).
+-type Model struct {
+-	client    *openai.Client
+-	modelName string
+-
+-	// toolCallIDMap stores original IDs when they exceed OpenAI's limit.
+-	// Keys are shortened hashes, values are original IDs.
+-	toolCallIDMap   map[string]string
+-	toolCallIDMapMu sync.RWMutex
+-}
+-
+-// HTTPOptions holds optional HTTP-level configuration for the OpenAI client.
+-type HTTPOptions struct {
+-	Headers http.Header
+-}
+-
+-// Config holds the configuration for creating an OpenAI Model.
+-type Config struct {
+-	// APIKey for authentication. Falls back to OPENAI_API_KEY env var if empty.
+-	APIKey string
+-	// BaseURL for the API endpoint. Use for OpenAI-compatible providers.
+-	// Example: "http://localhost:11434/v1" for Ollama.
+-	BaseURL string
+-	// ModelName specifies which model to use (e.g., "gpt-4o", "qwen3:8b").
+-	ModelName string
+-	// HTTPOptions holds optional HTTP-level overrides (e.g. extra headers).
+-	HTTPOptions HTTPOptions
+-}
+-
+-// New creates a new OpenAI Model with the given configuration.
+-func New(cfg Config) *Model {
+-	var opts []option.RequestOption
+-
+-	if cfg.APIKey != "" {
+-		opts = append(opts, option.WithAPIKey(cfg.APIKey))
+-	}
+-	if cfg.BaseURL != "" {
+-		opts = append(opts, option.WithBaseURL(cfg.BaseURL))
+-	}
+-	for k, vals := range cfg.HTTPOptions.Headers {
+-		for _, v := range vals {
+-			opts = append(opts, option.WithHeaderAdd(k, v))
+-		}
+-	}
+-
+-	client := openai.NewClient(opts...)
+-
+-	return &Model{
+-		client:        &client,
+-		modelName:     cfg.ModelName,
+-		toolCallIDMap: make(map[string]string),
+-	}
+-}
+-
+-// Name returns the model name.
+-func (m *Model) Name() string {
+-	return m.modelName
+-}
+-
+-// GenerateContent sends a request to the LLM and returns responses.
+-// Set stream=true for streaming responses, false for a single response.
+-func (m *Model) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
+-	fmt.Println("openai: generating content!", req.Model, stream)
+-	if stream {
+-		return m.generateStream(ctx, req)
+-	}
+-	return m.generate(ctx, req)
+-}
+-
+-// generate sends a non-streaming request and yields a single response.
+-func (m *Model) generate(ctx context.Context, req *model.LLMRequest) iter.Seq2[*model.LLMResponse, error] {
+-	return func(yield func(*model.LLMResponse, error) bool) {
+-		params, err := m.buildChatCompletionParams(req)
+-		if err != nil {
+-			fmt.Println("gen.params.error:", err)
+-			yield(nil, err)
+-			return
+-		}
+-
+-		resp, err := m.client.Chat.Completions.New(ctx, params)
+-		if err != nil {
+-			fmt.Println("gen.chat.error:", err)
+-			yield(nil, err)
+-			return
+-		}
+-
+-		llmResp, err := m.convertResponse(resp)
+-		if err != nil {
+-			fmt.Println("gen.resp.error:", err)
+-			yield(nil, err)
+-			return
+-		}
+-
+-		yield(llmResp, nil)
+-	}
+-}
+-
+-// generateStream sends a streaming request and yields partial responses
+-// as they arrive, followed by a final aggregated response.
+-func (m *Model) generateStream(ctx context.Context, req *model.LLMRequest) iter.Seq2[*model.LLMResponse, error] {
+-	return func(yield func(*model.LLMResponse, error) bool) {
+-		params, err := m.buildChatCompletionParams(req)
+-		if err != nil {
+-			fmt.Println("gen.params.error:", err)
+-			yield(nil, err)
+-			return
+-		}
+-
+-		stream := m.client.Chat.Completions.NewStreaming(ctx, params)
+-		acc := openai.ChatCompletionAccumulator{}
+-
+-		// Yield partial responses as chunks arrive
+-		for stream.Next() {
+-			chunk := stream.Current()
+-			acc.AddChunk(chunk)
+-
+-			if len(chunk.Choices) > 0 && chunk.Choices[0].Delta.Content != "" {
+-				llmResp := &model.LLMResponse{
+-					Content: &genai.Content{
+-						Role:  genai.RoleModel,
+-						Parts: []*genai.Part{{Text: chunk.Choices[0].Delta.Content}},
+-					},
+-					Partial:      true,
+-					TurnComplete: false,
+-				}
+-				if !yield(llmResp, nil) {
+-					return
+-				}
+-			}
+-		}
+-
+-		if err := stream.Err(); err != nil {
+-			fmt.Println("gen.stream.error:", err)
+-			yield(nil, err)
+-			return
+-		}
+-
+-		// Build and yield final aggregated response
+-		yield(m.buildStreamFinalResponse(&acc), nil)
+-	}
+-}
+-
+-// buildStreamFinalResponse creates the final LLMResponse from accumulated stream data.
+-func (m *Model) buildStreamFinalResponse(acc *openai.ChatCompletionAccumulator) *model.LLMResponse {
+-	content := &genai.Content{
+-		Role:  genai.RoleModel,
+-		Parts: []*genai.Part{},
+-	}
+-
+-	if len(acc.Choices) > 0 {
+-		choice := acc.Choices[0]
+-
+-		if choice.Message.Content != "" {
+-			content.Parts = append(content.Parts, &genai.Part{Text: choice.Message.Content})
+-		}
+-
+-		for _, tc := range choice.Message.ToolCalls {
+-			content.Parts = append(content.Parts, &genai.Part{
+-				FunctionCall: &genai.FunctionCall{
+-					ID:   tc.ID,
+-					Name: tc.Function.Name,
+-					Args: parseJSONArgs(tc.Function.Arguments),
+-				},
+-			})
+-		}
+-	}
+-
+-	var finishReason genai.FinishReason
+-	if len(acc.Choices) > 0 {
+-		finishReason = convertFinishReason(string(acc.Choices[0].FinishReason))
+-	}
+-
+-	return &model.LLMResponse{
+-		Content:       content,
+-		UsageMetadata: convertUsageMetadata(acc.Usage),
+-		FinishReason:  finishReason,
+-		Partial:       false,
+-		TurnComplete:  true,
+-	}
+-}
+-
+-// buildChatCompletionParams converts an LLMRequest into OpenAI API parameters.
+-func (m *Model) buildChatCompletionParams(req *model.LLMRequest) (openai.ChatCompletionNewParams, error) {
+-	var messages []openai.ChatCompletionMessageParamUnion
+-
+-	// Add system instruction
+-	if req.Config != nil && req.Config.SystemInstruction != nil {
+-		if text := extractText(req.Config.SystemInstruction); text != "" {
+-			messages = append(messages, openai.SystemMessage(text))
+-		}
+-	}
+-
+-	// Convert conversation messages
+-	for _, content := range req.Contents {
+-		msgs, err := m.convertContentToMessages(content)
+-		if err != nil {
+-			return openai.ChatCompletionNewParams{}, err
+-		}
+-		messages = append(messages, msgs...)
+-	}
+-
+-	params := openai.ChatCompletionNewParams{
+-		Model:           openai.ChatModel(m.modelName),
+-		Messages:        messages,
+-		ReasoningEffort: "low",
+-	}
+-
+-	// Apply optional configuration
+-	if req.Config != nil {
+-		m.applyGenerationConfig(&params, req.Config)
+-	}
+-
+-	return params, nil
+-}
+-
+-// applyGenerationConfig applies optional generation settings to the request params.
+-func (m *Model) applyGenerationConfig(params *openai.ChatCompletionNewParams, cfg *genai.GenerateContentConfig) {
+-	if cfg.Temperature != nil {
+-		params.Temperature = openai.Float(float64(*cfg.Temperature))
+-	}
+-	if cfg.MaxOutputTokens > 0 {
+-		params.MaxTokens = openai.Int(int64(cfg.MaxOutputTokens))
+-	}
+-	if cfg.TopP != nil {
+-		params.TopP = openai.Float(float64(*cfg.TopP))
+-	}
+-
+-	// Stop sequences
+-	if len(cfg.StopSequences) == 1 {
+-		params.Stop = openai.ChatCompletionNewParamsStopUnion{
+-			OfString: openai.String(cfg.StopSequences[0]),
+-		}
+-	} else if len(cfg.StopSequences) > 1 {
+-		params.Stop = openai.ChatCompletionNewParamsStopUnion{
+-			OfStringArray: cfg.StopSequences,
+-		}
+-	}
+-
+-	// Reasoning effort (for o-series models)
+-	if cfg.ThinkingConfig != nil {
+-		params.ReasoningEffort = convertThinkingLevel(cfg.ThinkingConfig.ThinkingLevel)
+-	}
+-
+-	// JSON mode
+-	if cfg.ResponseMIMEType == "application/json" {
+-		params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
+-			OfJSONObject: &openai.ResponseFormatJSONObjectParam{},
+-		}
+-	}
+-
+-	// Structured output with schema
+-	if cfg.ResponseSchema != nil {
+-		if schemaMap, err := convertSchema(cfg.ResponseSchema); err == nil {
+-			params.ResponseFormat = openai.ChatCompletionNewParamsResponseFormatUnion{
+-				OfJSONSchema: &openai.ResponseFormatJSONSchemaParam{
+-					JSONSchema: openai.ResponseFormatJSONSchemaJSONSchemaParam{
+-						Name:        "response",
+-						Description: openai.String(cfg.ResponseSchema.Description),
+-						Schema:      schemaMap,
+-						Strict:      openai.Bool(true),
+-					},
+-				},
+-			}
+-		}
+-	}
+-
+-	// Tools
+-	if len(cfg.Tools) > 0 {
+-		if tools, err := m.convertTools(cfg.Tools); err == nil {
+-			params.Tools = tools
+-		}
+-	}
+-}
+-
+-// convertContentToMessages converts a genai.Content into OpenAI message format.
+-// Handles text, images, audio, files, function calls, and function responses.
+-func (m *Model) convertContentToMessages(content *genai.Content) ([]openai.ChatCompletionMessageParamUnion, error) {
+-	var messages []openai.ChatCompletionMessageParamUnion
+-	var textParts []string
+-	var toolCalls []openai.ChatCompletionMessageToolCallUnionParam
+-	var mediaParts []openai.ChatCompletionContentPartUnionParam
+-
+-	for _, part := range content.Parts {
+-		switch {
+-		case part.FunctionResponse != nil:
+-			responseJSON, err := json.Marshal(part.FunctionResponse.Response)
+-			if err != nil {
+-				return nil, fmt.Errorf("failed to marshal function response: %w", err)
+-			}
+-			normalizedID := m.normalizeToolCallID(part.FunctionResponse.ID)
+-			messages = append(messages, openai.ToolMessage(string(responseJSON), normalizedID))
+-
+-		case part.FunctionCall != nil:
+-			argsJSON, err := json.Marshal(part.FunctionCall.Args)
+-			if err != nil {
+-				return nil, fmt.Errorf("failed to marshal function args: %w", err)
+-			}
+-			normalizedID := m.normalizeToolCallID(part.FunctionCall.ID)
+-			toolCalls = append(toolCalls, openai.ChatCompletionMessageToolCallUnionParam{
+-				OfFunction: &openai.ChatCompletionMessageFunctionToolCallParam{
+-					ID: normalizedID,
+-					Function: openai.ChatCompletionMessageFunctionToolCallFunctionParam{
+-						Name:      part.FunctionCall.Name,
+-						Arguments: string(argsJSON),
+-					},
+-				},
+-			})
+-
+-		case part.Text != "":
+-			textParts = append(textParts, part.Text)
+-
+-		// case part.Thought != "":
+-		// 	thoughtParts = append(textParts, part.Thought)
+-
+-		case part.InlineData != nil:
+-			p, err := convertInlineDataToPart(part.InlineData)
+-			if err != nil {
+-				return nil, err
+-			}
+-			mediaParts = append(mediaParts, *p)
+-		}
+-	}
+-
+-	if len(textParts) > 0 || len(mediaParts) > 0 || len(toolCalls) > 0 {
+-		msg := m.buildRoleMessage(content.Role, textParts, mediaParts, toolCalls)
+-		if msg != nil {
+-			messages = append(messages, *msg)
+-		}
+-	}
+-
+-	return messages, nil
+ }
+-
+-// buildRoleMessage creates the appropriate message type based on role.
+-func (m *Model) buildRoleMessage(role string, texts []string, media []openai.ChatCompletionContentPartUnionParam, toolCalls []openai.ChatCompletionMessageToolCallUnionParam) *openai.ChatCompletionMessageParamUnion {
+-	switch convertRole(role) {
+-	case "user":
+-		return buildUserMessage(texts, media)
+-	case "assistant":
+-		return buildAssistantMessage(texts, toolCalls)
+-	case "system":
+-		msg := openai.SystemMessage(joinTexts(texts))
+-		return &msg
+-	}
+-	return nil
+-}
+-
+-// buildUserMessage creates a user message, with multi-part support for media.
+-func buildUserMessage(texts []string, media []openai.ChatCompletionContentPartUnionParam) *openai.ChatCompletionMessageParamUnion {
+-	if len(media) == 0 {
+-		msg := openai.UserMessage(joinTexts(texts))
+-		return &msg
+-	}
+-
+-	var parts []openai.ChatCompletionContentPartUnionParam
+-	for _, text := range texts {
+-		parts = append(parts, openai.ChatCompletionContentPartUnionParam{
+-			OfText: &openai.ChatCompletionContentPartTextParam{Text: text},
+-		})
+-	}
+-	parts = append(parts, media...)
+-
+-	return &openai.ChatCompletionMessageParamUnion{
+-		OfUser: &openai.ChatCompletionUserMessageParam{
+-			Content: openai.ChatCompletionUserMessageParamContentUnion{
+-				OfArrayOfContentParts: parts,
+-			},
+-		},
+-	}
+-}
+-
+-// buildAssistantMessage creates an assistant message with optional tool calls.
+-func buildAssistantMessage(texts []string, toolCalls []openai.ChatCompletionMessageToolCallUnionParam) *openai.ChatCompletionMessageParamUnion {
+-	msg := openai.ChatCompletionAssistantMessageParam{}
+-
+-	if len(texts) > 0 {
+-		msg.Content = openai.ChatCompletionAssistantMessageParamContentUnion{
+-			OfString: openai.String(joinTexts(texts)),
+-		}
+-	}
+-	if len(toolCalls) > 0 {
+-		msg.ToolCalls = toolCalls
+-	}
+-
+-	return &openai.ChatCompletionMessageParamUnion{OfAssistant: &msg}
+-}
+-
+-// convertResponse transforms an OpenAI response into an LLMResponse.
+-func (m *Model) convertResponse(resp *openai.ChatCompletion) (*model.LLMResponse, error) {
+-	if len(resp.Choices) == 0 {
+-		return nil, ErrNoChoicesInResponse
+-	}
+-
+-	choice := resp.Choices[0]
+-	content := &genai.Content{
+-		Role:  genai.RoleModel,
+-		Parts: []*genai.Part{},
+-	}
+-
+-	if choice.Message.Content != "" {
+-		content.Parts = append(content.Parts, &genai.Part{Text: choice.Message.Content})
+-	}
+-
+-	for _, tc := range choice.Message.ToolCalls {
+-		content.Parts = append(content.Parts, &genai.Part{
+-			FunctionCall: &genai.FunctionCall{
+-				ID:   tc.ID,
+-				Name: tc.Function.Name,
+-				Args: parseJSONArgs(tc.Function.Arguments),
+-			},
+-		})
+-	}
+-
+-	return &model.LLMResponse{
+-		Content:       content,
+-		UsageMetadata: convertUsageMetadata(resp.Usage),
+-		FinishReason:  convertFinishReason(string(choice.FinishReason)),
+-		TurnComplete:  true,
+-	}, nil
+-}
+-
+-// convertTools transforms genai tools into OpenAI function tool format.
+-func (m *Model) convertTools(genaiTools []*genai.Tool) ([]openai.ChatCompletionToolUnionParam, error) {
+-	var tools []openai.ChatCompletionToolUnionParam
+-
+-	for _, genaiTool := range genaiTools {
+-		if genaiTool == nil {
+-			continue
+-		}
+-
+-		for _, funcDecl := range genaiTool.FunctionDeclarations {
+-			params := funcDecl.ParametersJsonSchema
+-			if params == nil {
+-				params = funcDecl.Parameters
+-			}
+-
+-			tools = append(tools, openai.ChatCompletionFunctionTool(shared.FunctionDefinitionParam{
+-				Name:        funcDecl.Name,
+-				Description: openai.String(funcDecl.Description),
+-				Parameters:  convertToFunctionParams(params),
+-			}))
+-		}
+-	}
+-
+-	return tools, nil
+-}
+-
+-// convertToFunctionParams converts various parameter types to OpenAI format.
+-// OpenAI requires object schemas to have a "properties" field, even if empty.
+-func convertToFunctionParams(params any) shared.FunctionParameters {
+-	if params == nil {
+-		return nil
+-	}
+-
+-	var m map[string]any
+-
+-	// Direct map
+-	if dm, ok := params.(map[string]any); ok {
+-		m = dm
+-	} else {
+-		// Convert via JSON for other types (e.g., *jsonschema.Schema)
+-		jsonBytes, err := json.Marshal(params)
+-		if err != nil {
+-			return nil
+-		}
+-		if json.Unmarshal(jsonBytes, &m) != nil {
+-			return nil
+-		}
+-	}
+-
+-	// OpenAI requires "properties" for object types
+-	ensureObjectProperties(m)
+-
+-	return shared.FunctionParameters(m)
+-}
+-
+-// ensureObjectProperties recursively ensures all object schemas have a properties field.
+-func ensureObjectProperties(schema map[string]any) {
+-	if schema == nil {
+-		return
+-	}
+-
+-	// If type is "object" and no properties, add empty properties
+-	if t, ok := schema["type"].(string); ok && t == "object" {
+-		if _, hasProps := schema["properties"]; !hasProps {
+-			schema["properties"] = map[string]any{}
+-		}
+-	}
+-
+-	// Recursively process nested properties
+-	if props, ok := schema["properties"].(map[string]any); ok {
+-		for _, prop := range props {
+-			if propMap, ok := prop.(map[string]any); ok {
+-				ensureObjectProperties(propMap)
+-			}
+-		}
+-	}
+-
+-	// Process array items
+-	if items, ok := schema["items"].(map[string]any); ok {
+-		ensureObjectProperties(items)
+-	}
+-}
+-
+-// convertSchema recursively converts a genai.Schema to OpenAI JSON schema format.
+-func convertSchema(schema *genai.Schema) (map[string]any, error) {
+-	if schema == nil {
+-		return map[string]any{"type": "object", "properties": map[string]any{}}, nil
+-	}
+-
+-	result := make(map[string]any)
+-
+-	if schema.Type != genai.TypeUnspecified {
+-		result["type"] = schemaTypeToString(schema.Type)
+-	}
+-	if schema.Description != "" {
+-		result["description"] = schema.Description
+-	}
+-	if len(schema.Required) > 0 {
+-		result["required"] = schema.Required
+-	}
+-	if len(schema.Enum) > 0 {
+-		result["enum"] = schema.Enum
+-	}
+-
+-	if len(schema.Properties) > 0 {
+-		props := make(map[string]any)
+-		for name, propSchema := range schema.Properties {
+-			converted, err := convertSchema(propSchema)
+-			if err != nil {
+-				return nil, err
+-			}
+-			props[name] = converted
+-		}
+-		result["properties"] = props
+-	}
+-
+-	if schema.Items != nil {
+-		items, err := convertSchema(schema.Items)
+-		if err != nil {
+-			return nil, err
+-		}
+-		result["items"] = items
+-	}
+-
+-	return result, nil
+-}
+-
+-// normalizeToolCallID shortens IDs exceeding OpenAI's 40-char limit using a hash.
+-// The mapping is stored to allow reverse lookup if needed.
+-func (m *Model) normalizeToolCallID(id string) string {
+-	if len(id) <= maxToolCallIDLength {
+-		return id
+-	}
+-
+-	hash := sha256.Sum256([]byte(id))
+-	shortID := "tc_" + hex.EncodeToString(hash[:])[:maxToolCallIDLength-3]
+-
+-	m.toolCallIDMapMu.Lock()
+-	m.toolCallIDMap[shortID] = id
+-	m.toolCallIDMapMu.Unlock()
+-
+-	return shortID
+-}
+-
+-// denormalizeToolCallID restores the original ID from a shortened one.
+-func (m *Model) denormalizeToolCallID(shortID string) string {
+-	m.toolCallIDMapMu.RLock()
+-	defer m.toolCallIDMapMu.RUnlock()
+-
+-	if original, exists := m.toolCallIDMap[shortID]; exists {
+-		return original
+-	}
+-	return shortID
+-}
+-
+-// --- Helper functions ---
+-
+-// convertInlineDataToPart converts inline data to the appropriate OpenAI content part.
+-// Supports images (as data URI), audio (wav, mp3), and generic files (PDF, etc.).
+-// Returns an error for unsupported MIME types, matching Gemini's behavior of letting
+-// the request fail rather than silently dropping content.
+-func convertInlineDataToPart(data *genai.Blob) (*openai.ChatCompletionContentPartUnionParam, error) {
+-	if data == nil {
+-		return nil, fmt.Errorf("inline data is nil")
+-	}
+-
+-	mediaType := data.MIMEType
+-	base64Data := base64.StdEncoding.EncodeToString(data.Data)
+-
+-	switch {
+-	case mediaType == "image/jpeg" || mediaType == "image/jpg" || mediaType == "image/png" ||
+-		mediaType == "image/gif" || mediaType == "image/webp":
+-		return &openai.ChatCompletionContentPartUnionParam{
+-			OfImageURL: &openai.ChatCompletionContentPartImageParam{
+-				ImageURL: openai.ChatCompletionContentPartImageImageURLParam{
+-					URL:    fmt.Sprintf("data:%s;base64,%s", mediaType, base64Data),
+-					Detail: "auto",
+-				},
+-			},
+-		}, nil
+-
+-	case mediaType == "audio/wav" || mediaType == "audio/mp3" ||
+-		mediaType == "audio/mpeg" || mediaType == "audio/webm":
+-		format := "wav"
+-		if mediaType == "audio/mp3" || mediaType == "audio/mpeg" {
+-			format = "mp3"
+-		}
+-		return &openai.ChatCompletionContentPartUnionParam{
+-			OfInputAudio: &openai.ChatCompletionContentPartInputAudioParam{
+-				InputAudio: openai.ChatCompletionContentPartInputAudioInputAudioParam{
+-					Data:   base64Data,
+-					Format: format,
+-				},
+-			},
+-		}, nil
+-
+-	case mediaType == "application/pdf" || strings.HasPrefix(mediaType, "text/"):
+-		return &openai.ChatCompletionContentPartUnionParam{
+-			OfFile: &openai.ChatCompletionContentPartFileParam{
+-				File: openai.ChatCompletionContentPartFileFileParam{
+-					FileData: openai.String(fmt.Sprintf("data:%s;base64,%s", mediaType, base64Data)),
+-				},
+-			},
+-		}, nil
+-
+-	default:
+-		return nil, fmt.Errorf("unsupported inline data MIME type for OpenAI: %s", mediaType)
+-	}
+-}
+-
+-// convertUsageMetadata converts OpenAI usage stats to genai format.
+-func convertUsageMetadata(usage openai.CompletionUsage) *genai.GenerateContentResponseUsageMetadata {
+-	if usage.TotalTokens == 0 {
+-		return nil
+-	}
+-	return &genai.GenerateContentResponseUsageMetadata{
+-		PromptTokenCount:     int32(usage.PromptTokens),
+-		CandidatesTokenCount: int32(usage.CompletionTokens),
+-		TotalTokenCount:      int32(usage.TotalTokens),
+-	}
+-}
+-
+-// convertRole maps genai roles to OpenAI roles.
+-func convertRole(role string) string {
+-	if role == "model" {
+-		return "assistant"
+-	}
+-	return role // "user" and "system" are the same
+-}
+-
+-// convertFinishReason maps OpenAI finish reasons to genai format.
+-func convertFinishReason(reason string) genai.FinishReason {
+-	switch reason {
+-	case "stop", "tool_calls", "function_call":
+-		return genai.FinishReasonStop
+-	case "length":
+-		return genai.FinishReasonMaxTokens
+-	case "content_filter":
+-		return genai.FinishReasonSafety
+-	default:
+-		return genai.FinishReasonUnspecified
+-	}
+-}
+-
+-// convertThinkingLevel maps genai thinking levels to OpenAI reasoning effort.
+-func convertThinkingLevel(level genai.ThinkingLevel) shared.ReasoningEffort {
+-	switch level {
+-	case genai.ThinkingLevelLow:
+-		return shared.ReasoningEffortLow
+-	case genai.ThinkingLevelHigh:
+-		return shared.ReasoningEffortHigh
+-	default:
+-		return shared.ReasoningEffortMedium
+-	}
+-}
+-
+-// schemaTypeToString converts genai.Type to JSON schema type string.
+-func schemaTypeToString(t genai.Type) string {
+-	types := map[genai.Type]string{
+-		genai.TypeString:  "string",
+-		genai.TypeNumber:  "number",
+-		genai.TypeInteger: "integer",
+-		genai.TypeBoolean: "boolean",
+-		genai.TypeArray:   "array",
+-		genai.TypeObject:  "object",
+-	}
+-	if s, ok := types[t]; ok {
+-		return s
+-	}
+-	return "string"
+-}
+-
+-// extractText extracts all text parts from a Content and joins them.
+-func extractText(content *genai.Content) string {
+-	if content == nil {
+-		return ""
+-	}
+-	var texts []string
+-	for _, part := range content.Parts {
+-		if part.Text != "" {
+-			texts = append(texts, part.Text)
+-		}
+-	}
+-	return joinTexts(texts)
+-}
+-
+-// joinTexts joins multiple text strings with newlines.
+-func joinTexts(texts []string) string {
+-	return strings.Join(texts, "\n")
+-}
+-
+-// parseJSONArgs parses a JSON string into a map. Returns empty map on error.
+-func parseJSONArgs(argsJSON string) map[string]any {
+-	if argsJSON == "" {
+-		return make(map[string]any)
+-	}
+-	var args map[string]any
+-	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+-		return make(map[string]any)
+-	}
+-	return args
+-}
+--- a/pkg/agent/runtime/handlers/api/env.go
++++ b/pkg/agent/runtime/handlers/api/env.go
+@@ -3,8 +3,8 @@
+ import (
+ 	"net/http"
+ 
+-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+ 	"github.com/labstack/echo/v4"
++	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+ )
+ 
+ func envList(c echo.Context) error {
+--- a/pkg/agent/runtime/handlers/api/filesys.go
++++ b/pkg/agent/runtime/handlers/api/filesys.go
+@@ -4,10 +4,10 @@
+ 	"fmt"
+ 	"net/http"
+ 
++	"github.com/labstack/echo/v4"
+ 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+ 	"github.com/verdverm/veg/pkg/agent/services/environ"
+ 	"github.com/verdverm/veg/pkg/consts"
+-	"github.com/labstack/echo/v4"
+ )
+ 
+ type fsPayload struct {
+--- a/pkg/agent/runtime/handlers/api/runtime.go
++++ b/pkg/agent/runtime/handlers/api/runtime.go
+@@ -4,7 +4,6 @@
+ 	"fmt"
+ 
+ 	"github.com/labstack/echo/v4"
+-	"google.golang.org/adk/v2/artifact"
+ 	"google.golang.org/adk/v2/model"
+ 	"google.golang.org/adk/v2/session"
+ 
+@@ -30,10 +29,6 @@
+ 	return r.Agentic
+ }
+ 
+-func (r *Runtime) GetArtifactService() artifact.Service {
+-	return nil
+-}
+-
+ func (r *Runtime) GetModels() map[string]model.LLM {
+ 	return nil
+ }
+--- a/pkg/agent/runtime/handlers/common/chat.go
++++ b/pkg/agent/runtime/handlers/common/chat.go
+@@ -66,10 +66,9 @@
+ 	}
+ 
+ 	R, err := runner.New(runner.Config{
+-		AppName:         ar.GetAppName(),
+-		Agent:           a,
+-		SessionService:  ar.GetSessionService(),
+-		ArtifactService: ar.GetArtifactService(),
++		AppName:        ar.GetAppName(),
++		Agent:          a,
++		SessionService: ar.GetSessionService(),
+ 	})
+ 	if err != nil {
+ 		return nil, fmt.Errorf("while initializing runner for %q: %w", a.Name(), err)
+@@ -97,7 +96,7 @@
+ 		streamingMode := agent.StreamingModeNone
+ 		for event, err := range R.Run(chatCtx, p.User, p.Sid, userMsg, agent.RunConfig{
+ 			StreamingMode: streamingMode,
+-		}) {
++		}, runner.WithYieldUserMessage()) {
+ 			if err == nil {
+ 				evtChan <- event
+ 			} else {
+--- a/pkg/agent/runtime/handlers/common/create.go
++++ b/pkg/agent/runtime/handlers/common/create.go
+@@ -4,8 +4,8 @@
+ 	"context"
+ 	"fmt"
+ 
+-	"google.golang.org/adk/v2/session"
+ 	"github.com/verdverm/veg/pkg/agent/services/environ"
++	"google.golang.org/adk/v2/session"
+ )
+ 
+ type CreatePayload struct {
+--- a/pkg/agent/runtime/handlers/common/runtime.go
++++ b/pkg/agent/runtime/handlers/common/runtime.go
+@@ -3,7 +3,6 @@
+ import (
+ 	"context"
+ 
+-	"google.golang.org/adk/v2/artifact"
+ 	"google.golang.org/adk/v2/model"
+ 	"google.golang.org/adk/v2/session"
+ 
+@@ -26,7 +25,6 @@
+ 	GetAppName() string
+ 	GetSessionService() session.Service
+ 	GetAgenticConfig() *config.Config
+-	GetArtifactService() artifact.Service
+ 	GetModels() map[string]model.LLM
+ 	ReadEnvConfig() error
+ 	SetSession(s *Session)
+--- a/pkg/agent/runtime/handlers/ws/sessions.go
++++ b/pkg/agent/runtime/handlers/ws/sessions.go
+@@ -6,10 +6,10 @@
+ 	"maps"
+ 	"slices"
+ 
+-	"google.golang.org/adk/v2/session"
+ 	"github.com/verdverm/veg/pkg/agent/runtime"
+ 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+ 	"github.com/verdverm/veg/pkg/agent/services/environ"
++	"google.golang.org/adk/v2/session"
+ )
+ 
+ type SidRequest struct {
+--- a/pkg/agent/runtime/run.go
++++ b/pkg/agent/runtime/run.go
+@@ -7,8 +7,8 @@
+ 	"sort"
+ 
+ 	"github.com/gorilla/websocket"
+-	"github.com/verdverm/veg/pkg/consts"
+ 	"github.com/labstack/echo/v4"
++	"github.com/verdverm/veg/pkg/consts"
+ )
+ 
+ func (r *Runtime) Run() error {
+--- a/pkg/agent/runtime/runtime.go
++++ b/pkg/agent/runtime/runtime.go
+@@ -12,7 +12,6 @@
+ 	"cuelang.org/go/cue"
+ 	"github.com/labstack/echo/v4"
+ 	"github.com/labstack/echo/v4/middleware"
+-	"google.golang.org/adk/v2/artifact"
+ 	"google.golang.org/adk/v2/model"
+ 	"google.golang.org/adk/v2/session"
+ 	"gorm.io/gorm"
+@@ -25,7 +24,6 @@
+ 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+ 	"github.com/verdverm/veg/pkg/agent/services/environ"
+ 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
+-	"github.com/verdverm/veg/pkg/config"
+ 	"github.com/verdverm/veg/pkg/consts"
+ 	"github.com/verdverm/veg/pkg/cuetils"
+ 	"github.com/verdverm/veg/pkg/env"
+@@ -45,7 +43,6 @@
+ 	e   *echo.Echo
+ 
+ 	// services
+-	A artifact.Service
+ 	S session.Service
+ 
+ 	// agentic stuff
+@@ -115,18 +112,10 @@
+ 	return r.Agentic
+ }
+ 
+-func (r *Runtime) GetArtifactService() artifact.Service {
+-	return r.A
+-}
+-
+ func (r *Runtime) GetModels() map[string]model.LLM {
+ 	return r.Models
+ }
+ 
+-func (r *Runtime) ArtifactService() artifact.Service {
+-	return r.A
+-}
+-
+ func (r *Runtime) SessionService() session.Service {
+ 	return r.S
+ }
+@@ -221,13 +210,7 @@
+ 
+ 			switch m.Provider {
+ 
+-			case "vertex":
+-				R.Models[m.Name], err = models.Vertex(R.Ctx, m.Id)
+-				if err != nil {
+-					return fmt.Errorf("while init'n model %q: %w", m, err)
+-				}
+-
+-			case "openai":
++			case "openai", "":
+ 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL)
+ 				if err != nil {
+ 					return fmt.Errorf("while init'n model %q: %w", m, err)
+@@ -263,12 +246,6 @@
+ 	vegsession.AutoMigrate(s)
+ 	R.S = s
+ 
+-	// artifacts
+-	R.A, err = artifact.FilesystemService(filepath.Join(config.Veg.UserDataDir, "artifacts"))
+-	if err != nil {
+-		return fmt.Errorf("while initializing Runtime.ArtifactService")
+-	}
+-
+ 	return nil
+ }
+ 
+--- a/pkg/agent/services/session/AGENTS.md
++++ b/pkg/agent/services/session/AGENTS.md
+@@ -13,7 +13,7 @@
+ 
+ ## Files
+ 
+-- **`service.go`**: The core service implementation `databaseService`. Implements `google.golang.org/adk/v2/session.Service`.
++- **`service.go`**: The core service implementation `databaseService`. Implements `google.golang.org/adk/session.Service`.
+ - **`session.go`**: Defines `localSession`, the in-memory representation of a session.
+ - **`storage_session.go`**: Database models (`storageSession`, `storageEvent`) and mapping logic.
+ - **`gorm_datatypes.go`**: Custom GORM data types (`stateMap`, `dynamicJSON`) for handling JSON fields.
+@@ -21,7 +21,7 @@
+ ## Key Types
+ 
+ ```go
+-// Implements google.golang.org/adk/v2/session.Service
++// Implements google.golang.org/adk/session.Service
+ type Service interface {
+     Create(ctx context.Context, req *CreateRequest) (*CreateResponse, error)
+     Get(ctx context.Context, req *GetRequest) (*GetResponse, error)
+--- a/pkg/agent/services/session/service_test.go
++++ b/pkg/agent/services/session/service_test.go
+@@ -725,7 +725,7 @@
+ 			wantEventCount: 1, // Expect 1 event
+ 		},
+ 		{
+-			name:  "agent partial events are still ignored",
++			name:  "agent partial events are persisted for durability",
+ 			setup: serviceDbWithData,
+ 			session: &localSession{
+ 				appName:   "app1",
+@@ -743,12 +743,20 @@
+ 				appName:   "app1",
+ 				userID:    "user1",
+ 				sessionID: "session1",
+-				events:    []*session.Event{},
++				events: []*session.Event{
++					{
++						ID:     "agent_partial",
++						Author: "agent",
++						LLMResponse: model.LLMResponse{
++							Partial: true,
++						},
++					},
++				},
+ 				state: map[string]any{
+ 					"k1": "v1",
+ 				},
+ 			},
+-			wantEventCount: 0,
++			wantEventCount: 1,
+ 		},
+ 	}
+ 	for _, tt := range tests {
+--- a/pkg/agent/services/session/service.go
++++ b/pkg/agent/services/session/service.go
+@@ -199,7 +199,7 @@
+ 		return nil, fmt.Errorf("database error while fetching session: %w", result.Error)
+ 	}
+ 	if result.RowsAffected == 0 {
+-		return nil, fmt.Errorf("session not found: %w", gorm.ErrRecordNotFound)
++		return nil, fmt.Errorf("%w: %q", session.ErrNotFound, sessionID)
+ 	}
+ 
+ 	// Fetch events
+@@ -377,7 +377,7 @@
+ 			return fmt.Errorf("failed to fetch source session: %w", result.Error)
+ 		}
+ 		if result.RowsAffected == 0 {
+-			return fmt.Errorf("source session not found: %w", gorm.ErrRecordNotFound)
++			return fmt.Errorf("%w: source session not found", session.ErrNotFound)
+ 		}
+ 
+ 		// 2. Create new storage session
+@@ -553,7 +553,7 @@
+ 			return result.Error
+ 		}
+ 		if result.RowsAffected == 0 {
+-			return gorm.ErrRecordNotFound
++			return fmt.Errorf("%w: session not found, cannot splice", session.ErrNotFound)
+ 		}
+ 
+ 		updatedSession = &localSession{
+@@ -596,6 +596,10 @@
+ 	if event == nil {
+ 		return fmt.Errorf("event is nil")
+ 	}
++
++	// veg persists partial events for crash durability: a system recovering
++	// from downtime wants the most recent state it can get, and the final
++	// event finalizes the stored records.
+ 
+ 	// Truncate timestamp to microsecond precision to match database precision and prevent rounding errors.
+ 	event.Timestamp = time.UnixMicro(event.Timestamp.UnixMicro()).UTC()
+@@ -606,6 +610,14 @@
+ 	sess, ok := curSession.(*localSession)
+ 	if !ok {
+ 		return fmt.Errorf("unexpected session type %T", sess)
++	}
++
++	// Assign an ID on the caller's event when it arrived without one: an
++	// event built as a struct literal never passes through session.NewEvent,
++	// and a stored event without a name cannot be referred to by compaction
++	// records or anything else that identifies events by ID.
++	if event.ID == "" {
++		event.ID = uuid.NewString()
+ 	}
+ 
+ 	// applyChanges and persist them
+@@ -631,7 +643,7 @@
+ 			return fmt.Errorf("failed to get session: %w", err)
+ 		}
+ 		if storageSess.ID == "" {
+-			return fmt.Errorf("session not found, cannot apply event")
++			return fmt.Errorf("%w: %q, cannot apply event", session.ErrNotFound, sess.ID())
+ 		}
+ 
+ 		// Ensure the session object is not stale.
+@@ -658,7 +670,10 @@
+ 
+ 		appDelta, userDelta, sessionDelta := extractStateDeltas(event.Actions.StateDelta)
+ 
+-		// Check for partial accumulation
++		// Check for partial accumulation: an incoming partial event continues
++		// the previous stored partial from the same author, merging content
++		// parts and state deltas into that record. veg persists partial events
++		// for crash durability, so the final event finalizes them below.
+ 		var merged bool
+ 		var lastEvent storageEvent
+ 		result := tx.Where("app_name = ? AND user_id = ? AND session_id = ?", sess.AppName(), sess.UserID(), sess.ID()).
+@@ -740,6 +755,17 @@
+ 
+ 		// Create the new event record in the database.
+ 		if !merged {
++			// A final event from the same invocation finalizes any partial
++			// records the accumulator left behind: the persisted history keeps
++			// the terminal event, not the transient streaming views.
++			if !event.Partial {
++				del := tx.Where("app_name = ? AND user_id = ? AND session_id = ? AND author = ? AND invocation_id = ? AND partial = ?",
++					sess.AppName(), sess.UserID(), sess.ID(), event.Author, event.InvocationID, true).
++					Delete(&storageEvent{})
++				if del.Error != nil {
++					return fmt.Errorf("failed to finalize partial events: %w", del.Error)
++				}
++			}
+ 			storageEv, err := createStorageEvent(sess, event)
+ 			if err != nil {
+ 				return fmt.Errorf("failed to map event to storage model: %w", err)
+--- a/pkg/agent/services/session/session.go
++++ b/pkg/agent/services/session/session.go
+@@ -68,10 +68,6 @@
+ }
+ 
+ func (s *localSession) appendEvent(event *session.Event) error {
+-	if event.Partial && event.Author != "user" {
+-		return nil
+-	}
+-
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+ 
+--- a/pkg/agent/services/session/storage_session.go
++++ b/pkg/agent/services/session/storage_session.go
+@@ -96,6 +96,13 @@
+ 	ErrorMessage *string
+ 	Interrupted  *bool
+ 
++	// v2 event fields
++	IsolationScope string
++	RoutesJSON     dynamicJSON
++	RequestedInput dynamicJSON
++	Output         dynamicJSON
++	NodeInfo       dynamicJSON
++
+ 	// Belongs-To relationship: An event belongs to a session.
+ 	Session storageSession `gorm:"foreignKey:AppName,UserID,SessionID;references:AppName,UserID,ID"`
+ }
+@@ -182,6 +189,33 @@
+ 		storageEv.CitationMetadata, err = json.Marshal(event.CitationMetadata)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("failed to marshal citation metadata: %w", err)
++		}
++	}
++
++	// --- v2 event fields ---
++	storageEv.IsolationScope = event.IsolationScope
++	if len(event.Routes) > 0 {
++		storageEv.RoutesJSON, err = json.Marshal(event.Routes)
++		if err != nil {
++			return nil, fmt.Errorf("failed to marshal routes: %w", err)
++		}
++	}
++	if event.RequestedInput != nil {
++		storageEv.RequestedInput, err = json.Marshal(event.RequestedInput)
++		if err != nil {
++			return nil, fmt.Errorf("failed to marshal requested input: %w", err)
++		}
++	}
++	if event.Output != nil {
++		storageEv.Output, err = json.Marshal(event.Output)
++		if err != nil {
++			return nil, fmt.Errorf("failed to marshal output: %w", err)
++		}
++	}
++	if event.NodeInfo != nil {
++		storageEv.NodeInfo, err = json.Marshal(event.NodeInfo)
++		if err != nil {
++			return nil, fmt.Errorf("failed to marshal node info: %w", err)
+ 		}
+ 	}
+ 
+@@ -269,6 +303,7 @@
+ 		Actions:            actions,
+ 		LongRunningToolIDs: toolIDs,
+ 		Branch:             branch,
++		IsolationScope:     se.IsolationScope,
+ 		LLMResponse: model.LLMResponse{
+ 			Content:           content,
+ 			GroundingMetadata: groundingMetadata,
+@@ -283,6 +318,35 @@
+ 		},
+ 	}
+ 
++	if len(se.RoutesJSON) > 0 {
++		var routes []string
++		if err := json.Unmarshal(se.RoutesJSON, &routes); err != nil {
++			return nil, fmt.Errorf("failed to unmarshal routes: %w", err)
++		}
++		event.Routes = routes
++	}
++	if len(se.RequestedInput) > 0 {
++		var ri session.RequestInput
++		if err := json.Unmarshal(se.RequestedInput, &ri); err != nil {
++			return nil, fmt.Errorf("failed to unmarshal requested input: %w", err)
++		}
++		event.RequestedInput = &ri
++	}
++	if len(se.Output) > 0 {
++		var output any
++		if err := json.Unmarshal(se.Output, &output); err != nil {
++			return nil, fmt.Errorf("failed to unmarshal output: %w", err)
++		}
++		event.Output = output
++	}
++	if len(se.NodeInfo) > 0 {
++		var ni session.NodeInfo
++		if err := json.Unmarshal(se.NodeInfo, &ni); err != nil {
++			return nil, fmt.Errorf("failed to unmarshal node info: %w", err)
++		}
++		event.NodeInfo = &ni
++	}
++
+ 	return event, nil
+ }
+ 
+--- a/pkg/agent/tools/AGENTS.md
++++ b/pkg/agent/tools/AGENTS.md
+@@ -13,7 +13,7 @@
+ ```go
+ // Example: FilesysRead
+ func FilesysRead(name, description string) (tool.Tool, error) {
+-    handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
++    handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
+         // ... gets content from environ.Client().ReadFile ...
+         return FilesysResult{Path: input.Path, Status: "ok"}, nil
+     }
+--- a/pkg/agent/tools/cache/cache.go
++++ b/pkg/agent/tools/cache/cache.go
+@@ -4,6 +4,7 @@
+ 	"fmt"
+ 	"strings"
+ 
++	"google.golang.org/adk/v2/agent"
+ 	"google.golang.org/adk/v2/tool"
+ 	"google.golang.org/adk/v2/tool/functiontool"
+ )
+@@ -23,7 +24,7 @@
+ }
+ 
+ func CacheRemove(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input CacheRemoveArgs) (CacheResult, error) {
++	handler := func(ctx agent.Context, input CacheRemoveArgs) (CacheResult, error) {
+ 		// calculate our real key
+ 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Key)
+ 		fmt.Printf("%s:%s\n", name, f)
+@@ -57,7 +58,7 @@
+ }
+ 
+ func CacheWrite(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input CacheWriteArgs) (CacheResult, error) {
++	handler := func(ctx agent.Context, input CacheWriteArgs) (CacheResult, error) {
+ 		// calculate our real key
+ 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
+ 		fmt.Printf("%s:%s\n", name, k)
+@@ -87,7 +88,7 @@
+ }
+ 
+ func CacheEdit(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input CacheEditArgs) (CacheResult, error) {
++	handler := func(ctx agent.Context, input CacheEditArgs) (CacheResult, error) {
+ 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
+ 		fmt.Printf("%s:%s\n", name, k)
+ 
+--- a/pkg/agent/tools/exec/exec.go
++++ b/pkg/agent/tools/exec/exec.go
+@@ -4,11 +4,12 @@
+ 	"fmt"
+ 	"strings"
+ 
++	"google.golang.org/adk/v2/agent"
+ 	"google.golang.org/adk/v2/tool"
+ 	"google.golang.org/adk/v2/tool/functiontool"
+ 
+-	"github.com/verdverm/veg/pkg/agent/services/environ"
+ 	"github.com/kr/pretty"
++	"github.com/verdverm/veg/pkg/agent/services/environ"
+ )
+ 
+ type ExecArgs struct {
+@@ -22,7 +23,7 @@
+ 	Error    string `json:"error,omitempty"` // error message if there is an error
+ }
+ 
+-func getAndCheckCurrEnv(ctx tool.Context) (string, error) {
++func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
+ 	// Get environ
+ 	currUri, err := ctx.State().Get("currEnv")
+ 	if err != nil {
+@@ -46,7 +47,7 @@
+ }
+ 
+ func Exec(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input ExecArgs) (ExecResult, error) {
++	handler := func(ctx agent.Context, input ExecArgs) (ExecResult, error) {
+ 		// calculate our real key
+ 		k := fmt.Sprintf("%s:%s", ctx.AgentName(), input.Script[:min(42, len(input.Script))])
+ 		fmt.Printf("%s:%s\n", name, k)
+--- a/pkg/agent/tools/filesys/filesys.go
++++ b/pkg/agent/tools/filesys/filesys.go
+@@ -4,6 +4,7 @@
+ 	"fmt"
+ 	"strings"
+ 
++	"google.golang.org/adk/v2/agent"
+ 	"google.golang.org/adk/v2/tool"
+ 	"google.golang.org/adk/v2/tool/functiontool"
+ 
+@@ -36,7 +37,7 @@
+ 	return FilesysOutputResult{Path: path, Status: "error", Error: err.Error()}
+ }
+ 
+-func getAndCheckCurrEnv(ctx tool.Context) (string, error) {
++func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
+ 	// Get environ
+ 	currUri, err := ctx.State().Get("currEnv")
+ 	if err != nil {
+@@ -55,7 +56,7 @@
+ }
+ 
+ func FilesysRead(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
+ 		// workdir is always set by us
+ 		// w, _ := ctx.State().Get("basedir")
+ 		// workdir := w.(string)
+@@ -96,7 +97,7 @@
+ }
+ 
+ func FilesysList(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysOutputResult, error) {
++	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysOutputResult, error) {
+ 		// workdir is always set by us
+ 		// w, _ := ctx.State().Get("basedir")
+ 		// workdir := w.(string)
+@@ -137,7 +138,7 @@
+ }
+ 
+ func FilesysGlob(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysGlobArgs) (FilesysOutputResult, error) {
++	handler := func(ctx agent.Context, input FilesysGlobArgs) (FilesysOutputResult, error) {
+ 		// workdir is always set by us
+ 		// w, _ := ctx.State().Get("basedir")
+ 		// workdir := w.(string)
+@@ -183,7 +184,7 @@
+ }
+ 
+ func FilesysGrep(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysGrepArgs) (FilesysOutputResult, error) {
++	handler := func(ctx agent.Context, input FilesysGrepArgs) (FilesysOutputResult, error) {
+ 		// workdir is always set by us
+ 		// w, _ := ctx.State().Get("basedir")
+ 		// workdir := w.(string)
+@@ -227,7 +228,7 @@
+ }
+ 
+ func FilesysEdit(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysEditArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysEditArgs) (FilesysResult, error) {
+ 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
+ 		fmt.Printf("fsEdit.key: %s:%s\n", name, k)
+ 
+@@ -270,7 +271,7 @@
+ }
+ 
+ func FilesysWrite(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysWriteArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysWriteArgs) (FilesysResult, error) {
+ 		// calculate our real key
+ 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
+ 		fmt.Printf("%s:%s\n", name, k)
+@@ -309,7 +310,7 @@
+ }
+ 
+ func FilesysMkdir(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
+ 		// get the current env, it's in Uri format
+ 		currUri, err := getAndCheckCurrEnv(ctx)
+ 		if err != nil {
+@@ -343,7 +344,7 @@
+ }
+ 
+ func FilesysRename(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysMoveArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
+ 		// get the current env, it's in Uri format
+ 		currUri, err := getAndCheckCurrEnv(ctx)
+ 		if err != nil {
+@@ -372,7 +373,7 @@
+ }
+ 
+ func FilesysCopy(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysMoveArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
+ 		// get the current env, it's in Uri format
+ 		currUri, err := getAndCheckCurrEnv(ctx)
+ 		if err != nil {
+@@ -401,7 +402,7 @@
+ }
+ 
+ func FilesysDel(name, description string) (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
++	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
+ 		// calculate our real key
+ 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
+ 		fmt.Printf("%s:%s\n", name, f)
+--- a/pkg/agent/tools/mathy.go
++++ b/pkg/agent/tools/mathy.go
+@@ -1,6 +1,7 @@
+ package tools
+ 
+ import (
++	"google.golang.org/adk/v2/agent"
+ 	"google.golang.org/adk/v2/tool"
+ 	"google.golang.org/adk/v2/tool/functiontool"
+ )
+@@ -14,7 +15,7 @@
+ }
+ 
+ func NewSummer() (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input SumArgs) (SumResult, error) {
++	handler := func(ctx agent.Context, input SumArgs) (SumResult, error) {
+ 		return SumResult{Sum: input.A + input.B}, nil
+ 	}
+ 	return functiontool.New(functiontool.Config{
+@@ -32,7 +33,7 @@
+ }
+ 
+ func NewSubber() (tool.Tool, error) {
+-	handler := func(ctx tool.Context, input SumArgs) (SumResult, error) {
++	handler := func(ctx agent.Context, input SumArgs) (SumResult, error) {
+ 		return SumResult{Sum: input.A - input.B}, nil
+ 	}
+ 	return functiontool.New(functiontool.Config{
+--- a/pkg/consts/veg.go
++++ b/pkg/consts/veg.go
+@@ -20,7 +20,7 @@
+ 
+ // Dagger settings
+ const VEG_DAGGER_ENGINE_DEFAULT_CONTAINER_NAME = "veg-dagger-engine"
+-const VEG_DAGGER_ENGINE_DEFAULT_IMAGE = "registry.dagger.io/engine:v1.0.0-beta.30"
++const VEG_DAGGER_ENGINE_DEFAULT_IMAGE = "registry.dagger.io/engine:v1.0.0-beta.28"
+ const VEG_DAGGER_ENGINE_CONFIG_VAR = "VEG_DAGGER_ENGINE_CONFIG"
+ const VEG_DAGGER_ENGINE_CONFIG_DEFAULT = `
+ {
+--- a/pkg/env/incept/run.go
++++ b/pkg/env/incept/run.go
+@@ -242,7 +242,7 @@
+ 			return
+ 		}
+ 		forwarder := telemetry.LogForwarder{Processors: telemetry.LogProcessors}
+-		if exportErr := telemetry.ReexportLogsFromPB(r.Context(), forwarder, &req); exportErr != nil {
++		if exportErr := telemetry.ReexportLogsFromPB(r.Context(), forwarder, req.GetResourceLogs()); exportErr != nil {
+ 			http.Error(w, exportErr.Error(), http.StatusInternalServerError)
+ 			return
+ 		}

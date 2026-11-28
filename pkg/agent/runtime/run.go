@@ -7,8 +7,8 @@ import (
 	"sort"
 
 	"github.com/gorilla/websocket"
-	"github.com/verdverm/veg/pkg/consts"
 	"github.com/labstack/echo/v4"
+	"github.com/verdverm/veg/pkg/consts"
 )
 
 func (r *Runtime) Run() error {

@@ -2,7 +2,7 @@ package common
 
 import (
 	"context"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 )
 
 func SessionGet(ctx context.Context, ar Runtime, user, sid string) (session.Session, error) {

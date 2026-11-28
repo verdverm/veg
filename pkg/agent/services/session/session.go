@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 )
 
 // TODO localSession is identical to session.session. Move to sessioninternal
@@ -68,10 +68,6 @@ func (s *localSession) LastUpdateTime() time.Time {
 }
 
 func (s *localSession) appendEvent(event *session.Event) error {
-	if event.Partial && event.Author != "user" {
-		return nil
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

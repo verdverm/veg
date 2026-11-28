@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
@@ -36,7 +37,7 @@ func filesysOutputError(path string, err error) FilesysOutputResult {
 	return FilesysOutputResult{Path: path, Status: "error", Error: err.Error()}
 }
 
-func getAndCheckCurrEnv(ctx tool.Context) (string, error) {
+func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	// Get environ
 	currUri, err := ctx.State().Get("currEnv")
 	if err != nil {
@@ -55,7 +56,7 @@ func getAndCheckCurrEnv(ctx tool.Context) (string, error) {
 }
 
 func FilesysRead(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
 		// workdir is always set by us
 		// w, _ := ctx.State().Get("basedir")
 		// workdir := w.(string)
@@ -96,7 +97,7 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 }
 
 func FilesysList(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysOutputResult, error) {
+	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysOutputResult, error) {
 		// workdir is always set by us
 		// w, _ := ctx.State().Get("basedir")
 		// workdir := w.(string)
@@ -137,7 +138,7 @@ type FilesysGlobArgs struct {
 }
 
 func FilesysGlob(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysGlobArgs) (FilesysOutputResult, error) {
+	handler := func(ctx agent.Context, input FilesysGlobArgs) (FilesysOutputResult, error) {
 		// workdir is always set by us
 		// w, _ := ctx.State().Get("basedir")
 		// workdir := w.(string)
@@ -183,7 +184,7 @@ type FilesysGrepArgs struct {
 }
 
 func FilesysGrep(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysGrepArgs) (FilesysOutputResult, error) {
+	handler := func(ctx agent.Context, input FilesysGrepArgs) (FilesysOutputResult, error) {
 		// workdir is always set by us
 		// w, _ := ctx.State().Get("basedir")
 		// workdir := w.(string)
@@ -227,7 +228,7 @@ type FilesysEditArgs struct {
 }
 
 func FilesysEdit(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysEditArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysEditArgs) (FilesysResult, error) {
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
 		fmt.Printf("fsEdit.key: %s:%s\n", name, k)
 
@@ -270,7 +271,7 @@ type FilesysWriteArgs struct {
 }
 
 func FilesysWrite(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysWriteArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysWriteArgs) (FilesysResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
 		fmt.Printf("%s:%s\n", name, k)
@@ -309,7 +310,7 @@ func FilesysWrite(name, description string) (tool.Tool, error) {
 }
 
 func FilesysMkdir(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -343,7 +344,7 @@ type FilesysMoveArgs struct {
 }
 
 func FilesysRename(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysMoveArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -372,7 +373,7 @@ func FilesysRename(name, description string) (tool.Tool, error) {
 }
 
 func FilesysCopy(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysMoveArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
 		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -401,7 +402,7 @@ func FilesysCopy(name, description string) (tool.Tool, error) {
 }
 
 func FilesysDel(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input FilesysPathArgs) (FilesysResult, error) {
+	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
 		// calculate our real key
 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
 		fmt.Printf("%s:%s\n", name, f)

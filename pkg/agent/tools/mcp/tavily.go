@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/mcptoolset"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/mcptoolset"
 )
 
 const TAVILY_APIKEY = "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"

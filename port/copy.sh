@@ -14,6 +14,10 @@ rm -rf pkg cmd/veg schemas design catalogs examples ci
 rm -rf cmd/veg/verinfo  # replaced by overlay pkg/verinfo (stdlib)
 rm -f veg.cue flow.cue git.cue test.cue envs.cue
 
+# stale patch-reject debris from previous runs is cleared up front, so any
+# rejects found after this point belong to the current run
+find "$DST" \( -name '*.rej' -o -name '*.orig' \) -not -path '*/port/patches/orig/*' -delete
+
 # ---------- excluded from source ----------
 # dirs: website/docs (not copied at all), tcell TUI, connector, script harness, ga
 EXCL=(
@@ -39,6 +43,8 @@ EXCL=(
   --exclude '/fmt/test/00_test.go'
   --exclude '/cuecmd/cli_test.go'
   --exclude '/datamodel/test/testscript_test.go'
+  --exclude '/gotils/lockedfile/lockedfile_test.go'
+  --exclude '/gotils/lockedfile/internal/filelock/filelock_test.go'
   --exclude '/cmd/hof/ga'
   --exclude 'goreleaser*'
   --exclude 'orig-gorel.yml'
@@ -75,11 +81,15 @@ rsync -a "$SRC/hof.cue" "$DST/veg.cue"
 # root pnpm workspace files (drive extensions/vscode build via `pnpm vscode:build`)
 rsync -a "$SRC/package.json" "$SRC/pnpm-workspace.yaml" "$SRC/pnpm-lock.yaml" "$DST/"
 
-rm -rf .veg-data.tmp
-if [ -d .veg/data ]; then mv .veg/data .veg-data.tmp; fi
+# module files come from the sources like every other root file: the reset is
+# total, and the dependency patches (0006, 0008) transform them deterministically
+rsync -a "$SRC/go.mod" "$SRC/go.sum" "$DST/"
+
+# the copy-reset is total: wipe .veg and re-copy from the sources. Runtime
+# data under .veg/data is disposable by design - a reset regenerates it, and
+# any backups are the user's to place outside the tree beforehand.
 rm -rf .veg
 rsync -a "$SRC/.veg/" .veg/
-[ -d .veg-data.tmp ] && mv .veg-data.tmp .veg/data
 
 # lib/hof -> pkg/veg (dir rename; hof.go -> veg.go)
 rm -rf "$DST/pkg/veg"

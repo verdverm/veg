@@ -12,9 +12,8 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
-	"google.golang.org/adk/artifact"
-	"google.golang.org/adk/model"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 	"gorm.io/gorm"
 
 	"github.com/verdverm/veg/pkg/agent"
@@ -25,7 +24,6 @@ import (
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
-	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
@@ -45,7 +43,6 @@ type Runtime struct {
 	e   *echo.Echo
 
 	// services
-	A artifact.Service
 	S session.Service
 
 	// agentic stuff
@@ -115,16 +112,8 @@ func (r *Runtime) GetAgenticConfig() *agentconfig.Config {
 	return r.Agentic
 }
 
-func (r *Runtime) GetArtifactService() artifact.Service {
-	return r.A
-}
-
 func (r *Runtime) GetModels() map[string]model.LLM {
 	return r.Models
-}
-
-func (r *Runtime) ArtifactService() artifact.Service {
-	return r.A
 }
 
 func (r *Runtime) SessionService() session.Service {
@@ -221,13 +210,7 @@ func (R *Runtime) initModels() (err error) {
 
 			switch m.Provider {
 
-			case "vertex":
-				R.Models[m.Name], err = models.Vertex(R.Ctx, m.Id)
-				if err != nil {
-					return fmt.Errorf("while init'n model %q: %w", m, err)
-				}
-
-			case "openai":
+			case "openai", "":
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)
@@ -262,12 +245,6 @@ func (R *Runtime) initServices() error {
 	}
 	vegsession.AutoMigrate(s)
 	R.S = s
-
-	// artifacts
-	R.A, err = artifact.FilesystemService(filepath.Join(config.Veg.UserDataDir, "artifacts"))
-	if err != nil {
-		return fmt.Errorf("while initializing Runtime.ArtifactService")
-	}
 
 	return nil
 }

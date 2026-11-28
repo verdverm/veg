@@ -84,7 +84,7 @@ func (R *Runtime) prepPlacedDatafiles() {
 		if strings.Contains(E, "*") {
 			files, err := yagu.FilepathsFromGlobs([]string{E})
 			if err != nil {
-				fmt.Println("warning: error while globing %q: %v", E, err)
+				fmt.Printf("warning: error while globing %q: %v\n", E, err)
 			}
 			entries = append(entries, files...)
 			continue

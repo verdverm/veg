@@ -17,14 +17,13 @@ Major port-porting tasks:
 
 ## Update ADK
 
-- Current patched fork: `../adk`
-- Target v2 checkout: `../adk2`
+- DONE: `google.golang.org/adk/v2 v2.8.0` via `../adk2` with the minimal Clone/Splice patch; Dagger `v1.0.0-beta.30`; upstream `openaimodel` with `APIChatCompletions`; artifact plumbing removed; session service ported to the v2 contract with veg's durability deviation for partial events.
 - Investigation: `docs/working/adk-port-report.md`
-- Implementation plan: `docs/working/adk-port-plan.md`
+- Plan + implementation status: `docs/working/adk-port-plan.md`
 
-The port retains veg's custom session schema, Clone/Splice operations, and shared chat/environment history. It uses upstream OpenAI-compatible models, runner behavior, and plugins, with a minimal v2 patch only where the SDK surface requires it.
+The port retains veg's custom session schema, Clone/Splice operations, and shared chat/environment history. It uses upstream OpenAI-compatible models, runner behavior, and plugins, with a minimal v2 patch only for the session interface.
 
-Next: implement the plan, validate database migration and agent streaming, then remove the old fork.
+Next: validate an actual agent session through an OpenAI-compatible gateway (streaming, function tools, MCP, state deltas, Clone/Splice over REST/WS), then remove the `port/` directory at the end of the port.
 
 ## Port Docs
 

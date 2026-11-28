@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"google.golang.org/adk/agent"
-	"google.golang.org/adk/runner"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/runner"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
@@ -66,10 +66,9 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 	}
 
 	R, err := runner.New(runner.Config{
-		AppName:         ar.GetAppName(),
-		Agent:           a,
-		SessionService:  ar.GetSessionService(),
-		ArtifactService: ar.GetArtifactService(),
+		AppName:        ar.GetAppName(),
+		Agent:          a,
+		SessionService: ar.GetSessionService(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("while initializing runner for %q: %w", a.Name(), err)
@@ -97,7 +96,7 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 		streamingMode := agent.StreamingModeNone
 		for event, err := range R.Run(chatCtx, p.User, p.Sid, userMsg, agent.RunConfig{
 			StreamingMode: streamingMode,
-		}) {
+		}, runner.WithYieldUserMessage()) {
 			if err == nil {
 				evtChan <- event
 			} else {

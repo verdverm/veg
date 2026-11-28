@@ -4,11 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 
-	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"github.com/kr/pretty"
+	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
 
 type ExecArgs struct {
@@ -22,7 +23,7 @@ type ExecResult struct {
 	Error    string `json:"error,omitempty"` // error message if there is an error
 }
 
-func getAndCheckCurrEnv(ctx tool.Context) (string, error) {
+func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	// Get environ
 	currUri, err := ctx.State().Get("currEnv")
 	if err != nil {
@@ -46,7 +47,7 @@ func execError(err error) ExecResult {
 }
 
 func Exec(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input ExecArgs) (ExecResult, error) {
+	handler := func(ctx agent.Context, input ExecArgs) (ExecResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("%s:%s", ctx.AgentName(), input.Script[:min(42, len(input.Script))])
 		fmt.Printf("%s:%s\n", name, k)

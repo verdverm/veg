@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"google.golang.org/adk/tool"
-	"google.golang.org/adk/tool/functiontool"
+	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/tool"
+	"google.golang.org/adk/v2/tool/functiontool"
 )
 
 type CacheRemoveArgs struct {
@@ -23,7 +24,7 @@ func cacheError(key string, err error) CacheResult {
 }
 
 func CacheRemove(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input CacheRemoveArgs) (CacheResult, error) {
+	handler := func(ctx agent.Context, input CacheRemoveArgs) (CacheResult, error) {
 		// calculate our real key
 		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Key)
 		fmt.Printf("%s:%s\n", name, f)
@@ -57,7 +58,7 @@ type CacheWriteArgs struct {
 }
 
 func CacheWrite(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input CacheWriteArgs) (CacheResult, error) {
+	handler := func(ctx agent.Context, input CacheWriteArgs) (CacheResult, error) {
 		// calculate our real key
 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
 		fmt.Printf("%s:%s\n", name, k)
@@ -87,7 +88,7 @@ type CacheEditArgs struct {
 }
 
 func CacheEdit(name, description string) (tool.Tool, error) {
-	handler := func(ctx tool.Context, input CacheEditArgs) (CacheResult, error) {
+	handler := func(ctx agent.Context, input CacheEditArgs) (CacheResult, error) {
 		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
 		fmt.Printf("%s:%s\n", name, k)
 

@@ -12,7 +12,7 @@ agents: [string]~(n,_): {
   @agentic(agent)
 
   name: string | *n
-  model: string | *"gemini-3-flash"
+  model: string | *"qwen-3.6"
   description: string
   instruction: string
   // globalInstruction: string

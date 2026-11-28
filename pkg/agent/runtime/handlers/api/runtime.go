@@ -4,9 +4,8 @@ import (
 	"fmt"
 
 	"github.com/labstack/echo/v4"
-	"google.golang.org/adk/artifact"
-	"google.golang.org/adk/model"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 
 	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
@@ -28,10 +27,6 @@ func (r *Runtime) GetSessionService() session.Service {
 
 func (r *Runtime) GetAgenticConfig() *config.Config {
 	return r.Agentic
-}
-
-func (r *Runtime) GetArtifactService() artifact.Service {
-	return nil
 }
 
 func (r *Runtime) GetModels() map[string]model.LLM {

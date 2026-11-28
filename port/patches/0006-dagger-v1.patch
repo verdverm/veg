@@ -1,0 +1,619 @@
+# Dagger v1.0.0-beta.30 port: module pins + the API migration hunks.
+diff --git a/go.mod b/go.mod
+--- a/go.mod
++++ b/go.mod
+@@ -4,7 +4,7 @@
+ 
+ require (
+ 	cuelang.org/go v0.18.0-rc.4
+-	dagger.io/dagger v0.20.0
++	dagger.io/dagger v1.0.0-beta.30
+ 	github.com/AlecAivazis/survey/v2 v2.3.7
+ 	github.com/BurntSushi/toml v1.5.0
+ 	github.com/adrg/xdg v0.5.3
+@@ -17,9 +17,10 @@
+ 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
+ 	github.com/clbanning/mxj v1.8.4
+ 	github.com/codemodus/kace v0.5.1
+-	github.com/dagger/dagger v0.20.1-0.20260227213952-5be6475b8d96
+-	github.com/dagger/dagger/engine/distconsts v0.20.0
++	github.com/dagger/dagger v1.0.0-beta.30
++	github.com/dagger/dagger/engine/distconsts v0.21.9
+ 	github.com/fatih/color v1.18.0
++	github.com/dagger/otel-go v1.47.1-0.20261124213443-e79f0e10530f
+ 	github.com/franela/goblin v0.0.0-20200512143142-b260c999b2d7
+ 	github.com/fsnotify/fsnotify v1.9.0
+ 	github.com/gammazero/workerpool v1.1.3
+
+diff --git a/pkg/agent/services/container.go b/pkg/agent/services/container.go
+index e7b5879..2ab91ed 100644
+--- a/pkg/agent/services/container.go
++++ b/pkg/agent/services/container.go
+@@ -1,6 +1,6 @@
+ package stores
+ 
+-import "dagger.io/dagger"
++import dagger "dagger.io/dagger/core"
+ 
+ // Abstract fileSys/execEnv backed by Dagger as a unified interface
+ // for both REST and websocket handlers
+diff --git a/pkg/agent/services/environ/dagger_client.go b/pkg/agent/services/environ/dagger_client.go
+index 59edae1..3c4b3ac 100644
+--- a/pkg/agent/services/environ/dagger_client.go
++++ b/pkg/agent/services/environ/dagger_client.go
+@@ -9,14 +9,15 @@ import (
+ 	"strings"
+ 	"sync"
+ 
+-	"dagger.io/dagger"
++	dagclient "dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"gorm.io/gorm"
+ )
+ 
+ type localEnviron struct {
+ 	mx  sync.RWMutex
+ 	ctx context.Context
+-	dag *dagger.Client
++	dag *dagger.Query
+ 	db  *gorm.DB
+ }
+ 
+@@ -34,8 +35,12 @@ func Initialize(ctx context.Context, db *gorm.DB) (err error) {
+ 	if err != nil {
+ 		return err
+ 	}
+-	LE.dag, err = dagger.Connect(ctx)
+-	return err
++	conn, err := dagclient.Connect(ctx)
++	if err != nil {
++		return err
++	}
++	LE.dag = dagger.NewQuery(conn)
++	return nil
+ }
+ 
+ func Client() *localEnviron {
+diff --git a/pkg/agent/services/environ/dagger_database.go b/pkg/agent/services/environ/dagger_database.go
+index 29e6e23..3bdaca3 100644
+--- a/pkg/agent/services/environ/dagger_database.go
++++ b/pkg/agent/services/environ/dagger_database.go
+@@ -6,7 +6,7 @@ import (
+ 	"strings"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
+diff --git a/pkg/agent/services/environ/dagger_env_create.go b/pkg/agent/services/environ/dagger_env_create.go
+index 7a650d5..f7c6ab9 100644
+--- a/pkg/agent/services/environ/dagger_env_create.go
++++ b/pkg/agent/services/environ/dagger_env_create.go
+@@ -7,10 +7,10 @@ import (
+ 	"time"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/google/uuid"
+-	"github.com/verdverm/veg/pkg/env/dag"
+ 	"github.com/kr/pretty"
++	"github.com/verdverm/veg/pkg/env/dag"
+ )
+ 
+ // Create from dir, FROM (containers and EIDs)
+diff --git a/pkg/agent/services/environ/dagger_exec.go b/pkg/agent/services/environ/dagger_exec.go
+index 36ba8f7..13befad 100644
+--- a/pkg/agent/services/environ/dagger_exec.go
++++ b/pkg/agent/services/environ/dagger_exec.go
+@@ -3,7 +3,7 @@ package environ
+ import (
+ 	"fmt"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ type ExecRequest struct {
+diff --git a/pkg/agent/services/environ/dagger_fs_mutate.go b/pkg/agent/services/environ/dagger_fs_mutate.go
+index d3428cd..af9d50b 100644
+--- a/pkg/agent/services/environ/dagger_fs_mutate.go
++++ b/pkg/agent/services/environ/dagger_fs_mutate.go
+@@ -5,7 +5,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ func (le *localEnviron) WriteFile(envUri, path, content string) (nextUri string, err error) {
+diff --git a/pkg/agent/services/environ/dagger_fs_query.go b/pkg/agent/services/environ/dagger_fs_query.go
+index 8b749fc..2f8efdb 100644
+--- a/pkg/agent/services/environ/dagger_fs_query.go
++++ b/pkg/agent/services/environ/dagger_fs_query.go
+@@ -6,7 +6,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ type FileStat struct {
+diff --git a/pkg/consts/veg.go b/pkg/consts/veg.go
+index b39ff00..30b28bd 100644
+--- a/pkg/consts/veg.go
++++ b/pkg/consts/veg.go
+@@ -20,7 +20,7 @@ const VEG_REGISTRY_DATA_VAR = "VEG_REGISTRY_DATA"
+ 
+ // Dagger settings
+ const VEG_DAGGER_ENGINE_DEFAULT_CONTAINER_NAME = "veg-dagger-engine"
+-const VEG_DAGGER_ENGINE_DEFAULT_IMAGE = "registry.dagger.io/engine:v0.19.10"
++const VEG_DAGGER_ENGINE_DEFAULT_IMAGE = "registry.dagger.io/engine:v1.0.0-beta.30"
+ const VEG_DAGGER_ENGINE_CONFIG_VAR = "VEG_DAGGER_ENGINE_CONFIG"
+ const VEG_DAGGER_ENGINE_CONFIG_DEFAULT = `
+ {
+diff --git a/pkg/env/cmd/export.go b/pkg/env/cmd/export.go
+index 8c67a95..7602b7d 100644
+--- a/pkg/env/cmd/export.go
++++ b/pkg/env/cmd/export.go
+@@ -7,7 +7,7 @@ import (
+ 	"slices"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"golang.org/x/sync/errgroup"
+ 
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+diff --git a/pkg/env/cmd/list.go b/pkg/env/cmd/list.go
+index d8a7484..1e0dfc8 100644
+--- a/pkg/env/cmd/list.go
++++ b/pkg/env/cmd/list.go
+@@ -5,10 +5,10 @@ import (
+ 	"strings"
+ 
+ 	"cuelang.org/go/cue"
++	"github.com/olekukonko/tablewriter"
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+ 	"github.com/verdverm/veg/pkg/env"
+ 	"github.com/verdverm/veg/pkg/yagu"
+-	"github.com/olekukonko/tablewriter"
+ )
+ 
+ func List(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole) error {
+diff --git a/pkg/env/cmd/run.go b/pkg/env/cmd/run.go
+index e5bb73b..d4a61c9 100644
+--- a/pkg/env/cmd/run.go
++++ b/pkg/env/cmd/run.go
+@@ -11,7 +11,7 @@ import (
+ 	"syscall"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"golang.org/x/sync/errgroup"
+ 
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+diff --git a/pkg/env/cmd/sync.go b/pkg/env/cmd/sync.go
+index 9d1fcc2..31b3e0d 100644
+--- a/pkg/env/cmd/sync.go
++++ b/pkg/env/cmd/sync.go
+@@ -7,7 +7,7 @@ import (
+ 	"slices"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+ 	"github.com/verdverm/veg/pkg/env"
+ 	"github.com/verdverm/veg/pkg/env/dag"
+@@ -61,6 +61,14 @@ func maybeSync[T Syncable[T]](ctx context.Context, val T, dryRun bool) error {
+ 	return err
+ }
+ 
++func maybeSyncFile(ctx context.Context, val *dagger.File, dryRun bool) error {
++	if dryRun {
++		return nil
++	}
++	_, err := val.Sync(ctx)
++	return err
++}
++
+ func Sync(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole) error {
+ 	veryStart := time.Now()
+ 	// some quick setup and early filtering
+@@ -149,7 +157,7 @@ func Sync(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole)
+ 					err = err2
+ 					break
+ 				}
+-				err = maybeSync(matchCtx, val, rflags.DryRun)
++				err = maybeSyncFile(matchCtx, val, rflags.DryRun)
+ 
+ 			case "exportDir":
+ 				val, _, err2 := d.HashExportDir(e.Value, eflags.NoCache)
+@@ -168,7 +176,7 @@ func Sync(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole)
+ 					err = err2
+ 					break
+ 				}
+-				err = maybeSync(matchCtx, val, rflags.DryRun)
++				err = maybeSyncFile(matchCtx, val, rflags.DryRun)
+ 
+ 			case "exportImageFile":
+ 				val, _, err2 := d.HashExportImageFile(e.Value, eflags.NoCache)
+diff --git a/pkg/env/cmd/up.go b/pkg/env/cmd/up.go
+index 05b835b..2af3b56 100644
+--- a/pkg/env/cmd/up.go
++++ b/pkg/env/cmd/up.go
+@@ -11,7 +11,7 @@ import (
+ 	"syscall"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"golang.org/x/sync/errgroup"
+ 
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+diff --git a/pkg/env/dag/client.go b/pkg/env/dag/client.go
+index 0943116..e0fccd6 100644
+--- a/pkg/env/dag/client.go
++++ b/pkg/env/dag/client.go
+@@ -6,14 +6,14 @@ import (
+ 	"sync"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+ type Dag struct {
+ 	mx  sync.RWMutex
+ 	ctx context.Context
+-	dag *dagger.Client
++	dag *dagger.Query
+ 
+ 	// catalog allows us to consolidate references across CUE that might get duplicated
+ 	// as well as each entry holding the value, config, and go types for the entire life-cycle
+@@ -23,7 +23,7 @@ type Dag struct {
+ 	watched []*hashCacheIndex
+ }
+ 
+-func NewClient(ctx context.Context, client *dagger.Client) (d *Dag, err error) {
++func NewClient(ctx context.Context, client *dagger.Query) (d *Dag, err error) {
+ 	d = &Dag{
+ 		ctx: ctx,
+ 		dag: client,
+diff --git a/pkg/env/dag/command.go b/pkg/env/dag/command.go
+index c4a76f4..002c164 100644
+--- a/pkg/env/dag/command.go
++++ b/pkg/env/dag/command.go
+@@ -9,7 +9,7 @@ import (
+ 	"time"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"golang.org/x/sync/errgroup"
+ )
+ 
+diff --git a/pkg/env/dag/container.go b/pkg/env/dag/container.go
+index 01c72bf..cd42a5e 100644
+--- a/pkg/env/dag/container.go
++++ b/pkg/env/dag/container.go
+@@ -6,7 +6,7 @@ import (
+ 	// "time"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/diff.go b/pkg/env/dag/diff.go
+index 8eb3367..54e0687 100644
+--- a/pkg/env/dag/diff.go
++++ b/pkg/env/dag/diff.go
+@@ -4,7 +4,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ 	"github.com/verdverm/veg/pkg/yagu"
+ )
+diff --git a/pkg/env/dag/envshh.go b/pkg/env/dag/envshh.go
+index 2b42a2e..2ed6d99 100644
+--- a/pkg/env/dag/envshh.go
++++ b/pkg/env/dag/envshh.go
+@@ -8,7 +8,7 @@ import (
+ 	"strings"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/hashicorp/go-envparse"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+diff --git a/pkg/env/dag/exec.go b/pkg/env/dag/exec.go
+index 05445d8..759afae 100644
+--- a/pkg/env/dag/exec.go
++++ b/pkg/env/dag/exec.go
+@@ -4,7 +4,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ type stepExecConfig struct {
+diff --git a/pkg/env/dag/export.go b/pkg/env/dag/export.go
+index 08ddc0c..1d6fc98 100644
+--- a/pkg/env/dag/export.go
++++ b/pkg/env/dag/export.go
+@@ -4,7 +4,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/filesys.go b/pkg/env/dag/filesys.go
+index 022aa27..b398dfc 100644
+--- a/pkg/env/dag/filesys.go
++++ b/pkg/env/dag/filesys.go
+@@ -6,7 +6,7 @@ import (
+ 	"strings"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/git.go b/pkg/env/dag/git.go
+index 3c2fc91..94c67b8 100644
+--- a/pkg/env/dag/git.go
++++ b/pkg/env/dag/git.go
+@@ -4,7 +4,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/host.go b/pkg/env/dag/host.go
+index 53fd8b5..33be4e4 100644
+--- a/pkg/env/dag/host.go
++++ b/pkg/env/dag/host.go
+@@ -7,7 +7,7 @@ import (
+ 	"strings"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/sbom.go b/pkg/env/dag/sbom.go
+index c453943..2cb8255 100644
+--- a/pkg/env/dag/sbom.go
++++ b/pkg/env/dag/sbom.go
+@@ -5,7 +5,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/naoina/toml"
+ 	"gopkg.in/yaml.v3"
+ 
+diff --git a/pkg/env/dag/service.go b/pkg/env/dag/service.go
+index c4297af..d5dc823 100644
+--- a/pkg/env/dag/service.go
++++ b/pkg/env/dag/service.go
+@@ -5,7 +5,7 @@ import (
+ 	"strings"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+ 
+diff --git a/pkg/env/dag/volume.go b/pkg/env/dag/volume.go
+index a32e199..8e2d644 100644
+--- a/pkg/env/dag/volume.go
++++ b/pkg/env/dag/volume.go
+@@ -7,7 +7,7 @@ import (
+ 	"time"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/fsnotify/fsnotify"
+ 	"github.com/verdverm/veg/pkg/env"
+ )
+diff --git a/pkg/env/dag/watch.go b/pkg/env/dag/watch.go
+index 6a0b013..d4e66e1 100644
+--- a/pkg/env/dag/watch.go
++++ b/pkg/env/dag/watch.go
+@@ -7,7 +7,7 @@ import (
+ 	"sync"
+ 	"time"
+ 
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"github.com/fsnotify/fsnotify"
+ )
+ 
+diff --git a/pkg/env/dag/without.go b/pkg/env/dag/without.go
+index 383a4ac..a954014 100644
+--- a/pkg/env/dag/without.go
++++ b/pkg/env/dag/without.go
+@@ -4,7 +4,7 @@ import (
+ 	"fmt"
+ 
+ 	"cuelang.org/go/cue"
+-	"dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ )
+ 
+ func (d *Dag) stepWithoutDefaultArgsHandler(c *dagger.Container, step cue.Value) (*dagger.Container, error) {
+diff --git a/pkg/env/incept/engine.go b/pkg/env/incept/engine.go
+index cd977ed..9a7ce84 100644
+--- a/pkg/env/incept/engine.go
++++ b/pkg/env/incept/engine.go
+@@ -5,7 +5,6 @@ import (
+ 	"fmt"
+ 	"os"
+ 
+-	"dagger.io/dagger/telemetry"
+ 	"github.com/dagger/dagger/dagql/dagui"
+ 	"github.com/dagger/dagger/engine"
+ 	"github.com/dagger/dagger/engine/client"
+@@ -13,6 +12,7 @@ import (
+ 	"github.com/dagger/dagger/engine/distconsts"
+ 	"github.com/dagger/dagger/engine/slog"
+ 	enginetel "github.com/dagger/dagger/engine/telemetry"
++	telemetry "github.com/dagger/otel-go"
+ 	"github.com/verdverm/veg/pkg/env/incept/auth"
+ 
+ 	"github.com/dagger/dagger/util/cleanups"
+@@ -86,7 +86,7 @@ func withEngine(
+ 			if opts.Debug {
+ 				slog.Error("failed to emit telemetry", "error", err)
+ 			}
+-			Frontend.Opts().TelemetryError = err
++			Frontend.SetTelemetryError(err)
+ 		}))
+ 		cleanup.Add("close telemetry", func() error {
+ 			cleanupTelemetry(rerr)
+@@ -111,7 +111,6 @@ func withEngine(
+ 			params.ImageLoaderBackend = backend
+ 		}
+ 
+-		params.DisableHostRW = disableHostRW
+ 		// params.AllowedLLMModules = allowedLLMModules
+ 
+ 		params.CloudURLCallback = Frontend.SetCloudURL
+diff --git a/pkg/env/incept/incept.go b/pkg/env/incept/incept.go
+index c65e8cc..bd269ba 100644
+--- a/pkg/env/incept/incept.go
++++ b/pkg/env/incept/incept.go
+@@ -14,10 +14,10 @@ import (
+ 	"github.com/google/uuid"
+ 	"github.com/mattn/go-isatty"
+ 
+-	"dagger.io/dagger/telemetry"
+ 	"github.com/dagger/dagger/dagql/dagui"
+ 	"github.com/dagger/dagger/dagql/idtui"
+ 	"github.com/dagger/dagger/engine/client"
++	telemetry "github.com/dagger/otel-go"
+ )
+ 
+ type InceptOptions struct {
+diff --git a/pkg/env/incept/main.go b/pkg/env/incept/main.go
+index d0aa008..29825b8 100644
+--- a/pkg/env/incept/main.go
++++ b/pkg/env/incept/main.go
+@@ -476,7 +476,7 @@ func Main() {
+ 		var exit idtui.ExitError
+ 		switch {
+ 		case errors.As(err, &exit):
+-			os.Exit(exit.Code)
++			os.Exit(exit.Code())
+ 		case errors.Is(err, idtui.ErrShellExited):
+ 			os.Exit(0)
+ 		case errors.Is(err, context.Canceled) || errors.Is(err, idtui.ErrInterrupted):
+diff --git a/pkg/env/incept/run.go b/pkg/env/incept/run.go
+index c92b5b2..ea23e42 100644
+--- a/pkg/env/incept/run.go
++++ b/pkg/env/incept/run.go
+@@ -20,11 +20,11 @@ import (
+ 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+ 	"google.golang.org/protobuf/proto"
+ 
+-	"dagger.io/dagger/telemetry"
+ 	"github.com/dagger/dagger/dagql/idtui"
+ 	"github.com/dagger/dagger/engine"
+ 	"github.com/dagger/dagger/engine/client"
+ 	enginetel "github.com/dagger/dagger/engine/telemetry"
++	telemetry "github.com/dagger/otel-go"
+ )
+ 
+ const (
+@@ -103,11 +103,11 @@ func Run(cmd *cobra.Command, args []string) error {
+ 	if err != nil {
+ 		if errors.Is(err, context.Canceled) {
+ 			fmt.Fprintln(stderr, "run canceled")
+-			return idtui.ExitError{Code: 2}
++			return idtui.ExitError{OriginalCode: 2}
+ 		}
+ 		var exitErr *exec.ExitError
+ 		if errors.As(err, &exitErr) {
+-			return idtui.ExitError{Code: exitErr.ExitCode()}
++			return idtui.ExitError{OriginalCode: exitErr.ExitCode()}
+ 		}
+ 		return err
+ 	}
+diff --git a/pkg/runtime/runtime.go b/pkg/runtime/runtime.go
+index c5560d0..f825fc5 100644
+--- a/pkg/runtime/runtime.go
++++ b/pkg/runtime/runtime.go
+@@ -12,20 +12,21 @@ import (
+ 	"cuelang.org/go/cue/ast"
+ 	"cuelang.org/go/cue/build"
+ 	"cuelang.org/go/cue/load"
+-	"dagger.io/dagger"
++	dagclient "dagger.io/dagger"
++	dagger "dagger.io/dagger/core"
+ 	"gorm.io/gorm"
+ 
+ 	"github.com/hofstadter-io/cinful"
++	"github.com/labstack/echo/v4"
+ 	"github.com/verdverm/veg/cmd/veg/flags"
+-	"github.com/verdverm/veg/pkg/flow/flow"
+ 	"github.com/verdverm/veg/pkg/agent"
+ 	"github.com/verdverm/veg/pkg/cuetils"
+ 	"github.com/verdverm/veg/pkg/datamodel"
+ 	"github.com/verdverm/veg/pkg/env"
++	"github.com/verdverm/veg/pkg/flow/flow"
+ 	"github.com/verdverm/veg/pkg/gen"
+ 	"github.com/verdverm/veg/pkg/veg"
+ 	"github.com/verdverm/veg/pkg/yagu"
+-	"github.com/labstack/echo/v4"
+ )
+ 
+ // This is the veg Runtime that backs most commands
+@@ -36,7 +37,7 @@ type Runtime struct {
+ 	// internal service handlers
+ 	DB  *gorm.DB
+ 	API *echo.Echo
+-	DAG *dagger.Client
++	DAG *dagger.Query
+ 
+ 	// original flags used to load the CUE
+ 	Flags flags.RootPflagpole
+@@ -246,10 +247,11 @@ func (R *Runtime) DaggerInit() (err error) {
+ 	if userVal == "" {
+ 		os.Setenv(VEG_DAGGER_ENGINE_ENV_VAR, VEG_DAGGER_HOST)
+ 	}
+-	R.DAG, err = dagger.Connect(R.Ctx)
++	conn, err := dagclient.Connect(R.Ctx)
+ 	if err != nil {
+ 		return fmt.Errorf("while connecting to dagger: %w", err)
+ 	}
++	R.DAG = dagger.NewQuery(conn)
+ 	return nil
+ 
+ }

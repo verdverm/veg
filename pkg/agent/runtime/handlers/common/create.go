@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"google.golang.org/adk/session"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	"google.golang.org/adk/v2/session"
 )
 
 type CreatePayload struct {

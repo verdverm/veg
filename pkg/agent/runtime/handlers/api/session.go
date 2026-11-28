@@ -6,7 +6,7 @@ import (
 	"slices"
 
 	"github.com/labstack/echo/v4"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/session"
 
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/consts"

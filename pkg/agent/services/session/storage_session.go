@@ -21,8 +21,8 @@ import (
 
 	"google.golang.org/genai"
 
-	"google.golang.org/adk/model"
-	"google.golang.org/adk/session"
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 )
 
 // storageSession corresponds to the 'sessions' table.
@@ -95,6 +95,13 @@ type storageEvent struct {
 	ErrorCode    *string
 	ErrorMessage *string
 	Interrupted  *bool
+
+	// v2 event fields
+	IsolationScope string
+	RoutesJSON     dynamicJSON
+	RequestedInput dynamicJSON
+	Output         dynamicJSON
+	NodeInfo       dynamicJSON
 
 	// Belongs-To relationship: An event belongs to a session.
 	Session storageSession `gorm:"foreignKey:AppName,UserID,SessionID;references:AppName,UserID,ID"`
@@ -185,6 +192,33 @@ func createStorageEvent(session session.Session, event *session.Event) (*storage
 		}
 	}
 
+	// --- v2 event fields ---
+	storageEv.IsolationScope = event.IsolationScope
+	if len(event.Routes) > 0 {
+		storageEv.RoutesJSON, err = json.Marshal(event.Routes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal routes: %w", err)
+		}
+	}
+	if event.RequestedInput != nil {
+		storageEv.RequestedInput, err = json.Marshal(event.RequestedInput)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal requested input: %w", err)
+		}
+	}
+	if event.Output != nil {
+		storageEv.Output, err = json.Marshal(event.Output)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal output: %w", err)
+		}
+	}
+	if event.NodeInfo != nil {
+		storageEv.NodeInfo, err = json.Marshal(event.NodeInfo)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal node info: %w", err)
+		}
+	}
+
 	return storageEv, nil
 }
 
@@ -269,6 +303,7 @@ func createEventFromStorageEvent(se *storageEvent) (*session.Event, error) {
 		Actions:            actions,
 		LongRunningToolIDs: toolIDs,
 		Branch:             branch,
+		IsolationScope:     se.IsolationScope,
 		LLMResponse: model.LLMResponse{
 			Content:           content,
 			GroundingMetadata: groundingMetadata,
@@ -281,6 +316,35 @@ func createEventFromStorageEvent(se *storageEvent) (*session.Event, error) {
 			TurnComplete:      turnComplete,
 			Interrupted:       interrupted,
 		},
+	}
+
+	if len(se.RoutesJSON) > 0 {
+		var routes []string
+		if err := json.Unmarshal(se.RoutesJSON, &routes); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal routes: %w", err)
+		}
+		event.Routes = routes
+	}
+	if len(se.RequestedInput) > 0 {
+		var ri session.RequestInput
+		if err := json.Unmarshal(se.RequestedInput, &ri); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal requested input: %w", err)
+		}
+		event.RequestedInput = &ri
+	}
+	if len(se.Output) > 0 {
+		var output any
+		if err := json.Unmarshal(se.Output, &output); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal output: %w", err)
+		}
+		event.Output = output
+	}
+	if len(se.NodeInfo) > 0 {
+		var ni session.NodeInfo
+		if err := json.Unmarshal(se.NodeInfo, &ni); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal node info: %w", err)
+		}
+		event.NodeInfo = &ni
 	}
 
 	return event, nil

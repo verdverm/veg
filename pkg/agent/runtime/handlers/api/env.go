@@ -3,8 +3,8 @@ package api
 import (
 	"net/http"
 
-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/labstack/echo/v4"
+	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 )
 
 func envList(c echo.Context) error {
