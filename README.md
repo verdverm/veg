@@ -68,8 +68,11 @@ A brief overview of the project structure:
 -   `catalogs/`: The in-tree creators (starter kits and CLI codegen).
 -   `design/`: veg's own CUE design, used for the CLI.
 -   `extensions/`: The VS Code extension and agent clients.
+-   `.extern/`: Ignored local ADK and Dagger source trees used by development builds.
 
 ## Development
+
+Place local core dependency source trees at `.extern/adk` and `.extern/dagger`. These directories are ignored by Git. The ADK tree is required by the local replacement in `go.mod`; both paths are defaults for the build workflow in `.veg/flags.cue`.
 
 To build the `veg` binary:
 

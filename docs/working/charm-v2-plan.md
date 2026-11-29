@@ -80,7 +80,7 @@ expected to be temporarily uncompilable between import and API edits.
   `charm.land/glamour/v2`.
 - [ ] Leave support-library paths such as `github.com/charmbracelet/x/ansi`
   unchanged.
-- [ ] Do not remove the existing local `google.golang.org/adk/v2 => ../adk2`
+- [ ] Do not remove the existing local `google.golang.org/adk/v2 => ./.extern/adk`
   replacement or alter unrelated replacements.
 
 Expected direct imports:
@@ -466,9 +466,9 @@ Prefer table-driven tests and small fake session/event fixtures.
 | `pkg/agent/services/session/storage_session.go` | Stored event/session behavior if history data questions arise |
 | `pkg/agent/runtime/handlers/common/session.go` | Session retrieval used by the TUI |
 | `pkg/agent/runtime/handlers/common/chat.go` | Agent event stream used by `sendMessage` |
-| `../adk2/session/session.go` | `Session`, `Events`, and `Event` definitions; local replacement selected by `go.mod` |
+| `.extern/adk/session/session.go` | `Session`, `Events`, and `Event` definitions; local replacement selected by `go.mod` |
 
-The ADK `Event` definition is in `../adk2/session/session.go`, not a separate
+The ADK `Event` definition is in `.extern/adk/session/session.go`, not a separate
 `event.go`. Relevant fields are `ID`, `Timestamp`, `InvocationID`, `Author`, and
 the embedded `model.LLMResponse` containing `Content`.
 

@@ -42,6 +42,7 @@
 | `design/` | CUE definitions for the CLI |
 | `catalogs/` | Generator and environment catalogs |
 | `examples/` | Runnable examples |
+| `.extern/` | Ignored local source trees for core dependencies, including ADK and Dagger |
 | `docs/working/` | Working technical reports and subsystem references |
 
 ## Development
@@ -114,6 +115,8 @@ Reserved paths:
 The global database defaults to `UserConfigDir/veg/data/veg.db`. `VEG_DATABASE_CONN` and `VEG_USER_DATA_DIR` override database and user-data locations. Environment variables use the `VEG_` prefix.
 
 Local dependency replacements in `go.mod` are intentional. Inspect them before changing dependency versions or running commands that rewrite module requirements.
+
+Core dependency source trees live under `.extern/`: ADK is at `.extern/adk` and Dagger is at `.extern/dagger`. These checkouts are ignored by Git; clone or update them locally as needed. `go.mod` replaces `google.golang.org/adk/v2` with `./.extern/adk`, and the build workflow defaults in `.veg/flags.cue` use both `.extern` paths.
 
 ## Change guidelines
 

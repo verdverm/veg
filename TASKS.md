@@ -1,9 +1,14 @@
-We are working on a large port, read AGENTS.md and NOTES.md for context.
+We are working on a large port and refactor, read AGENTS.md and NOTES.md for context.
 
 ## Next
 
-- [ ] (agent): rework tools
 - [ ] (agent): change system prompt construction
+  - only construct once at beginning
+  - AGENTS.md loads should look like file reads
+- [ ] (agent): rework tools
+  - make sure read has start/end lines
+  - no cache
+- [ ] rework actual prompts, remove old stuff, cleanup
 
 ## Tasks
 
@@ -26,6 +31,7 @@ Minor side quests:
 
 - [ ] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
 - [ ] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
+- [ ] (tui): contextual help dialog from `?`, components should self register their help section/text so we do not have to maintain lists
 - [ ] (tui): support vim input / mode
 - [ ] (adk/tui): support streaming response (write thinking to chat)
 - [ ] (adk): stream file writes so we get partial if it hangs up in the middle
@@ -36,17 +42,37 @@ Minor side quests:
 
 Major side quests:
 
+- [ ] context/reference files for dependencies
 - [ ] (harness): run benchmarks to see if we improve over the reported model values
+- [ ] Docs and examples rework (after the new developer experience is solidified)
+- [ ] README Examples section (use details to start most collapsed)
 
-## Update ADK
+## Change tools and system prompt construction
 
-- DONE: `google.golang.org/adk/v2 v2.8.0` via `../adk2` with the minimal Clone/Splice patch; Dagger `v1.0.0-beta.30`; upstream `openaimodel` with `APIChatCompletions`; artifact plumbing removed; session service ported to the v2 contract with veg's durability deviation for partial events.
-- Investigation: `docs/working/adk-port-report.md`
-- Plan + implementation status: `docs/working/adk-port-plan.md`
+today:
 
-The port retains veg's custom session schema, Clone/Splice operations, and shared chat/environment history. It uses upstream OpenAI-compatible models, runner behavior, and plugins, with a minimal v2 patch only for the session interface.
+- we construct the system prompt every iteration
+- AGENTS.md and other files are injected, these should only be done as tool calls in the session history sequence, what we have today busts the cache
+- generally, what is there was written more than a year ago and were made in experimentation / ignorance
 
-Next: validate an actual agent session through an OpenAI-compatible gateway (streaming, function tools, MCP, state deltas, Clone/Splice over REST/WS), then remove the `port/` directory at the end of the port.
+Want:
+
+- system prompt created once, at the start, with contextual/environment/configuration related details
+- contextual files (like AGENTS.md and glob matching references) should be loaded like fs_read
+- The list of prompt files to concat should be in the agent config
+- tools and env can populate
+- progressive disclosure for all the things, dedicated tool to help with this (search/list/detail-levels for skills/tools/etc)
+- all tools should support a list of requests in one call
+- agent config in frontmatter, support other formats (dot dirs like .opencode,.agents,.github/whatever,.claude)
+
+Remove:
+
+- cache/memory/subconscious tools
+
+Open?
+
+- can fs_read stay the way it is? Does it both populate the response with content and the internal bookkeeping, so we know all files / context that has been loaded and attached? fs_read does need to change to support reading start->end line numbers, not always the full file
+- what about other tool calls?
 
 ## Port Docs
 
@@ -66,3 +92,16 @@ Develop a `./gen` folder/scripts/package for Dagger and ADK which generates the 
 ## Refactor agentic and tui subsystems
 
 - Investigate opencode database schema and session management
+
+
+---
+
+# Completed
+
+## Update ADK
+
+- DONE: `google.golang.org/adk/v2 v2.8.0` via `.extern/adk` with the minimal Clone/Splice patch; Dagger `v1.0.0-beta.30`; upstream `openaimodel` with `APIChatCompletions`; artifact plumbing removed; session service ported to the v2 contract with veg's durability deviation for partial events.
+- Investigation: `docs/working/adk-port-report.md`
+- Plan + implementation status: `docs/working/adk-port-plan.md`
+
+The port retains veg's custom session schema, Clone/Splice operations, and shared chat/environment history. It uses upstream OpenAI-compatible models, runner behavior, and plugins, with a minimal v2 patch only for the session interface.

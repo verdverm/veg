@@ -8,8 +8,8 @@ flags: {
 	disk:   string | *"."             @tag(disk)
 	src:    "repo" | *"disk" | string @tag(src,short=repo|disk)
 	ref:    string | *"main"          @tag(ref)
-	adk:    string | *"../adk2"        @tag(adk)
-	dagger: string | *"../dagger"     @tag(dagger)
+	adk:    string | *".extern/adk"    @tag(adk)
+	dagger: string | *".extern/dagger" @tag(dagger)
 
 	goos: string @tag(goos,var=os)
 	arch: string @tag(arch,var=arch)

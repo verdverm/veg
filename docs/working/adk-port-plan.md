@@ -2,12 +2,12 @@
 
 Status: IMPLEMENTED (phases 0-2, 4 complete; phase 3 runtime validation with a live gateway remains). Implementation summary below; original plan retained for reference.
 
-Goal: replace the patched `google.golang.org/adk v0.3.0` dependency (`../adk`) with `google.golang.org/adk/v2 v2.8.0` (`../adk2`), retaining only the SDK changes required by veg. Investigation and API details are in `docs/working/adk-port-report.md`.
+Goal: replace the patched `google.golang.org/adk v0.3.0` dependency (formerly `../adk`) with `google.golang.org/adk/v2 v2.8.0` (`.extern/adk`), retaining only the SDK changes required by veg. Investigation and API details are in `docs/working/adk-port-report.md`.
 
 ## Implementation summary
 
 - adk2 patch: Clone/Splice added to `session.Service`; full in-memory implementations; compile stubs for `session/database`, `session/vertexai`, and the REST fakes. No adk2 test changes.
-- Module: `google.golang.org/adk/v2 v2.8.0`, `replace => ../adk2`. Dagger bumped to `v1.0.0-beta.30` (forced by adk2's otel v1.47 requirement); single bump in `0006-dagger-v1.patch` including the engine image const.
+- Module: `google.golang.org/adk/v2 v2.8.0`, `replace => ./.extern/adk`. Dagger bumped to `v1.0.0-beta.30` (forced by adk2's otel v1.47 requirement); single bump in `0006-dagger-v1.patch` including the engine image const.
 - Pipeline: `0008-adk-v2.patch` carries all hand edits (models rewrite, vertex removal, artifact plumbing removal, runner options, session-service v2 port, CUE config). go.mod/go.sum reset from the hof sources by `copy.sh`; module-level rewrites are mechanical in `rewrite.sh`; `go.sum` derived by one `go mod tidy` at the end.
 - Session service: v2 event shape persisted (IsolationScope, Routes, RequestedInput, Output, NodeInfo), `ErrNotFound` wrapping, event-ID assignment, Clone/Splice, partial accumulation. Deliberate deviation from upstream: partial events are persisted for crash durability; the final event finalizes them.
 - Validation done: full pipeline runs clean (no rejected hunks), `go build ./...`, `go install ./cmd/veg`, session service tests. Remaining: phase 3 runtime validation through a live gateway (streaming, tools, MCP, Clone/Splice over REST/WS).
@@ -16,7 +16,7 @@ Goal: replace the patched `google.golang.org/adk v0.3.0` dependency (`../adk`) w
 
 - Use upstream `model/openaimodel` with `APIChatCompletions` and a user-run OpenAI-compatible gateway. Remove the hand-written OpenAI adapter and all Vertex/Gemini-specific model setup.
 - Keep session persistence in `pkg/agent/services/session`. Veg owns its GORM schema and shares the database with environment history; upstream `session/database` is a reference, not a replacement.
-- Preserve Clone/Splice and partial-event accumulation. Carry a minimal `../adk2` patch for the public `session.Service` interface and its built-in implementations, while the primary behavior remains in veg.
+- Preserve Clone/Splice and partial-event accumulation. Carry a minimal `.extern/adk` patch for the public `session.Service` interface and its built-in implementations, while the primary behavior remains in veg.
 - Use upstream state-delta handling, runner finalization, and `runner.WithYieldUserMessage()`.
 - Do not port the fork's plugin manager. Veg has no current plugin registrations; any future function-call modifier uses upstream `plugin/functioncallmodifier`.
 - Drop ADK artifact and memory integration. Remove the runtime artifact plumbing and omit `ArtifactService` from runner construction. Filesystem access belongs to the veg environment/sandbox, not a parallel artifact store.
@@ -24,14 +24,14 @@ Goal: replace the patched `google.golang.org/adk v0.3.0` dependency (`../adk`) w
 
 ## Phase 0 - Establish the v2 baseline and minimal patch
 
-1. Create a clean, reproducible v2 patch series in `../adk2`, based on the selected v2.8.0-compatible checkout.
+1. Create a clean, reproducible v2 patch series in `.extern/adk`, based on the selected v2.8.0-compatible checkout.
 2. Add Clone/Splice to `session.Service` and update every built-in implementation needed for ADK to compile and its tests to run. Keep this patch limited to the session operation surface; do not port the old runner, plugin, state-delta, filesystem, or HTTPRR patches.
 3. Add focused tests for the new operations. Test the full transactional behavior in veg's service rather than duplicating its schema in ADK.
 4. Confirm with targeted upstream tests that shared state deltas survive multiple function calls. Treat state deletion as veg behavior: nil deletes a key, while an empty string remains a value.
 
 ## Phase 1 - Change the module dependency
 
-1. Add `google.golang.org/adk/v2 v2.8.0` and `replace google.golang.org/adk/v2 => ../adk2`.
+1. Add `google.golang.org/adk/v2 v2.8.0` and `replace google.golang.org/adk/v2 => ./.extern/adk`.
 2. Port packages leaf-to-root, switching imports from `google.golang.org/adk` to `google.golang.org/adk/v2`. Keep the old module temporarily so unmigrated packages continue to compile.
 3. Remove the old requirement and `../adk` replacement after all imports are migrated; run `go mod tidy`.
 4. Capture mechanical import and signature rewrites under `port/` where practical. Ensure repeated script runs do not append a second `/v2`, and capture manual fixups as post-rewrite patches per the repository porting rules.
@@ -97,5 +97,5 @@ Compile after each step. Keep automated tests focused on concrete service behavi
 ## Phase 4 - Clean up
 
 - Remove the old ADK module, `../adk` replacement, unused OpenAI conversion code, Vertex configuration, artifact plumbing, and fork-only workarounds.
-- Keep the `../adk2` replacement only for the documented Clone/Splice patch series. Upstream those operations if a suitable public API is accepted; otherwise document patch maintenance and upgrade steps.
+- Keep the `.extern/adk` replacement only for the documented Clone/Splice patch series. Upstream those operations if a suitable public API is accepted; otherwise document patch maintenance and upgrade steps.
 - Update `AGENTS.md`, `NOTES.md`, and subsystem documentation with the final module version and service ownership.

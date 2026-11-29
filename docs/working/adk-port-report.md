@@ -6,7 +6,7 @@ Status: implementation complete for phases 0-2 and 4; see the summary in `docs/w
 
 - Current veg dependency: `google.golang.org/adk v0.3.0`, replaced by `../adk`.
 - Patched fork: `~/verdverm/adk`, branch `veg`, commit `bd45719` (`v0.4.0-30-gbd45719`). The `~/hof/adk` checkout is identical.
-- Target: `google.golang.org/adk/v2 v2.8.0`, developed through `~/verdverm/adk2`. The local checkout is at `eb2f3543`, 78 commits after the `v2.8.0` tag.
+- Target: `google.golang.org/adk/v2 v2.8.0`, developed through `.extern/adk`. The local checkout is at `eb2f3543`, 78 commits after the `v2.8.0` tag.
 - The fork comparison base is upstream commit `03705a53`; the `veg` branch contains 19 local commits.
 
 ## Fork patch inventory and disposition
@@ -30,7 +30,7 @@ Splice(ctx context.Context, sess session.Session, start, count int, fill session
 
 These operations are required by veg's REST and WebSocket session handlers. They support branching and time-travel workflows alongside the Dagger environment history; the sandbox implementation itself remains in veg.
 
-ADK v2 does not expose Clone/Splice. Carry a minimal `../adk2` patch that extends the interface and keeps its built-in implementations compiling. Implement the real persistence semantics in veg's custom session service, including transactional event copying/replacement and correct ordering.
+ADK v2 does not expose Clone/Splice. Carry a minimal `.extern/adk` patch that extends the interface and keeps its built-in implementations compiling. Implement the real persistence semantics in veg's custom session service, including transactional event copying/replacement and correct ordering.
 
 The fork also accumulates partial messages in `AppendEvent`, merging content parts and state deltas into the previous event when the partial event and author match. Upstream v2 does not provide that behavior. Port it to the veg service and test streaming, retries, state updates, and final-event handling.
 

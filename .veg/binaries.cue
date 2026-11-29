@@ -13,8 +13,7 @@ ctr: {
 		@env(veg-cli-builder)
 		from: lang.go.ctr.base
 		steps: [
-			env.Dir & {path: "/adk2", source: src.adk.disk},
-			env.Dir & {path: "/dagger", source: src.dagger.disk},
+			// own source
 			env.Dir & {path: "/work", source: env.#HostDir & {
 				path: flags.disk
 				name: "veg-bin-src"
@@ -23,6 +22,9 @@ ctr: {
 					"cmd", "pkg",
 				]
 			}},
+			// replaces
+			env.Dir & {path: "/work/.extern/adk", source: src.adk.disk},
+			env.Dir & {path: "/work/.extern/dagger", source: src.dagger.disk},
 		]
 	}
 }

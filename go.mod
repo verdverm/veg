@@ -363,6 +363,6 @@ exclude google.golang.org/protobuf v1.34.1
 
 // replace github.com/dagger/dagger => ../dagger
 
-replace google.golang.org/adk/v2 => ../adk2
+replace google.golang.org/adk/v2 => ./.extern/adk
 
 replace github.com/dagger/dagger/engine/distconsts => ./pkg/env/incept/distconsts
