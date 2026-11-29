@@ -352,6 +352,20 @@ func (m *chatModel) View() tea.View {
 	return tea.NewView(ws.Render(s))
 }
 
+func (m *chatModel) DialogSpecs() []*dialogSpec {
+	return []*dialogSpec{settingsDialog, modelsDialog, agentsDialog, historyDialog}
+}
+
+func (m *chatModel) SuspendFocus() func() {
+	focused := m.textarea.Focused()
+	m.textarea.Blur()
+	return func() {
+		if focused {
+			m.textarea.Focus()
+		}
+	}
+}
+
 func (m *chatModel) applyTheme(isDark bool) {
 	styles := textarea.DefaultStyles(isDark)
 	styles.Focused.CursorLine = lipgloss.NewStyle()

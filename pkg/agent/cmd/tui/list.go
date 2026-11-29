@@ -187,6 +187,16 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m *listModel) SuspendFocus() func() {
+	focused := m.input.Focused()
+	m.input.Blur()
+	return func() {
+		if focused {
+			m.input.Focus()
+		}
+	}
+}
+
 func (m *listModel) View() tea.View {
 	t := baseStyle.Render(m.table.View()) + "\n"
 

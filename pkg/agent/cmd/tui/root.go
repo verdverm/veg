@@ -42,9 +42,10 @@ type Model struct {
 	subwidth, subheight int
 
 	// keymap, help, and terminal colors
-	keymap rootKeymap
-	help   help.Model
-	isDark bool
+	keymap  rootKeymap
+	help    help.Model
+	isDark  bool
+	dialogs dialogManager
 
 	// curr view
 	curr      tea.Model
@@ -168,6 +169,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// this is getting message, especially the key handling, which has been resistant to nested handling and passing around control
 	switch msg := msg.(type) {
+	case closeDialogMsg:
+		m.dialogs.close()
+		return m, nil
+
 	// This is needed so that ticks act like intervals and we have a polling sync like mechanism
 	case TickMsg:
 		// Return your Every command again to loop.
@@ -194,6 +199,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		if m.dialogs.active != nil {
+			if msg.String() == "esc" {
+				m.dialogs.close()
+				return m, nil
+			}
+			return m, m.dialogs.update(msg)
+		}
+		if spec := dialogForKey(dialogSpecsForView(m.curr), msg); spec != nil {
+			m.openDialog(spec)
+			return m, nil
+		}
+
 		// handle normally
 		// TODO, mode the input from list to this model, moves us towards a shared setup and possibility for bloomberg like UX
 		switch {
@@ -246,7 +266,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// periodic redraw loop keeps running
 	m.currDims()
 	_, cmd := m.curr.Update(msg)
-	return m, tea.Sequence(cmd, mainCmd, tickCmd)
+	dialogCmd := m.dialogs.update(msg)
+	return m, tea.Sequence(cmd, dialogCmd, mainCmd, tickCmd)
 }
 
 func (m *Model) View() tea.View {
@@ -272,7 +293,7 @@ func (m *Model) View() tea.View {
 
 	first = m.currStyle.Render(first)
 
-	help := m.help.View(m.keymap)
+	help := m.help.View(m.applicationHelp())
 	var subhelp string
 	switch m.currName {
 	case "list":
@@ -296,7 +317,7 @@ func (m *Model) View() tea.View {
 	curr := m.curr.View()
 	doc.WriteString(curr.Content)
 
-	view := tea.NewView(doc.String())
+	view := tea.NewView(m.dialogs.render(doc.String(), m.width, m.height))
 	view.AltScreen = true
 	return view
 }
@@ -366,7 +387,7 @@ func (m *Model) clearSession() {
 
 func (m *Model) currDims() {
 	var hcnt, ccnt, icnt, scnt int
-	htxt := m.help.View(m.keymap)
+	htxt := m.help.View(m.applicationHelp())
 	hcnt = strings.Count(htxt, "\n") + 1
 
 	if m.chat != nil && m.currName == "chat" {

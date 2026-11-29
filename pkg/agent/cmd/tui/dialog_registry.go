@@ -1,0 +1,90 @@
+package tui
+
+import (
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+)
+
+// Dialog is a self-contained modal component. Implementations own their
+// keymap, input components, and state, and return commands to communicate
+// with the application through ordinary Bubble Tea messages.
+type Dialog interface {
+	Update(tea.Msg) tea.Cmd
+	View() string
+	SetSize(width, height int)
+}
+
+type DialogContext struct {
+	View   string
+	IsDark bool
+}
+
+type dialogSpec struct {
+	id      string
+	binding key.Binding
+	new     func(DialogContext) Dialog
+}
+
+var (
+	settingsDialog = &dialogSpec{
+		id: "settings",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+p"),
+			key.WithHelp("ctrl+p", "settings"),
+		),
+		new: func(DialogContext) Dialog {
+			return newMessageDialog("hello from settings")
+		},
+	}
+	modelsDialog = &dialogSpec{
+		id: "models",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+m"),
+			key.WithHelp("ctrl+m", "models"),
+		),
+		new: func(DialogContext) Dialog {
+			return newMessageDialog("hello from models")
+		},
+	}
+	agentsDialog = &dialogSpec{
+		id: "agents",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+a"),
+			key.WithHelp("ctrl+a", "agents"),
+		),
+		new: func(DialogContext) Dialog {
+			return newMessageDialog("hello from agents")
+		},
+	}
+	historyDialog = &dialogSpec{
+		id: "history",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+t"),
+			key.WithHelp("ctrl+t", "history"),
+		),
+		new: func(DialogContext) Dialog {
+			return newMessageDialog("hello from history")
+		},
+	}
+)
+
+type dialogProvider interface {
+	DialogSpecs() []*dialogSpec
+}
+
+func dialogSpecsForView(view tea.Model) []*dialogSpec {
+	provider, ok := view.(dialogProvider)
+	if !ok {
+		return nil
+	}
+	return provider.DialogSpecs()
+}
+
+func dialogForKey(specs []*dialogSpec, msg tea.KeyPressMsg) *dialogSpec {
+	for _, spec := range specs {
+		if key.Matches(msg, spec.binding) {
+			return spec
+		}
+	}
+	return nil
+}

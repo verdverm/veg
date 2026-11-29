@@ -2,6 +2,9 @@ We are working on a large port, read AGENTS.md and NOTES.md for context.
 
 ## Next
 
+- [ ] (agent): rework tools
+- [ ] (agent): change system prompt construction
+
 ## Tasks
 
 Major porting tasks:
@@ -19,13 +22,21 @@ Major port-porting tasks:
 - [ ] integrate SpiceDB for permissions, especially agents
 - [ ] regenerate AGENTS.md for project and core dependencies
 
-Side quests:
+Minor side quests:
 
 - [ ] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
 - [ ] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
 - [ ] (tui): support vim input / mode
 - [ ] (adk/tui): support streaming response (write thinking to chat)
 - [ ] (adk): stream file writes so we get partial if it hangs up in the middle
+- [ ] (agent): export session briefs as markdown
+- [ ] (agent): title (small) model config and usage
+- [ ] (auth): setup some way to tell which header and env key to supply to openai config
+- [ ] (auth): extra provider headers, like OpenCode session ID for routing/cache
+
+Major side quests:
+
+- [ ] (harness): run benchmarks to see if we improve over the reported model values
 
 ## Update ADK
 

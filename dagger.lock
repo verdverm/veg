@@ -9,3 +9,4 @@
 ["","oci-sha",["host.docker.internal:5000/71cf8a62-c976-4e86-99aa-5364eb8bae93:0"],"sha256:cce8efadedbf0929b98e957a69da1c8d21350fd2a5719d9880024c5203891b66"]
 ["","oci-sha",["host.docker.internal:5000/83e39956-fab5-4497-b207-7d16ea19249a:0"],"sha256:9f4c0811ec1081aa1fff229c38debfc4e250ce3fd3ce32aa16e6afc1c7b8c07c"]
 ["","oci-sha",["host.docker.internal:5000/ea47ce96-5b6d-4ff5-a518-71828e6e56e8:0"],"sha256:06f0e40cc223217eda2ead19d6d78e268c4ac00f0de4239010b1aa11a2c93e68"]
+["","oci-sha",["host.docker.internal:5000/f568eb9b-3ce7-4a8b-9694-8f81fd5fa1c9:0"],"sha256:d0366cb1a2dc5bdb9c67dc128ad8d6464b7e37f9600ee670cb460117cacd5485"]
