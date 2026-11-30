@@ -84,7 +84,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			// fmt.Println("from:", from)
 
 			// FROM that image
-			c, err = c.From(from).Sync(le.ctx)
+			c, err = c.From(from, dagger.ContainerFromOpts{NoLock: true}).Sync(le.ctx)
 			if err != nil {
 				return "", fmt.Errorf("while fetching source image: %w", err)
 			}

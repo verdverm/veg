@@ -71,7 +71,7 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	// if not in our registry, then it is a generic image, just return container
 	if e.Host != VEG_ENVIRONMENT_REGISTRY {
 		cleanUri := strings.TrimPrefix(envUri, "oci://")
-		return foundEnv, le.dag.Container().From(cleanUri), nil
+		return foundEnv, le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	// extract eid and tag
@@ -79,7 +79,7 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	pathParts := strings.Split(e.Path, "/")
 	if len(pathParts) < 2 {
 		// shouldn't happen for our registry, but just in case
-		return foundEnv, le.dag.Container().From(envUri), nil
+		return foundEnv, le.dag.Container().From(envUri, dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	imgParts := strings.Split(pathParts[1], ":")
@@ -101,12 +101,12 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 		// Actually, if it's in our registry, it *should* be in our database.
 		// But let's be safe and return a container if we can.
 		cleanUri := strings.TrimPrefix(envUri, "oci://")
-		return foundEnv, le.dag.Container().From(cleanUri), nil
+		return foundEnv, le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	// Use the URI from the database if available
 	cleanUri := strings.TrimPrefix(foundEnv.Uri, "oci://")
-	env := le.dag.Container().From(cleanUri)
+	env := le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true})
 
 	return foundEnv, env, nil
 }
