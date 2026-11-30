@@ -520,7 +520,10 @@ func (m *Model) setSession(session session.Session) error {
 	if v, ok := state["envName"]; ok {
 		m.currEnv = v.(string)
 	}
-	// initEnv is stored with two shapes: the in-memory session returned
+	if v, ok := state["srcUri"].(string); ok {
+		m.currDir = v
+	}
+	// Legacy sessions stored initEnv with two shapes: the in-memory session returned
 	// from Create holds the original *environ.EnvironCreateOptions struct,
 	// while a session loaded from the DB holds a JSON-decoded map.
 	// Handle both and extract the source URI.

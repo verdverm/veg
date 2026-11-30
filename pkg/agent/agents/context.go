@@ -21,14 +21,15 @@ import (
 // injectProjectContext handles file paths touched by the latest tool response.
 // Document contents are returned in tool history, not session key-value state.
 func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, req *model.LLMRequest) error {
-	if sess == nil || sess.Service == nil {
+	if sess == nil || sess.Service == nil || sess.Session == nil {
 		return nil
 	}
+	agentSession := *sess.Session
 	if sess.InjectedContextFiles == nil {
 		sess.InjectedContextFiles = make(map[string]bool)
 	}
 
-	touched, globMatches := latestToolPaths(ctx.Session())
+	touched, globMatches := latestToolPaths(agentSession)
 	selected := make(map[string]struct{})
 	for _, name := range touched {
 		selectNestedInstructions(agt, name, selected)
@@ -86,7 +87,7 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 		Timestamp:    time.Now().UTC(),
 		Content:      callContent,
 	}
-	if err := sess.Service.AppendEvent(ctx, ctx.Session(), callEvent); err != nil {
+	if err := sess.Service.AppendEvent(ctx, agentSession, callEvent); err != nil {
 		return fmt.Errorf("while appending project context call: %w", err)
 	}
 	responseEvent := &session.Event{
@@ -97,7 +98,7 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 		Timestamp:    time.Now().UTC(),
 		Content:      responseContent,
 	}
-	if err := sess.Service.AppendEvent(ctx, ctx.Session(), responseEvent); err != nil {
+	if err := sess.Service.AppendEvent(ctx, agentSession, responseEvent); err != nil {
 		return fmt.Errorf("while appending project context response: %w", err)
 	}
 	for _, name := range paths {

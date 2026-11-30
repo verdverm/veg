@@ -312,6 +312,22 @@ func (r *Runtime) BackfillAgentic() error {
 			}
 			cfg.Environs[a.Veg.Agentic.Name] = m
 
+		case "defaults":
+			var d agentconfig.SessionDefaults
+			err := a.Value.Decode(&d)
+			if err != nil {
+				return err
+			}
+			if d.Agent != "" {
+				cfg.Defaults.Agent = d.Agent
+			}
+			if d.Model != "" {
+				cfg.Defaults.Model = d.Model
+			}
+			if d.Environ != "" {
+				cfg.Defaults.Environ = d.Environ
+			}
+
 		case "embed":
 			switch a.Value.IncompleteKind() {
 			// a path->content map

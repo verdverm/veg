@@ -54,7 +54,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			return "", fmt.Errorf("in agent environ %q: %w", opts.Name, err)
 		}
 		switch kind {
-		case "container", "dockerBuild", "hostImage":
+		case "#container", "#dockerBuild", "#hostImage":
 			val, err := d.Container(opts.EnvValue, false)
 			if err != nil {
 				return "", err
@@ -64,6 +64,8 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 				return "", err
 			}
 			c = val
+		default:
+			return "", fmt.Errorf("in agent environ %q: unsupported container kind %q", opts.Name, kind)
 		}
 	} else if opts.FromUri != "" {
 		furi, err := url.Parse(opts.FromUri)

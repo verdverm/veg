@@ -49,7 +49,6 @@ func (le *localEnviron) ExecBatch(envUri string, scripts []string) (ExecBatchRes
 	if err != nil {
 		return resp, fmt.Errorf("while looking up environment(%s): %w", envUri, err)
 	}
-	working = working.WithEnvVariable("CGO_ENABLED", "1")
 	resp.Results = make([]ExecResponse, len(scripts))
 
 	const scriptHeader = "#!/bin/sh\nset -euo pipefail\n\n"

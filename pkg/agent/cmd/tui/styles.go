@@ -26,3 +26,6 @@ func themeStyles(isDark bool) (active, inactive, window lipgloss.Style) {
 func applyTheme(isDark bool) {
 	activeTabStyle, inactiveTabStyle, windowStyle = themeStyles(isDark)
 }
+
+var activityStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+var activityErrStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))

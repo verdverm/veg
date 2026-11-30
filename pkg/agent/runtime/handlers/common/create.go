@@ -62,36 +62,13 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 		pe = new(environ.EnvironCreateOptions)
 	}
 	if pe.FromUri != "" || pe.SrcUri != "" || envName != "" {
-		if pe.FromUri == "" && envName != "" {
-			for _, e := range cfg.Environs {
-				if e.Name == envName {
-					pe.Name = envName
-					if e.SpecValue.Exists() {
-						pe.EnvValue = e.SpecValue
-					} else if e.Spec.From != "" {
-						pe.FromUri = "oci://" + e.Spec.From
-					}
-					break
-				}
-			}
-		}
+		initialState["srcUri"] = pe.SrcUri
+		pe.Name = envName
 
-		envUri, err := environ.Client().Create(pe)
-		if err != nil {
-			return nil, fmt.Errorf("in 'session.create' while creating env: %w", err)
-		}
-		initialState["initEnv"] = pe
-		initialState["origEnv"] = string(envUri)
-		initialState["currEnv"] = string(envUri)
 	}
 
 	projectContents := make(map[string]string)
-	if envURI, ok := initialState["currEnv"].(string); ok && envURI != "" {
-		projectContents, err = environ.Client().FindAgentFiles(envURI)
-		if err != nil {
-			return nil, fmt.Errorf("in 'session.create' while loading project instructions: %w", err)
-		}
-	}
+	// Project context files are loaded when the pending environment is created.
 	agt.Project = config.ProjectConfig{ContextFiles: make(map[string]config.ContextFile, len(projectContents))}
 	for name, content := range projectContents {
 		agt.Project.ContextFiles[name] = config.ContextFile{
@@ -123,6 +100,7 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 		Sid:                  resp.Session.ID(),
 		Agentic:              sessionConfig,
 		Service:              ar.GetSessionService(),
+		PendingEnv:           pe,
 		InjectedContextFiles: make(map[string]bool),
 		Session:              &resp.Session,
 	})

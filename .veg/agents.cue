@@ -9,10 +9,10 @@ import (
 embeds: embed & {@agentic(embed)}
 
 defaults: {
-	agent?:   string
-	model?:   string
-	environ?: string
-}
+	agent:   "coding_assist"
+	model:   "primary"
+	environ: "agent"
+} @agentic(defaults)
 
 agents: [string]~(n,_): {
 	@agentic(agent)
@@ -42,7 +42,7 @@ agents: veggie: {
 agents: coding_assist: {
 	description: string | *"Veggie Code, a sophisticated assistant for senior developers."
 	promptFiles: ["agents/coding_assistant.md"]
-	environ:     "veg-agent"
+	environ:     "agent"
 	tools: [
 		"fs_read",
 		"fs_list",
