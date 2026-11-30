@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -78,31 +77,6 @@ func (m *Model) openDialog(spec *dialogSpec) {
 	m.dialogs.open(spec, DialogContext{
 		View:   m.currName,
 		IsDark: m.isDark,
+		Help:   m.fullHelpText(),
 	}, restoreFocus)
-}
-
-type applicationHelpKeymap struct {
-	root    rootKeymap
-	dialogs []key.Binding
-}
-
-func (k applicationHelpKeymap) ShortHelp() []key.Binding {
-	bindings := k.root.ShortHelp()
-	return append(bindings, k.dialogs...)
-}
-
-func (k applicationHelpKeymap) FullHelp() [][]key.Binding {
-	bindings := k.root.FullHelp()
-	if len(k.dialogs) > 0 {
-		bindings = append(bindings, k.dialogs)
-	}
-	return bindings
-}
-
-func (m *Model) applicationHelp() applicationHelpKeymap {
-	help := applicationHelpKeymap{root: m.keymap}
-	for _, spec := range dialogSpecsForView(m.curr) {
-		help.dialogs = append(help.dialogs, spec.binding)
-	}
-	return help
 }

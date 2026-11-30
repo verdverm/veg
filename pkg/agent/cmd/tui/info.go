@@ -79,6 +79,18 @@ func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *infoModel) DialogSpecs() []*dialogSpec {
+	return []*dialogSpec{helpDialog}
+}
+
+func (m *infoModel) HelpText() string {
+	return `Session Info
+  left/h   previous tab
+  right/l  next tab
+  c        open chat
+  esc      back to sessions`
+}
+
 func (m *infoModel) View() tea.View {
 	doc := strings.Builder{}
 

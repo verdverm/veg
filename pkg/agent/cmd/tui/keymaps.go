@@ -3,20 +3,20 @@ package tui
 import "charm.land/bubbles/v2/key"
 
 type rootKeymap struct {
-	add, help, quit key.Binding
+	add, quit key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
 // of the key.Map interface.
 func (k rootKeymap) ShortHelp() []key.Binding {
-	return []key.Binding{k.add, k.help, k.quit}
+	return []key.Binding{k.add, k.quit}
 }
 
 // FullHelp returns keybindings for the expanded help view. It's part of the
 // key.Map interface.
 func (k rootKeymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.add, k.help, k.quit}, // first column
+		{k.add, k.quit}, // first column
 	}
 }
 
@@ -24,10 +24,6 @@ var rootKeymapDefaults = rootKeymap{
 	add: key.NewBinding(
 		key.WithKeys("n"),
 		key.WithHelp("n", "new"),
-	),
-	help: key.NewBinding(
-		key.WithKeys("?"),
-		key.WithHelp("?", "help"),
 	),
 	quit: key.NewBinding(
 		key.WithKeys("q", "ctrl+c"),

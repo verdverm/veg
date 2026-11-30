@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"google.golang.org/adk/v2/session"
 
+	"github.com/verdverm/veg/pkg/agent/agents"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
@@ -27,6 +27,13 @@ type (
 // redrawMsg is sent from the agent-event goroutine through the bubbletea
 // program so that new messages/events are rendered on the UI thread.
 type redrawMsg struct{}
+
+// activityMsg carries a session activity update (env creation, context
+// loading, ...) to the TUI. This is separate from chat streaming, which
+// arrives via redrawMsg over the session EventChan.
+type activityMsg struct {
+	agents.Activity
+}
 
 type ViewModel interface {
 	init(root *Model)
@@ -43,7 +50,6 @@ type Model struct {
 
 	// keymap, help, and terminal colors
 	keymap  rootKeymap
-	help    help.Model
 	isDark  bool
 	dialogs dialogManager
 
@@ -114,7 +120,6 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		AR:     AR,
 		width:  w,
 		height: h,
-		help:   help.New(),
 		keymap: rootKeymapDefaults,
 		isDark: true,
 		err:    nil,
@@ -125,8 +130,6 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		currIdx:   0,
 		// sess:      sess,
 	}
-
-	m.help.Styles = help.DefaultStyles(m.isDark)
 
 	switch view {
 	case "list":
@@ -192,7 +195,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BackgroundColorMsg:
 		m.isDark = msg.IsDark()
-		m.help.Styles = help.DefaultStyles(m.isDark)
 		applyTheme(m.isDark)
 		if m.chat != nil {
 			m.chat.applyTheme(m.isDark)
@@ -231,11 +233,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, tea.Sequence(mainCmd)
 			}
 
-		case key.Matches(msg, m.keymap.help):
-			if (m.currName == "chat" && m.chat != nil && !m.chat.textarea.Focused()) || (m.currName == "list" && !m.list.input.Focused()) {
-				show := !m.help.ShowAll
-				m.help.ShowAll = show
-			}
 		case key.Matches(msg, m.keymap.quit):
 			// special handling of for chat
 			var match bool
@@ -293,23 +290,12 @@ func (m *Model) View() tea.View {
 
 	first = m.currStyle.Render(first)
 
-	help := m.help.View(m.applicationHelp())
-	var subhelp string
-	switch m.currName {
-	case "list":
-		subhelp = m.help.View(m.list.keymap)
-	case "info":
-		subhelp = m.help.View(m.info.keymap)
-	case "chat":
-		subhelp = m.help.View(m.chat.keymap)
-	}
-
 	err := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render("ok")
 	if m.err != nil {
 		err = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(m.err.Error())
 	}
 
-	header := lipgloss.JoinHorizontal(lipgloss.Top, subhelp, " | ", help, " | ", err, " | ", first)
+	header := lipgloss.JoinHorizontal(lipgloss.Top, err, " | ", first)
 	doc.WriteString(header)
 	doc.WriteString("\n")
 
@@ -385,28 +371,27 @@ func (m *Model) clearSession() {
 	}
 }
 
+type helpProvider interface {
+	HelpText() string
+}
+
+func (m *Model) fullHelpText() string {
+	var screen string
+	if provider, ok := m.curr.(helpProvider); ok {
+		screen = provider.HelpText()
+	}
+
+	return screen + `
+
+General
+  ctrl+?  help
+  q       quit
+  ctrl+c  quit`
+}
+
 func (m *Model) currDims() {
-	var hcnt, ccnt, icnt, scnt int
-	htxt := m.help.View(m.applicationHelp())
-	hcnt = strings.Count(htxt, "\n") + 1
-
-	if m.chat != nil && m.currName == "chat" {
-		htxt = m.help.View(m.chat.keymap)
-		ccnt = strings.Count(htxt, "\n") + 1
-	}
-	if m.info != nil && m.currName == "info" {
-		htxt = m.help.View(m.info.keymap)
-		icnt = strings.Count(htxt, "\n") + 1
-	}
-	if m.list != nil && m.currName == "list" {
-		htxt = m.help.View(m.list.keymap)
-		scnt = strings.Count(htxt, "\n") + 1
-	}
-	hcnt = max(hcnt, ccnt, icnt, scnt)
-
-	vh := m.height - hcnt + 1
 	m.subwidth = m.width
-	m.subheight = vh
+	m.subheight = m.height
 }
 
 func (m *Model) createSession() error {
@@ -452,21 +437,31 @@ func (m *Model) loadSession(sid string) error {
 	return m.setSession(session)
 }
 
-func (m *Model) sendMessage(text string) error {
+// sendResultMsg is returned on the bubbletea event loop when an async
+// sendMessage completes. SessionChat blocks while it runs the turn (and
+// lazily creates the environ), so it must never be called on the UI thread.
+type sendResultMsg struct {
+	sess *common.Session
+	err  error
+}
+
+func (m *Model) sendMessage(text string) tea.Cmd {
 	p := &common.ChatPayload{
 		User:  consts.VEG_DEFAULT_USER,
 		Sid:   m.currSid,
 		Agent: m.currAgent,
 		Model: m.currModel,
 		Text:  text,
+		OnActivity: func(activity agents.Activity) {
+			if m.program != nil {
+				m.program.Send(activityMsg{Activity: activity})
+			}
+		},
 	}
-	s, err := common.SessionChat(m.R, m.AR, p)
-	if err != nil {
-		m.err = err
-		return err
+	return func() tea.Msg {
+		s, err := common.SessionChat(m.R, m.AR, p)
+		return sendResultMsg{sess: s, err: err}
 	}
-	m.asession = s
-	return nil
 }
 
 func (m *Model) delSession(sid string) error {

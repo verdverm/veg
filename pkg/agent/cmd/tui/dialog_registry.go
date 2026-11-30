@@ -17,6 +17,7 @@ type Dialog interface {
 type DialogContext struct {
 	View   string
 	IsDark bool
+	Help   string
 }
 
 type dialogSpec struct {
@@ -66,6 +67,16 @@ var (
 			return newMessageDialog("hello from history")
 		},
 	}
+	helpDialog = &dialogSpec{
+		id: "help",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+?"),
+			key.WithHelp("ctrl+?", "help"),
+		),
+		new: func(ctx DialogContext) Dialog {
+			return newHelpDialog(ctx.Help)
+		},
+	}
 )
 
 type dialogProvider interface {
@@ -84,6 +95,13 @@ func dialogForKey(specs []*dialogSpec, msg tea.KeyPressMsg) *dialogSpec {
 	for _, spec := range specs {
 		if key.Matches(msg, spec.binding) {
 			return spec
+		}
+		if spec.id == "help" {
+			k := msg.Key()
+			question := k.Code == '?' || k.ShiftedCode == '?' || (k.Code == '/' && k.Mod&tea.ModShift != 0)
+			if k.Mod&tea.ModCtrl != 0 && question {
+				return spec
+			}
 		}
 	}
 	return nil

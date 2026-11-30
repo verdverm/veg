@@ -29,6 +29,10 @@ type chatModel struct {
 	funcStyle  lipgloss.Style
 	markglam   *glamour.TermRenderer
 	chatStatus string
+
+	// current session activity (env setup, context loading, ...), separate
+	// from chat message streaming. Shown as a status line above the input.
+	activity string
 }
 
 const CHAT_HEIGHT_TRIM_LENGTH = 6
@@ -135,6 +139,45 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case activityMsg:
+		// session activity update (env setup, context loading, ...), shown
+		// as a status line. Separate from redrawMsg/chat streaming: this
+		// never touches the message viewport.
+		if msg.Err != nil {
+			m.activity = activityErrStyle.Render("✗ " + msg.Message + ": " + msg.Err.Error())
+		} else if msg.Done {
+			m.activity = ""
+		} else {
+			m.activity = activityStyle.Render("… " + msg.Message)
+		}
+		return m, nil
+
+	case sendResultMsg:
+		// the async send finished. Surface errors, store the session, and
+		// start the event listener goroutine here, once, on the UI thread.
+		if msg.err != nil {
+			m.root.err = msg.err
+			m.root.msg = ""
+			return m, nil
+		}
+		m.root.asession = msg.sess
+		m.root.msg = ""
+
+		// listen for agent events, request a redraw on each one.
+		// the actual session reload + render happens in the
+		// redrawMsg handler below, on the UI thread.
+		go func() {
+			sess := m.root.asession
+			for range sess.EventChan {
+				m.root.sendRedraw()
+			}
+		}()
+
+		// The turn started, refresh to show the user message. Return a command
+		// instead of calling Program.Send from this update handler: Send blocks
+		// until the event loop receives, which deadlocks the handler itself.
+		return m, func() tea.Msg { return redrawMsg{} }
+
 	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
 		switch {
@@ -154,6 +197,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.textarea.Focused() {
 				content := m.textarea.Value()
 				lines := strings.Split(content, "\n")
+
+				// ignore empty input
+				if strings.TrimSpace(content) == "" {
+					return m, nil
+				}
 
 				// look at first char and make a call
 				fchar := lines[0][:1]
@@ -286,29 +334,19 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				default:
 					if m.root.session != nil {
 
-						// sending first message
+						// sending first message, async: SessionChat blocks
+						// (lazy environ setup, LLM turn), never call it on
+						// the UI thread. The result comes back as a
+						// sendResultMsg, handled below.
 						m.root.msg = lines[0]
-						err := m.root.sendMessage(content)
-						if err != nil {
-							// fmt.Println("root.sendMessage.error", err)
-							m.root.err = err
-							return m, nil
-						}
+						sendCmd := m.root.sendMessage(content)
 
 						// try to get the UI to refresh
 						m.textarea.Blur()
 
 						m.textarea.Reset()
 
-						// listen for agent events, request a redraw on each one.
-						// the actual session reload + render happens in the
-						// redrawMsg handler below, on the UI thread.
-						go func() {
-							sess := m.root.asession
-							for _ = range sess.EventChan {
-								m.root.sendRedraw()
-							}
-						}()
+						return m, sendCmd
 					} else {
 						m.root.err = fmt.Errorf("no session, use $chat [title]")
 					}
@@ -341,9 +379,10 @@ func (m *chatModel) View() tea.View {
 	}
 
 	s := fmt.Sprintf(
-		"%s\n\n%s\n%s\n%s",
+		"%s\n\n%s\n%s\n%s\n%s",
 		m.viewport.View(),
 		fmt.Sprintln(m.root.msg),
+		m.activity,
 		m.chatStatus,
 		m.textarea.View(),
 	)
@@ -353,7 +392,32 @@ func (m *chatModel) View() tea.View {
 }
 
 func (m *chatModel) DialogSpecs() []*dialogSpec {
-	return []*dialogSpec{settingsDialog, modelsDialog, agentsDialog, historyDialog}
+	return []*dialogSpec{settingsDialog, modelsDialog, agentsDialog, historyDialog, helpDialog}
+}
+
+func (m *chatModel) HelpText() string {
+	return `Chat
+  alt+enter  send message
+  enter      focus input
+  esc        back / blur input
+  i          session info
+
+Commands
+  $chat [title]       create a session
+  $agent [name]       set the agent
+  $model [name]       set the model
+  $env [name]         set the environment
+  $dir [path]         set the source directory
+  $preset [name]      apply a preset
+
+Dialogs
+  ctrl+p  settings
+  ctrl+m  models
+  ctrl+a  agents
+  ctrl+t  history
+
+Application
+  n  new session`
 }
 
 func (m *chatModel) SuspendFocus() func() {
@@ -448,6 +512,10 @@ func (m *chatModel) updateChatStatus() {
 }
 
 func (m *chatModel) updateMessagesFromEvents() {
+	if m.root.session == nil {
+		m.viewport.SetContent("")
+		return
+	}
 	messages := renderMessages(m.root.subwidth, m.root.session)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
 	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))

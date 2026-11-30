@@ -187,6 +187,25 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m *listModel) DialogSpecs() []*dialogSpec {
+	return []*dialogSpec{helpDialog}
+}
+
+func (m *listModel) HelpText() string {
+	return `Sessions
+  up/down  navigate sessions
+  c        open chat
+  i        session info
+  D        delete session
+  r        refresh sessions
+  >        sort sessions
+  enter    apply sort
+  esc      cancel sorting
+
+Application
+  n  new session`
+}
+
 func (m *listModel) SuspendFocus() func() {
 	focused := m.input.Focused()
 	m.input.Blur()
