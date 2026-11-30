@@ -181,6 +181,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
 		switch {
+		case key.Matches(msg, m.keymap.verbosity):
+			m.root.toolVerbosity = m.root.toolVerbosity.next()
+			m.updateMessagesFromEvents()
+			m.updateChatStatus()
+			return m, nil
+
 		case key.Matches(msg, m.keymap.info):
 			if !m.textarea.Focused() {
 				m.root.updateCurrName("info")
@@ -401,6 +407,7 @@ func (m *chatModel) HelpText() string {
   enter      focus input
   esc        back / blur input
   i          session info
+  ctrl+o     cycle tool output: compact / preview / full
 
 Commands
   $chat [title]       create a session
@@ -516,7 +523,7 @@ func (m *chatModel) updateMessagesFromEvents() {
 		m.viewport.SetContent("")
 		return
 	}
-	messages := renderMessages(m.root.subwidth, m.root.session)
+	messages := renderMessages(m.root.subwidth, m.root.session, m.root.toolVerbosity)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
 	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))
 }

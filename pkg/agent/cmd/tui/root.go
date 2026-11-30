@@ -73,6 +73,7 @@ type Model struct {
 	err error
 
 	// session bookkeeping
+	toolVerbosity toolVerbosity
 	currSid       string
 	currSessTitle string
 	session       session.Session
@@ -123,6 +124,8 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		keymap: rootKeymapDefaults,
 		isDark: true,
 		err:    nil,
+
+		toolVerbosity: toolVerbosityPreview,
 
 		// curr:      sess,
 		currName:  view,

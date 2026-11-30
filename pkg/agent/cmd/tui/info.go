@@ -195,7 +195,7 @@ func (m *infoModel) renderTabState() string {
 
 func (m *infoModel) renderTabMessages() string {
 
-	msgs := renderMessages(m.root.subwidth, m.root.session)
+	msgs := renderMessages(m.root.subwidth, m.root.session, m.root.toolVerbosity)
 	return strings.Join(msgs, "\n") + "\n\n"
 }
 

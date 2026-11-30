@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -9,9 +10,24 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
 )
 
-func renderMessages(width int, session session.Session) []string {
+var toolInfoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+
+type toolVerbosity int
+
+const (
+	toolVerbosityCompact toolVerbosity = iota
+	toolVerbosityPreview
+	toolVerbosityFull
+)
+
+func (v toolVerbosity) next() toolVerbosity {
+	return (v + 1) % 3
+}
+
+func renderMessages(width int, session session.Session, verbosity toolVerbosity) []string {
 	userStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
 	agentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	funcStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
@@ -20,88 +36,66 @@ func renderMessages(width int, session session.Session) []string {
 		glamour.WithWordWrap(width),
 	)
 
-	msgs := make([]string, 0, session.Events().Len())
-	for i, evt := range slices.Collect(session.Events().All()) {
+	events := slices.Collect(session.Events().All())
+	calls := make(map[string]*genai.FunctionCall)
+	responses := make(map[string]*genai.FunctionResponse)
+	for _, evt := range events {
+		if evt.Content == nil {
+			continue
+		}
+		for _, part := range evt.Content.Parts {
+			if part == nil {
+				continue
+			}
+			if part.FunctionCall != nil && part.FunctionCall.ID != "" {
+				calls[part.FunctionCall.ID] = part.FunctionCall
+			}
+			if part.FunctionResponse != nil && part.FunctionResponse.ID != "" {
+				responses[part.FunctionResponse.ID] = part.FunctionResponse
+			}
+		}
+	}
+
+	msgs := make([]string, 0, len(events))
+	for i, evt := range events {
 		pos := fmt.Sprintf("[%d]", i)
 
 		var author, body string
 		if evt.Author == "user" {
 			author = userStyle.Render(evt.Author)
-			if evt.Content != nil {
-				for _, part := range evt.Content.Parts {
-					if part.Text != "" {
-						out, err := glam.Render(part.Text)
-						if err != nil {
-							body += part.Text + "\n"
-						} else {
-							body += out + "\n"
-						}
-					}
-				}
-			} else {
-				continue
-			}
 		} else {
 			author = agentStyle.Render(evt.Author)
-			if evt.Content != nil {
-				for _, part := range evt.Content.Parts {
-
-					if part.Text != "" {
-						out, err := glam.Render(part.Text)
-						if err != nil {
-							body += part.Text + "\n"
-						} else {
-							body += out + "\n"
-						}
-					}
-
-					if part.FunctionCall != nil {
-						r := part.FunctionCall
-						var extra string
-						switch r.Name {
-						case "cache_put":
-							extra = fmt.Sprintf("%s", r.Args["key"])
-						case "fs_read", "fs_write":
-							extra = fmt.Sprintf("%s", r.Args["path"])
-						case "fs_edit":
-							editsV := r.Args["edits"]
-							edits := editsV.([]any)
-							extra = fmt.Sprintf("%s %d\n\n", r.Args["path"], len(edits))
-							dmp := diffmatchpatch.New()
-
-							for _, edit := range edits {
-								emap := edit.(map[string]any)
-								orig := emap["old"].(string)
-								next := emap["new"].(string)
-								diffs := dmp.DiffMain(orig, next, false)
-								text := dmp.DiffPrettyText(diffs)
-								extra += fmt.Sprintf("-------\n%s\n-------\n\n", text)
-							}
-						case "exec":
-							extra = fmt.Sprintf("`%s`", r.Args["script"])
-						}
-						body += fmt.Sprintf("  %s: %s ...\n", funcStyle.Render("┃"+r.Name), extra)
-					}
-
-					if part.FunctionResponse != nil {
-						r := part.FunctionResponse
-						var extra string
-						switch r.Name {
-						case "cache_put":
-							extra = fmt.Sprintf("%s %s", r.Response["key"], r.Response["status"])
-						case "fs_read", "fs_write":
-							extra = fmt.Sprintf("%s %s", r.Response["path"], r.Response["status"])
-						case "fs_edit":
-							extra = fmt.Sprintf("%s %s", r.Response["path"], r.Response["status"])
-						case "exec":
-							extra = fmt.Sprintf("%s %v\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---", r.Response["status"], r.Response["exitCode"], r.Response["stdout"], r.Response["stderr"])
-						}
-						body += fmt.Sprintf("  %s: %s\n", funcStyle.Render("┃"+r.Name), extra)
-					}
-
-				}
-				body = strings.TrimSuffix(body, "\n")
+		}
+		if evt.Content == nil {
+			continue
+		}
+		for _, part := range evt.Content.Parts {
+			if part == nil {
+				continue
 			}
+			if part.Text != "" {
+				out, err := glam.Render(part.Text)
+				if err != nil {
+					body += part.Text + "\n"
+				} else {
+					body += out + "\n"
+				}
+			}
+			if part.FunctionCall != nil {
+				r := part.FunctionCall
+				body += formatToolMessage(funcStyle, r, responses[r.ID], verbosity)
+			}
+			if part.FunctionResponse != nil {
+				r := part.FunctionResponse
+				if r.ID != "" && calls[r.ID] != nil {
+					continue
+				}
+				body += formatStandaloneToolResponse(funcStyle, r, verbosity)
+			}
+		}
+		body = strings.TrimSuffix(body, "\n")
+		if body == "" {
+			continue
 		}
 
 		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
@@ -109,4 +103,263 @@ func renderMessages(width int, session session.Session) []string {
 	}
 
 	return msgs
+}
+
+func formatToolMessage(style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, verbosity toolVerbosity) string {
+	extra := formatToolCall(call.Name, call.Args)
+	if response == nil {
+		if extra != "" {
+			extra += " "
+		}
+		extra += "..."
+	} else if verbosity != toolVerbosityCompact {
+		output := formatToolResponse(response.Name, response.Response)
+		if verbosity == toolVerbosityPreview {
+			output = previewToolOutput(output)
+		}
+		if extra != "" && output != "" {
+			extra += "\n"
+		}
+		extra += output
+	}
+	return formatToolEntry(style, call.Name, extra)
+}
+
+func formatStandaloneToolResponse(style lipgloss.Style, response *genai.FunctionResponse, verbosity toolVerbosity) string {
+	if verbosity == toolVerbosityCompact {
+		return formatToolEntry(style, response.Name, "")
+	}
+	output := formatToolResponse(response.Name, response.Response)
+	if verbosity == toolVerbosityPreview {
+		output = previewToolOutput(output)
+	}
+	return formatToolEntry(style, response.Name, output)
+}
+
+func toolEntryIndent(name string) string {
+	return strings.Repeat(" ", len("  ┃"+name+": "))
+}
+
+func formatToolEntry(style lipgloss.Style, name, extra string) string {
+	if extra == "" {
+		return fmt.Sprintf("  %s\n", style.Render("┃"+name))
+	}
+	return fmt.Sprintf("  %s: %s\n", style.Render("┃"+name), extra)
+}
+
+func previewToolOutput(output string) string {
+	const maxLines = 12
+	const maxRunes = 2000
+
+	runes := []rune(output)
+	truncated := false
+	if len(runes) > maxRunes {
+		output = string(runes[:maxRunes])
+		truncated = true
+	}
+	lines := strings.Split(output, "\n")
+	if len(lines) > maxLines {
+		output = strings.Join(lines[:maxLines], "\n")
+		truncated = true
+	}
+	if truncated {
+		output += "\n... output truncated; ctrl+o for full output"
+	}
+	return output
+}
+
+func formatToolCall(name string, args map[string]any) string {
+	if requests, ok := toolObjects(args["requests"]); ok {
+		formatted := make([]string, 0, len(requests))
+		for _, request := range requests {
+			formatted = append(formatted, formatSingleToolCall(name, request))
+		}
+		return strings.Join(formatted, "\n"+toolEntryIndent(name))
+	}
+	return formatSingleToolCall(name, args)
+}
+
+func formatSingleToolCall(name string, args map[string]any) string {
+	switch name {
+	case "cache_put", "cache_write", "cache_remove", "cache_edit":
+		return toolString(args["key"])
+	case "fs_read":
+		return toolString(args["path"]) + toolInfoStyle.Render(toolReadRange(args))
+	case "fs_write":
+		path := toolString(args["path"])
+		lines := toolLineCount(toolString(args["content"]))
+		return path + toolInfoStyle.Render(fmt.Sprintf(":%d", lines))
+	case "fs_list", "fs_del", "fs_mkdir":
+		return toolString(args["path"])
+	case "fs_glob":
+		return toolString(args["glob"])
+	case "fs_grep":
+		return strings.TrimSpace(fmt.Sprintf("%s %s %s", toolString(args["path"]), toolString(args["glob"]), toolString(args["regexp"])))
+	case "fs_rename", "fs_copy":
+		return strings.TrimSpace(toolString(args["src"]) + " " + toolString(args["dst"]))
+	case "fs_edit":
+		edits, _ := toolObjects(args["edits"])
+		added, removed := toolEditStats(edits)
+		return toolString(args["path"]) + toolInfoStyle.Render(fmt.Sprintf(":+%d/-%d", added, removed))
+	case "exec":
+		if script := toolString(args["script"]); script != "" {
+			return fmt.Sprintf("`%s`", script)
+		}
+	}
+	return ""
+}
+
+func formatToolResponse(name string, response map[string]any) string {
+	if results, ok := toolObjects(response["results"]); ok {
+		formatted := make([]string, 0, len(results))
+		for _, result := range results {
+			formatted = append(formatted, formatSingleToolResponse(name, result))
+		}
+		return strings.Join(formatted, "\n"+toolEntryIndent(name))
+	}
+	return formatSingleToolResponse(name, response)
+}
+
+func formatSingleToolResponse(name string, response map[string]any) string {
+	var extra string
+	switch name {
+	case "cache_put", "cache_write", "cache_remove", "cache_edit":
+		extra = toolStatus(response, "key")
+	case "fs_read":
+		extra = strings.TrimSpace(fmt.Sprintf("%s%s %s", toolString(response["path"]), toolInfoStyle.Render(toolReadRange(response)), toolStatus(response, "")))
+		if response["truncated"] == true {
+			extra += " truncated"
+		}
+		if content := toolString(response["content"]); content != "" {
+			extra += "\n" + content
+		}
+	case "fs_write", "fs_edit", "fs_del", "fs_mkdir", "fs_rename", "fs_copy":
+		extra = toolStatus(response, "path")
+	case "fs_list", "fs_glob", "fs_grep":
+		extra = toolStatus(response, "path")
+		if name == "fs_glob" {
+			extra = toolStatus(response, "glob")
+		}
+		if output := toolString(response["output"]); output != "" {
+			extra += "\n" + output
+		}
+	case "exec":
+		extra = fmt.Sprintf("%s %s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
+			toolString(response["status"]), toolString(response["exitCode"]),
+			toolString(response["stdout"]), toolString(response["stderr"]))
+		if errText := toolString(response["error"]); errText != "" {
+			extra += "\n" + errText
+		}
+	}
+	if extra == "" {
+		return toolJSON(response)
+	}
+	return extra
+}
+
+func toolObjects(value any) ([]map[string]any, bool) {
+	if value == nil {
+		return nil, false
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, false
+	}
+	var objects []map[string]any
+	if err := json.Unmarshal(encoded, &objects); err != nil {
+		return nil, false
+	}
+	return objects, true
+}
+
+func toolLineCount(content string) int {
+	if content == "" {
+		return 0
+	}
+	lines := strings.Count(content, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		lines++
+	}
+	return lines
+}
+
+func toolEditStats(edits []map[string]any) (added, removed int) {
+	dmp := diffmatchpatch.New()
+	for _, edit := range edits {
+		diffs := dmp.DiffMain(toolString(edit["old"]), toolString(edit["new"]), false)
+		for _, diff := range diffs {
+			if diff.Type == diffmatchpatch.DiffEqual || diff.Text == "" {
+				continue
+			}
+			lines := strings.Count(diff.Text, "\n")
+			if !strings.HasSuffix(diff.Text, "\n") {
+				lines++
+			}
+			switch diff.Type {
+			case diffmatchpatch.DiffInsert:
+				added += lines
+			case diffmatchpatch.DiffDelete:
+				removed += lines
+			}
+		}
+	}
+	return added, removed
+}
+
+func toolReadRange(response map[string]any) string {
+	start, _ := toolNumber(response["startLine"])
+	end, _ := toolNumber(response["endLine"])
+	if start == 0 && end == 0 {
+		return ":full"
+	}
+	if start == 0 {
+		start = 1
+	}
+	if end == 0 {
+		return fmt.Sprintf(":%d-", start)
+	}
+	return fmt.Sprintf(":%d-%d", start, end)
+}
+
+func toolNumber(value any) (int, bool) {
+	switch number := value.(type) {
+	case int:
+		return number, true
+	case float64:
+		return int(number), true
+	case json.Number:
+		parsed, err := number.Int64()
+		return int(parsed), err == nil
+	default:
+		return 0, false
+	}
+}
+
+func toolStatus(response map[string]any, key string) string {
+	fields := []string{toolString(response[key]), toolString(response["status"]), toolString(response["error"])}
+	nonempty := fields[:0]
+	for _, field := range fields {
+		if field != "" {
+			nonempty = append(nonempty, field)
+		}
+	}
+	return strings.Join(nonempty, " ")
+}
+
+func toolString(value any) string {
+	if value == nil {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		return text
+	}
+	return fmt.Sprint(value)
+}
+
+func toolJSON(value any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Sprint(value)
+	}
+	return string(encoded)
 }
