@@ -21,7 +21,8 @@ func NewConfig() *Config {
 }
 
 type Config struct {
-	Presets map[string]Preset `json:"presets"`
+	Defaults SessionDefaults   `json:"defaults"`
+	Presets  map[string]Preset `json:"presets"`
 
 	Models   map[string]Model   `json:"models"`
 	Agents   map[string]Agent   `json:"agents"`
@@ -34,6 +35,7 @@ type Config struct {
 
 	// agents instruction files not tied to a project / dir / env?
 	AgentsMD map[string]string `json:"agentsMD"`
+
 	// todo, skills and all that
 
 	Templates templates.TemplateMap `json:"-"`
@@ -41,10 +43,10 @@ type Config struct {
 
 type Agent struct {
 	// proxy to adk fields
-	Name        string `json:"name"`
-	Model       string `json:"model"`
-	Description string `json:"description"`
-	Instruction string `json:"instruction"`
+	Name        string   `json:"name"`
+	Model       string   `json:"model"`
+	Description string   `json:"description"`
+	PromptFiles []string `json:"promptFiles"`
 
 	Tools     []string `json:"tools"`
 	Toolsets  []string `json:"toolsets"`
@@ -57,6 +59,23 @@ type Agent struct {
 
 	// agent specific extra md files, eventually more?
 	AgentsMD map[string]string `json:"-"`
+	Project  ProjectConfig     `json:"-"`
+}
+
+type SessionDefaults struct {
+	Agent   string `json:"agent"`
+	Model   string `json:"model"`
+	Environ string `json:"environ"`
+}
+
+type ProjectConfig struct {
+	ContextFiles map[string]ContextFile
+}
+
+type ContextFile struct {
+	Path     string
+	Content  string
+	Metadata map[string]any
 }
 
 type Preset struct {

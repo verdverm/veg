@@ -9,6 +9,8 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 )
 
+var errCacheRemoved = fmt.Errorf("cache tools have been removed")
+
 type CacheRemoveArgs struct {
 	Key string `json:"key"` // path to a directory
 }
@@ -19,32 +21,12 @@ type CacheResult struct {
 }
 
 func cacheError(key string, err error) CacheResult {
-	// fmt.Println("ERROR:", key, err) // the error is returned to the LLM; printing here clobbers the TUI
 	return CacheResult{Key: key, Status: "error", Error: err.Error()}
 }
 
 func CacheRemove(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheRemoveArgs) (CacheResult, error) {
-		// calculate our real key
-		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Key)
-		// fmt.Printf("%s:%s\n", name, f)
-		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		//
-		// Add nil to State ("delete", update)
-		//
-		err := ctx.State().Set(f, nil)
-		if err != nil {
-			return cacheError(input.Key, err), err
-		}
-		err = ctx.State().Set(k, nil)
-		if err != nil {
-			return cacheError(input.Key, err), err
-		}
-
-		// return status result
-		return CacheResult{Status: "ok", Key: input.Key}, nil
+		return cacheError(input.Key, errCacheRemoved), nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
@@ -59,20 +41,7 @@ type CacheWriteArgs struct {
 
 func CacheWrite(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheWriteArgs) (CacheResult, error) {
-		// calculate our real key
-		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		//
-		// update state
-		//
-		err := ctx.State().Set(k, input.Value)
-		if err != nil {
-			return cacheError(input.Key, err), err
-		}
-
-		// return status result
-		return CacheResult{Status: "ok", Key: input.Key}, nil
+		return cacheError(input.Key, errCacheRemoved), nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
@@ -89,40 +58,7 @@ type CacheEditArgs struct {
 
 func CacheEdit(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input CacheEditArgs) (CacheResult, error) {
-		k := fmt.Sprintf("cache:%s:%s", ctx.AgentName(), input.Key)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		//
-		// Get from State
-		//
-		val, err := ctx.State().Get(input.Key)
-		if err != nil {
-			return cacheError(input.Key, fmt.Errorf("unknown key in statue: %w", err)), nil
-		}
-		content := val.(string)
-
-		//
-		// Check and Replace content
-		//
-		count := input.Exp
-		if count == 0 {
-			count = 1
-		}
-		found := strings.Count(content, input.Old)
-		if found != count {
-			err = fmt.Errorf("while editing %q, expected %d matches, but found %d", input.Key, count, found)
-			return cacheError(input.Key, err), nil
-		}
-		next := strings.Replace(content, input.Old, input.New, count)
-
-		// Add to State
-		err = ctx.State().Set(k, next)
-		if err != nil {
-			return cacheError(input.Key, err), nil
-		}
-
-		// return status result
-		return CacheResult{Key: input.Key, Status: "ok"}, nil
+		return cacheError(input.Key, errCacheRemoved), nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,

@@ -21,24 +21,159 @@ type FilesysResult struct {
 	Error  string `json:"error,omitempty"` // the error message if present
 }
 
-type FilesysOutputResult struct {
-	Path   string `json:"path"`            // filesystem path
-	Output string `json:"output"`          // output of the filesystem query
-	Status string `json:"status"`          // "ok" or "error"
-	Error  string `json:"error,omitempty"` // the error message if present
+type ReadRequest struct {
+	Path      string `json:"path"`
+	StartLine int    `json:"startLine,omitempty"`
+	EndLine   int    `json:"endLine,omitempty"`
+}
+
+type ReadResult struct {
+	Index     int    `json:"index"`
+	Path      string `json:"path"`
+	Content   string `json:"content,omitempty"`
+	StartLine int    `json:"startLine,omitempty"`
+	EndLine   int    `json:"endLine,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+}
+
+type ReadArgs struct {
+	Requests []ReadRequest `json:"requests"`
+}
+
+type ReadResults struct {
+	Results []ReadResult `json:"results"`
+}
+
+type ListRequest struct {
+	Path string `json:"path"`
+}
+
+type ListResult struct {
+	Index  int    `json:"index"`
+	Path   string `json:"path"`
+	Output string `json:"output"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type ListArgs struct {
+	Requests []ListRequest `json:"requests"`
+}
+
+type ListResults struct {
+	Results []ListResult `json:"results"`
+}
+
+type GlobRequest struct {
+	Glob string `json:"glob"`
+}
+
+type GlobResult struct {
+	Index  int    `json:"index"`
+	Glob   string `json:"glob"`
+	Output string `json:"output"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type GlobArgs struct {
+	Requests []GlobRequest `json:"requests"`
+}
+
+type GlobResults struct {
+	Results []GlobResult `json:"results"`
+}
+
+type GrepRequest struct {
+	Path   string `json:"path"`
+	Glob   string `json:"glob"`
+	Regexp string `json:"regexp"`
+}
+
+type GrepResult struct {
+	Index  int    `json:"index"`
+	Path   string `json:"path"`
+	Output string `json:"output"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type GrepArgs struct {
+	Requests []GrepRequest `json:"requests"`
+}
+
+type GrepResults struct {
+	Results []GrepResult `json:"results"`
+}
+
+type WriteRequest struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+type WriteResult struct {
+	Index  int    `json:"index"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type WriteArgs struct {
+	Requests []WriteRequest `json:"requests"`
+}
+
+type WriteResults struct {
+	Results []WriteResult `json:"results"`
+}
+
+type EditRequest struct {
+	Path  string           `json:"path"`
+	Edits []environ.EditOp `json:"edits"`
+}
+
+type EditResult struct {
+	Index   int    `json:"index"`
+	Path    string `json:"path"`
+	Content string `json:"content"`
+	Status  string `json:"status"`
+	Error   string `json:"error,omitempty"`
+}
+
+type EditArgs struct {
+	Requests []EditRequest `json:"requests"`
+}
+
+type EditResults struct {
+	Results []EditResult `json:"results"`
+}
+
+type DeleteRequest struct {
+	Path string `json:"path"`
+}
+
+type DeleteResult struct {
+	Index  int    `json:"index"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+
+type DeleteArgs struct {
+	Requests []DeleteRequest `json:"requests"`
+}
+
+type DeleteResults struct {
+	Results []DeleteResult `json:"results"`
 }
 
 func filesysError(path string, err error) FilesysResult {
 	fmt.Println("Filesys.ERROR:", path, err)
 	return FilesysResult{Path: path, Status: "error", Error: err.Error()}
 }
-func filesysOutputError(path string, err error) FilesysOutputResult {
-	fmt.Println("Filesys.ERROR:", path, err)
-	return FilesysOutputResult{Path: path, Status: "error", Error: err.Error()}
-}
 
 func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
-	// Get environ
 	currUri, err := ctx.State().Get("currEnv")
 	if err != nil {
 		return "", fmt.Errorf("while getting currEnv from state: %w", err)
@@ -46,49 +181,41 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	if currUri == nil {
 		return "", fmt.Errorf("no environment, attach a filesystem or container")
 	}
-
 	currStr, ok := currUri.(string)
 	if !ok {
 		return "", fmt.Errorf("state.currEnv is not a string")
 	}
-
 	return currStr, nil
 }
 
+// ReadFiles executes ordered reads against the session's current environment.
+func ReadFiles(ctx agent.Context, requests []ReadRequest) ReadResults {
+	results := ReadResults{Results: make([]ReadResult, len(requests))}
+	currUri, err := getAndCheckCurrEnv(ctx)
+	for i, request := range requests {
+		results.Results[i] = ReadResult{Index: i, Path: request.Path, Status: "ok"}
+		if err != nil {
+			results.Results[i].Status = "error"
+			results.Results[i].Error = err.Error()
+			continue
+		}
+		content, readErr := environ.Client().ReadFileRange(currUri, request.Path, request.StartLine, request.EndLine)
+		if readErr != nil {
+			results.Results[i].Status = "error"
+			results.Results[i].Error = readErr.Error()
+			continue
+		}
+		results.Results[i].Content = content.Content
+		results.Results[i].StartLine = content.StartLine
+		results.Results[i].EndLine = content.EndLine
+		results.Results[i].Truncated = content.Truncated
+	}
+	return results
+}
+
 func FilesysRead(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
-		// workdir is always set by us
-		// w, _ := ctx.State().Get("basedir")
-		// workdir := w.(string)
-		// TODO, perhaps some cleaning or checking it is not an absolute path while constucting the real path
-
-		// calculate our real key
-		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		// Get environ
-		currUri, err := getAndCheckCurrEnv(ctx)
-		if err != nil {
-			return filesysError(input.Path, err), nil
-		}
-
-		// TODO path shenanigans
-		// fmt.Printf("%s:%s @ %s\n", name, k, currUri)
-
-		// Read file content
-		content, err := environ.Client().ReadFile(currUri, input.Path, false)
-		if err != nil {
-			return filesysError(input.Path, err), nil
-		}
-
-		// Add to State
-		err = ctx.State().Set(k, content)
-		if err != nil {
-			return filesysError(input.Path, err), nil
-		}
-
-		// return status result
-		return FilesysResult{Path: input.Path, Status: "ok"}, nil
+	handler := func(ctx agent.Context, input ReadArgs) (ReadResults, error) {
+		return ReadFiles(ctx, input.Requests), nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
@@ -97,167 +224,127 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 }
 
 func FilesysList(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysOutputResult, error) {
-		// workdir is always set by us
-		// w, _ := ctx.State().Get("basedir")
-		// workdir := w.(string)
-		// TODO, perhaps some cleaning or checking it is not an absolute path while constucting the real path
-
-		// Get environ
+	handler := func(ctx agent.Context, input ListArgs) (ListResults, error) {
+		results := ListResults{Results: make([]ListResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
-		if err != nil {
-			return filesysOutputError(input.Path, err), nil
+		for i, request := range input.Requests {
+			results.Results[i] = ListResult{Index: i, Path: request.Path, Status: "ok"}
+			if err != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = err.Error()
+				continue
+			}
+			dirList, listErr := environ.Client().ReadDirectory(currUri, request.Path, false)
+			if listErr != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = listErr.Error()
+				continue
+			}
+			var output strings.Builder
+			for _, entry := range dirList.Entries {
+				fmt.Fprintln(&output, entry.Name)
+			}
+			results.Results[i].Output = output.String()
 		}
-
-		// TODO path shenanigans
-		// fmt.Printf("%s:%s @ %s\n", name, input.Path, currUri)
-
-		// Get directory list
-		dirList, err := environ.Client().ReadDirectory(currUri, input.Path, false)
-		if err != nil {
-			return filesysOutputError(input.Path, err), nil
-		}
-
-		// Construct output string
-		b := new(strings.Builder)
-		for _, e := range dirList.Entries {
-			fmt.Fprintln(b, e.Name)
-		}
-
-		// return status result
-		return FilesysOutputResult{Status: "ok", Path: input.Path, Output: b.String()}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
 		Description: strings.TrimSpace(description),
 	}, handler)
-}
-
-type FilesysGlobArgs struct {
-	Glob string `json:"glob"` // pattern to match (e.g. "*.md")
 }
 
 func FilesysGlob(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysGlobArgs) (FilesysOutputResult, error) {
-		// workdir is always set by us
-		// w, _ := ctx.State().Get("basedir")
-		// workdir := w.(string)
-		// TODO, perhaps some cleaning or checking it is not an absolute path while constucting the real path
-
-		// Get environ
+	handler := func(ctx agent.Context, input GlobArgs) (GlobResults, error) {
+		results := GlobResults{Results: make([]GlobResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
-		if err != nil {
-			return filesysOutputError(input.Glob, err), nil
+		for i, request := range input.Requests {
+			results.Results[i] = GlobResult{Index: i, Glob: request.Glob, Status: "ok"}
+			if err != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = err.Error()
+				continue
+			}
+			matches, globErr := environ.Client().GlobDirectory(currUri, request.Glob, false)
+			if globErr != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = globErr.Error()
+				continue
+			}
+			if len(matches) > 100 {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = "too many results, narrow your glob pattern"
+				continue
+			}
+			results.Results[i].Output = strings.Join(matches, "\n")
+			if len(matches) > 0 {
+				results.Results[i].Output += "\n"
+			}
 		}
-
-		// TODO path shenanigans ?
-
-		// grep directory
-		results, err := environ.Client().GlobDirectory(currUri, input.Glob, false)
-		if err != nil {
-			return filesysOutputError(input.Glob, err), nil
-		}
-
-		if len(results) > 100 {
-			return filesysOutputError(input.Glob, fmt.Errorf("too many results, narrow your glob pattern, suggest to limit depth by not using double star or limit to a subdirectory by using it as the prefix")), nil
-		}
-
-		// build output message
-		b := new(strings.Builder)
-		for _, r := range results {
-			fmt.Fprintf(b, "%s\n", r)
-		}
-
-		// return the result
-		return FilesysOutputResult{Status: "ok", Path: input.Glob, Output: b.String()}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
 		Description: strings.TrimSpace(description),
 	}, handler)
-}
-
-type FilesysGrepArgs struct {
-	Path   string `json:"path"`   // base path to grep from
-	Glob   string `json:"glob"`   // pattern to match (e.g. "*.md")
-	Regexp string `json:"regexp"` // a regular expression to grep for
 }
 
 func FilesysGrep(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysGrepArgs) (FilesysOutputResult, error) {
-		// workdir is always set by us
-		// w, _ := ctx.State().Get("basedir")
-		// workdir := w.(string)
-		// TODO, perhaps some cleaning or checking it is not an absolute path while constucting the real path
-
-		// Get environ
+	handler := func(ctx agent.Context, input GrepArgs) (GrepResults, error) {
+		results := GrepResults{Results: make([]GrepResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
-		if err != nil {
-			return filesysOutputError(input.Path, err), nil
+		for i, request := range input.Requests {
+			results.Results[i] = GrepResult{Index: i, Path: request.Path, Status: "ok"}
+			if err != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = err.Error()
+				continue
+			}
+			matches, grepErr := environ.Client().GrepDirectory(currUri, request.Path, request.Glob, request.Regexp, false)
+			if grepErr != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = grepErr.Error()
+				continue
+			}
+			var output strings.Builder
+			for _, match := range matches {
+				fp, _ := match.FilePath(ctx)
+				line, _ := match.LineNumber(ctx)
+				text, _ := match.MatchedLines(ctx)
+				fmt.Fprintf(&output, "%s:%d:%s\n", fp, line, text)
+			}
+			results.Results[i].Output = output.String()
 		}
-
-		// TODO path shenanigans
-
-		// grep directory
-		results, err := environ.Client().GrepDirectory(currUri, input.Regexp, false)
-		if err != nil {
-			return filesysOutputError(input.Path, err), nil
-		}
-
-		// build output message
-		b := new(strings.Builder)
-		for _, r := range results {
-			fp, _ := r.FilePath(ctx)
-			ln, _ := r.LineNumber(ctx)
-			ml, _ := r.MatchedLines(ctx)
-			fmt.Fprintf(b, "%s:%d:%s\n", fp, ln, ml)
-		}
-
-		// return the result
-		return FilesysOutputResult{Status: "ok", Path: input.Path, Output: b.String()}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
 		Description: strings.TrimSpace(description),
 	}, handler)
-}
-
-type FilesysEditArgs struct {
-	Path  string           `json:"path"` // path to a file
-	Edits []environ.EditOp `json:"edits"`
 }
 
 func FilesysEdit(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysEditArgs) (FilesysResult, error) {
-		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		// fmt.Printf("fsEdit.key: %s:%s\n", name, k)
-
-		// get the current env, it's in Uri format
+	handler := func(ctx agent.Context, input EditArgs) (EditResults, error) {
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return EditResults{}, err
 		}
-
-		// edit the file
-		nextUri, nextContent, err := environ.Client().EditFile(currUri, input.Path, input.Edits)
+		requests := make([]environ.FileEditRequest, len(input.Requests))
+		for i, request := range input.Requests {
+			requests[i] = environ.FileEditRequest{Path: request.Path, Edits: request.Edits}
+		}
+		nextUri, contents, err := environ.Client().EditFiles(currUri, requests)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return EditResults{}, err
 		}
-
-		//
-		// write to ADK state
-		//
-		err = ctx.State().Set(k, nextContent)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		if err := ctx.State().Set("currEnv", nextUri); err != nil {
+			return EditResults{}, err
 		}
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		results := EditResults{Results: make([]EditResult, len(input.Requests))}
+		for i, request := range input.Requests {
+			results.Results[i] = EditResult{Index: i, Path: request.Path, Content: contents[i], Status: "ok"}
 		}
-
-		// return status result
-		return FilesysResult{Status: "ok", Path: input.Path}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
@@ -265,43 +352,28 @@ func FilesysEdit(name, description string) (tool.Tool, error) {
 	}, handler)
 }
 
-type FilesysWriteArgs struct {
-	Path    string `json:"path"`    // path to a directory
-	Content string `json:"content"` // path to a directory
-}
-
 func FilesysWrite(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysWriteArgs) (FilesysResult, error) {
-		// calculate our real key
-		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		// get the current env, it's in Uri format
+	handler := func(ctx agent.Context, input WriteArgs) (WriteResults, error) {
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return WriteResults{}, err
 		}
-
-		// write the file
-		nextUri, err := environ.Client().WriteFile(currUri, input.Path, input.Content)
+		requests := make([]environ.FileWriteRequest, len(input.Requests))
+		for i, request := range input.Requests {
+			requests[i] = environ.FileWriteRequest{Path: request.Path, Content: request.Content}
+		}
+		nextUri, err := environ.Client().WriteFiles(currUri, requests)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return WriteResults{}, err
 		}
-
-		//
-		// write to ADK state
-		//
-		err = ctx.State().Set(k, input.Content)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		if err := ctx.State().Set("currEnv", nextUri); err != nil {
+			return WriteResults{}, err
 		}
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		results := WriteResults{Results: make([]WriteResult, len(input.Requests))}
+		for i, request := range input.Requests {
+			results.Results[i] = WriteResult{Index: i, Path: request.Path, Status: "ok"}
 		}
-
-		// return status result
-		return FilesysResult{Status: "ok", Path: input.Path}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,
@@ -311,25 +383,17 @@ func FilesysWrite(name, description string) (tool.Tool, error) {
 
 func FilesysMkdir(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
-		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return filesysError(input.Path, err), nil
 		}
-
-		// create the directory
 		nextUri, err := environ.Client().CreateDirectory(currUri, input.Path)
 		if err != nil {
 			return filesysError(input.Path, err), nil
 		}
-
-		// update state
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
+		if err = ctx.State().Set("currEnv", nextUri); err != nil {
 			return filesysError(input.Path, err), nil
 		}
-
-		// return status result
 		return FilesysResult{Status: "ok", Path: input.Path}, nil
 	}
 	return functiontool.New(functiontool.Config{
@@ -345,25 +409,17 @@ type FilesysMoveArgs struct {
 
 func FilesysRename(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
-		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// move the path
 		nextUri, err := environ.Client().Move(currUri, input.Src, input.Dst, true)
 		if err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// update state
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
+		if err = ctx.State().Set("currEnv", nextUri); err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// return status result
 		return FilesysResult{Status: "ok", Path: input.Src}, nil
 	}
 	return functiontool.New(functiontool.Config{
@@ -374,25 +430,17 @@ func FilesysRename(name, description string) (tool.Tool, error) {
 
 func FilesysCopy(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input FilesysMoveArgs) (FilesysResult, error) {
-		// get the current env, it's in Uri format
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// copy the path
 		nextUri, err := environ.Client().Copy(currUri, input.Src, input.Dst, true)
 		if err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// update state
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
+		if err = ctx.State().Set("currEnv", nextUri); err != nil {
 			return filesysError(input.Src, err), nil
 		}
-
-		// return status result
 		return FilesysResult{Status: "ok", Path: input.Src}, nil
 	}
 	return functiontool.New(functiontool.Config{
@@ -402,43 +450,27 @@ func FilesysCopy(name, description string) (tool.Tool, error) {
 }
 
 func FilesysDel(name, description string) (tool.Tool, error) {
-	handler := func(ctx agent.Context, input FilesysPathArgs) (FilesysResult, error) {
-		// calculate our real key
-		f := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		// fmt.Printf("%s:%s\n", name, f)
-		k := fmt.Sprintf("files:%s:%s", ctx.AgentName(), input.Path)
-		// fmt.Printf("%s:%s\n", name, k)
-
-		// get the current env, it's in Uri format
+	handler := func(ctx agent.Context, input DeleteArgs) (DeleteResults, error) {
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return DeleteResults{}, err
 		}
-
-		// write the file
-		nextUri, err := environ.Client().Delete(currUri, input.Path, true)
+		paths := make([]string, len(input.Requests))
+		for i, request := range input.Requests {
+			paths[i] = request.Path
+		}
+		nextUri, err := environ.Client().DeleteFiles(currUri, paths)
 		if err != nil {
-			return filesysError(input.Path, err), nil
+			return DeleteResults{}, err
 		}
-
-		//
-		// write to ADK state
-		//
-		err = ctx.State().Set(f, nil)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		if err := ctx.State().Set("currEnv", nextUri); err != nil {
+			return DeleteResults{}, err
 		}
-		err = ctx.State().Set(k, nil)
-		if err != nil {
-			return filesysError(input.Path, err), nil
+		results := DeleteResults{Results: make([]DeleteResult, len(input.Requests))}
+		for i, request := range input.Requests {
+			results.Results[i] = DeleteResult{Index: i, Path: request.Path, Status: "ok"}
 		}
-		err = ctx.State().Set("currEnv", nextUri)
-		if err != nil {
-			return filesysError(input.Path, err), nil
-		}
-
-		// return status result
-		return FilesysResult{Status: "ok", Path: input.Path}, nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{
 		Name:        name,

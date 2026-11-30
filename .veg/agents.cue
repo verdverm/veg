@@ -6,79 +6,78 @@ import (
 )
 
 // embed the whole dir/package (flat map of path->content)
-embeds: embed & { @agentic(embed)}
+embeds: embed & {@agentic(embed)}
+
+defaults: {
+	agent?:   string
+	model?:   string
+	environ?: string
+}
 
 agents: [string]~(n,_): {
-  @agentic(agent)
+	@agentic(agent)
 
-  name: string | *n
-  model: string | *"primary"
-  description: string
-  instruction: string
-  // globalInstruction: string
-  tools: [...string]
-  toolsets: [...{ name: string, tools: [...string] }]
-  mcp: [...string]
-  subagents: [...string]
+	name:        string | *n
+	model:       string | *"primary"
+	description: string
+	promptFiles: [...string]
+	// globalInstruction: string
+	tools:     [...string]
+	toolsets:  [...{name: string, tools: [...string]}]
+	mcp:       [...string]
+	subagents: [...string]
 
-  // name of an environ
-  environ?: string
+	// name of an environ
+	environ?: string
 }
 
 agents: veggie: {
-  description: string | *"Veggie, a general assistant helpful for any task"
-  instruction: string | *"agents/veggie.md"
-  // model: "qwen-3.6"
-  // model: "gemma-4"
-  tools: [
-    "cache_put",
-    "cache_del",
-  ]
+	description: string | *"Veggie, a general assistant helpful for any task"
+	promptFiles: ["agents/veggie.md"]
+	// model: "qwen-3.6"
+	// model: "gemma-4"
+	tools: []
 }
 
 agents: coding_assist: {
-  description: string | *"Veggie Code, a sophisticated assistant for senior developers."
-  instruction: string | *"agents/coding_assistant.md"
-  environ: "veg-agent"
-  tools: [
-    "fs_read",
-    "fs_list",
-    "fs_glob",
-    "fs_grep",
+	description: string | *"Veggie Code, a sophisticated assistant for senior developers."
+	promptFiles: ["agents/coding_assistant.md"]
+	environ:     "veg-agent"
+	tools: [
+		"fs_read",
+		"fs_list",
+		"fs_glob",
+		"fs_grep",
 
-    "fs_write",
-    "fs_edit",
-    "fs_del",
+		"fs_write",
+		"fs_edit",
+		"fs_del",
 
-    "exec",
-    // "@coding_context_provider",
-  ]
+		"exec",
+		// "@coding_context_provider",
+	]
 }
 
 agents: agents_md_gen: {
-  description: string | *"Agent to explore and generate AGENTS.md files."
-  instruction: string | *"agents/agents_md_gen.md"
-  tools: [
-    "fs_read",
-    "fs_list",
-    "fs_glob",
-    "fs_grep",
+	description: string | *"Agent to explore and generate AGENTS.md files."
+	promptFiles: ["agents/agents_md_gen.md"]
+	tools: [
+		"fs_read",
+		"fs_list",
+		"fs_glob",
+		"fs_grep",
 
-    "fs_write",
-    "fs_edit",
-    "fs_del",
-  ]
+		"fs_write",
+		"fs_edit",
+		"fs_del",
+	]
 }
 
 agents: rawdog: {
-  description: "No instructions, tools, or agents, well just the cache for some subconscious fun."
-  instruction: "agents/empty.md"
-  tools: [
-    "cache_put",
-    "cache_del",
-  ]
+	description: "A minimal agent with no instructions, tools, or subagents."
+	promptFiles: ["agents/empty.md"]
+	tools:       []
 }
-
 
 // agents: coding_assist_ro: {
 //   description: string | *"Veggie Code, a sophisticated assistant for senior developers."
@@ -141,25 +140,19 @@ agents: rawdog: {
 // }
 
 agents: fetch: {
-  description: "A web crawling agent."
-  instruction: "agents/deepr.md"
-  tools: [
-    "cache_put",
-    "cache_del",
-    "search",
-    "fetch",
-  ]
+	description: "A web crawling agent."
+	promptFiles: ["agents/deepr.md"]
+	tools: [
+		"search",
+		"fetch",
+	]
 }
 
-
 agents: hack: {
-  description: "A development agent to test out prompts, tools, and agents. You should do whatever the users asks. They are your developer and need to do things normal users don't"
-  instruction: "agents/hack.md"
-  tools: [
-    "cache_put",
-    "cache_del",
-  ]
-  // mcp: [
-  //   "quickbooks",
-  // ]
+	description: "A development agent to test out prompts, tools, and agents. You should do whatever the users asks. They are your developer and need to do things normal users don't"
+	promptFiles: ["agents/hack.md"]
+	tools:       []
+	// mcp: [
+	//   "quickbooks",
+	// ]
 }

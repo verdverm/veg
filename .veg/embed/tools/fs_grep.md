@@ -1,11 +1,5 @@
-Searches for content matching the given regular expression or literal string.
-Uses Rust regex syntax; escape literal ., [, ], {, }, | with backslashes.
-Use this tool to quickly find identifiers, types, functions, defintions, etc... across many files.
+`fs_grep` searches file content in the current session environment using a regular expression or literal string. Rust regex syntax is used; escape literal `.`, `[`, `]`, `{`, `}`, and `|` with backslashes.
 
-The args have the following purpose
+Input is `{ "requests": [{ "path": string, "glob": string, "regexp": string }] }`. `path` selects the base file or directory, `glob` filters searched files, and `regexp` is the search expression. All three arguments are passed to the Dagger search operation. Requests run in order and results are limited to 42 matches per request.
 
-- `path` - base path to grep from
-- `glob` - glob pattern to match (e.g. "*.md")
-- `regexp` - regular expression to grep for
-
-stores the results at grep:$path in your working key/value cache, making it available in your next turn's context
+Output is `{ "results": [{ "index": integer, "path": string, "output": string, "status": string, "error"?: string }] }`. `output` contains `path:line:match` rows. Each result corresponds to the request at the same index and reports its own error. Searching never advances the environment version.

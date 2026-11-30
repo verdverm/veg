@@ -2,16 +2,11 @@ package common
 
 import (
 	"context"
-	"fmt"
 	"iter"
-	"maps"
 	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/session"
-
-	"github.com/verdverm/veg/pkg/agent/agents"
-	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
 
 func SessionClone(ctx context.Context, ar Runtime, user, sid string, pos int) (session.Session, error) {
@@ -113,40 +108,9 @@ func SessionStateDel(ctx context.Context, ar Runtime, user, sid, key string) err
 }
 
 func SessionPromptRender(ctx context.Context, ar Runtime, user, sid, agentName string) (string, error) {
-	// 1. Get Session
 	sess, err := SessionGet(ctx, ar, user, sid)
 	if err != nil {
 		return "", err
 	}
-
-	// do we have an env?
-	envUri, _ := sess.State().Get("currEnv")
-	var environMDs map[string]string
-	if envUri != nil {
-		environMDs, err = environ.Client().FindAgentFiles(envUri.(string))
-		if err != nil {
-			fmt.Printf("promptRender.GetAgentFiles.error: %v\n", err)
-		}
-	}
-
-	// 2. Load Agent
-	if agentName == "" {
-		return "", fmt.Errorf("agent must be set")
-	}
-
-	agt, err := agents.LoadAgent(ar.GetAgenticConfig(), agentName)
-	if err != nil {
-		return "", err
-	}
-
-	// 3. Prepare State
-	st := maps.Collect(sess.State().All())
-
-	// 4. Render
-	prompt, err := agents.RenderInstructionsWithNameAndState(ar.GetAgenticConfig(), agt, agentName, st, environMDs)
-	if err != nil {
-		return "", err
-	}
-
-	return prompt, nil
+	return sessionString(sess, "systemPrompt")
 }

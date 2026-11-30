@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
-	"github.com/verdverm/veg/pkg/agent/tools/cache"
 	"github.com/verdverm/veg/pkg/agent/tools/exec"
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
 	"github.com/verdverm/veg/pkg/agent/tools/mcp"
@@ -32,10 +30,10 @@ func LoadAgent(cfg *config.Config, agentName string) (config.Agent, error) {
 		return config.Agent{}, fmt.Errorf("agent not found: %q", agentName)
 	}
 
-	// merge MDs: global < agent
+	// Merge agent-owned Markdown with global defaults, with agent entries winning.
 	mds := make(map[string]string)
-	maps.Copy(mds, cfg.AgentsMD) // from config (global)
-	maps.Copy(mds, agt.AgentsMD) // from agent  (per-agent)
+	maps.Copy(mds, cfg.AgentsMD)
+	maps.Copy(mds, agt.AgentsMD)
 	agt.AgentsMD = mds
 
 	return agt, nil
@@ -113,31 +111,66 @@ func BuildAgent(
 	agentName string,
 	modelName string,
 	models map[string]model.LLM,
-	environMDs map[string]string, // todo, expand the scope of what environData gets passed, could depend on some of the other params
+	environMDs map[string]string,
 ) (agent.Agent, error) {
-	// look up agent and set some defaults
 	agt, err := LoadAgent(cfg, agentName)
 	if err != nil {
 		return nil, err
 	}
+	agt.Project = projectFiles(environMDs)
+	prompt, err := RenderSystemPrompt(cfg, agt)
+	if err != nil {
+		return nil, err
+	}
+	return buildAgentWithPrompt(cfg, agt, modelName, models, environMDs, prompt, nil)
+}
 
+// BuildAgentWithSystemPrompt constructs an agent with the prompt captured at
+// session initialization instead of rendering instructions during model calls.
+func BuildAgentWithSystemPrompt(
+	cfg *config.Config,
+	agentName string,
+	modelName string,
+	models map[string]model.LLM,
+	environMDs map[string]string,
+	systemPrompt string,
+	sess *Session,
+) (agent.Agent, error) {
+	agt, err := LoadAgent(cfg, agentName)
+	if err != nil {
+		return nil, err
+	}
+	if environMDs != nil {
+		agt.Project = projectFiles(environMDs)
+	}
+	return buildAgentWithPrompt(cfg, agt, modelName, models, environMDs, systemPrompt, sess)
+}
+
+func buildAgentWithPrompt(
+	cfg *config.Config,
+	agt config.Agent,
+	modelName string,
+	models map[string]model.LLM,
+	environMDs map[string]string,
+	systemPrompt string,
+	sess *Session,
+) (agent.Agent, error) {
 	if modelName == "" || modelName == "default" {
 		modelName = agt.Model
 	}
-	// fmt.Println("BuildAgent", agentName, modelName)
 	mdl, ok := models[modelName]
 	if !ok {
 		return nil, fmt.Errorf("unknown model %q in agent %q", modelName, agt.Name)
 	}
 
-	// todo, also handle environment changes?
-
+	prompt := systemPrompt
 	c := llmagent.Config{
 		Name:        agt.Name,
 		Model:       mdl,
 		Description: agt.Description,
-		// Instruction:         agent.Instruction,
-		InstructionProvider: RenderInstructions(cfg, agt, environMDs),
+		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
+			return prompt, nil
+		},
 	}
 
 	ts, err := buildTools(cfg, agt, models, environMDs)
@@ -152,7 +185,7 @@ func BuildAgent(
 	}
 	c.Toolsets = append(c.Toolsets, mcp...)
 
-	addCallbacks(cfg, agt, environMDs, &c)
+	addCallbacks(cfg, agt, environMDs, sess, &c)
 
 	for _, sa := range agt.SubAgents {
 		if subagent, found := strings.CutPrefix(sa, "@"); found {
@@ -223,14 +256,6 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 		}
 		switch t {
 
-		// cache ops
-		case "cache_put", "cache_write":
-			T, err = cache.CacheWrite(tcfg.Name, tcfg.Description)
-		case "cache_edit":
-			T, err = cache.CacheEdit(tcfg.Name, tcfg.Description)
-		case "cache_del", "cache_remove":
-			T, err = cache.CacheRemove(tcfg.Name, tcfg.Description)
-
 		// fs query
 		case "fs_read":
 			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description)
@@ -271,7 +296,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 	return ts, nil
 }
 
-func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, c *llmagent.Config) {
+func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, c *llmagent.Config) {
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
 		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
@@ -292,39 +317,8 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 		func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
 			// fmt.Printf("\nBMC.%s\n", ctx.AgentName())
 
-			// This next section is all about making sure the state is in a good place
-			// to match the data we are about to render instructions with
-			data, _ := prepareData(cfg, agt, environMDs)(ctx)
-
-			var pfs []string
-			if agtmd, ok := data["agentsMd"].([]config.AgentMD); ok {
-				for _, am := range agtmd {
-					pfs = append(pfs, am.Path)
-				}
-			}
-			sort.Strings(pfs)
-
-			// Update prompt keys in state (only changed ones)
-			prefix := "agentmd:" + ctx.AgentName() + ":"
-			desiredKeys := make(map[string]bool)
-			for _, pf := range pfs {
-				desiredKeys[prefix+pf] = true
-			}
-
-			// Loop 1: Remove stale agentmd keys for this agent
-			for k := range maps.Collect(ctx.State().All()) {
-				if strings.HasPrefix(k, prefix) {
-					if !desiredKeys[k] {
-						ctx.State().Set(k, nil)
-					}
-				}
-			}
-
-			// Loop 2: Add missing agentmd keys for this agent
-			for k := range desiredKeys {
-				if val, _ := ctx.State().Get(k); val == nil {
-					ctx.State().Set(k, "included")
-				}
+			if err := injectProjectContext(ctx, agt, sess, req); err != nil {
+				return nil, err
 			}
 
 			// print system prompt before sending to LLM
@@ -388,24 +382,23 @@ func RenderInstructionsWithNameAndState(cfg *config.Config, agt config.Agent, na
 	// TODO, this last arg is annoying, should have two funcs
 	// fmt.Println("RenderInstructions.Agent", agt.Name)
 
-	var err error
-	var t *templates.Template
+	source, err := rawPromptSource(cfg, agt)
+	if err != nil {
+		return "", err
+	}
 
-	t, ok := cfg.Templates[agt.Instruction]
-	if !ok {
-		// load instruction template
-		t, err = templates.CreateFromString(agt.Name, agt.Instruction, templates.Delims{})
+	// Retain the legacy stateful rendering path for existing callers.
+	t, err := templates.CreateFromString(agt.Name, source, templates.Delims{})
+	if err != nil {
+		fmt.Println("ERROR.RenderInstructions.Create", err)
+		return "", err
+	}
+	t.Name = agt.Name + "-inline"
+	for _, T := range cfg.Templates {
+		registered := t.T.New(T.Name)
+		_, err := registered.Parse(T.Source)
 		if err != nil {
-			fmt.Println("ERROR.RenderInstructions.Create", err)
-			return "", err
-		}
-		t.Name = agt.Name + "-inline"
-		for _, T := range cfg.Templates {
-			t := t.T.New(T.Name)
-			_, err := t.Parse(T.Source)
-			if err != nil {
-				return "", fmt.Errorf("while cross registering templates (%s,%s): %w", t.Name(), T.Name, err)
-			}
+			return "", fmt.Errorf("while cross registering templates (%s,%s): %w", t.Name, T.Name, err)
 		}
 	}
 
@@ -466,89 +459,7 @@ func PrepareDataWithNameAndState(cfg *config.Config, agt config.Agent, agentName
 	data["config"] = cfg
 	data["agent"] = agt
 
-	// extract stuff from state
-	files := make(map[string]any)
-	cache := make(map[string]any)
-	for k, v := range state {
-
-		//
-		// HMMM, filtering by agent name first probably breaks things, weh should be agnostic to this
-		//       so we can switch or pass state between agents
-		//
-
-		// files
-		if p, matched := strings.CutPrefix(k, fmt.Sprintf("files:%s:", agentName)); matched {
-			files[p] = v
-			continue
-		}
-
-		// cache entries
-		if p, matched := strings.CutPrefix(k, fmt.Sprintf("cache:%s:", agentName)); matched {
-			switch p {
-			case "planning":
-				data["planning"] = v
-			case "subconscious":
-				data["subconscious"] = v
-
-			default:
-				cache[p] = v
-			}
-			continue
-		}
-
-	}
-
-	// Sort files by path
-	filesSorted := make([]KVPair, 0, len(files))
-	for k, v := range files {
-		filesSorted = append(filesSorted, KVPair{Key: k, Value: v})
-	}
-	sort.Slice(filesSorted, func(i, j int) bool {
-		return filesSorted[i].Key < filesSorted[j].Key
-	})
-	data["files"] = filesSorted
-
-	// Sort cache by key
-	cacheSorted := make([]KVPair, 0, len(cache))
-	for k, v := range cache {
-		cacheSorted = append(cacheSorted, KVPair{Key: k, Value: v})
-	}
-	sort.Slice(cacheSorted, func(i, j int) bool {
-		return cacheSorted[i].Key < cacheSorted[j].Key
-	})
-	data["cache"] = cacheSorted
-
 	agtmd := make(map[string]string)
-	for _, f := range filesSorted {
-		fpath := f.Key
-
-		// check environMDs (Project files)
-		for envPath, envContent := range environMDs {
-			// check if it is already included
-			_, ok := agtmd[envPath]
-			if ok {
-				continue
-			}
-			// get dir of envPath
-			dir := path.Dir(envPath)
-			if strings.HasPrefix(fpath, dir) {
-				agtmd[envPath] = envContent
-			}
-		}
-
-		for agtPath, agtContent := range agt.AgentsMD {
-			// check if it is already included
-			_, ok := agtmd[agtPath]
-			if ok {
-				continue
-			}
-			// get dir of agtPath
-			dir := path.Dir(agtPath)
-			if strings.HasPrefix(fpath, dir) {
-				agtmd[agtPath] = agtContent
-			}
-		}
-	}
 	// root agent files, debatable if always needed
 	for agtPath, agtContent := range agt.AgentsMD {
 		if !strings.Contains(agtPath, "/") {

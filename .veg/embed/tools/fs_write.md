@@ -1,5 +1,5 @@
-adds or overwrites an the file at $path with the $content, the changes will be available in your working key/value cache and context next turn
+`fs_write` adds or overwrites files in the current session environment.
 
-IMPORTANT: Do not call `fs_read` to verify changes were applied to the the contents. 
-Changes will be automatically updated to both the file system and your cache, making them available immediatly in your system prompt the next turn.
-Trust the process and that the file's contents in your system prompt are accurate and up-to-date.
+Input is `{ "requests": [{ "path": string, "content": string }] }`. Writes apply sequentially to one working container, so later requests see earlier writes from the same call.
+
+On success, output is `{ "results": [{ "index": integer, "path": string, "status": string, "error"?: string }] }`, with one result per request at the same index. The final container is published once and the environment version advances once for the entire call. A failed request aborts the batch before publication and identifies the failing request index. File content is not copied into session state or a later system prompt.

@@ -11,7 +11,7 @@ import (
 Agent: {
 	schemas.#veg // needed for reFerences
 
-  #veg: agentic: { root: true, kind: "agent" }
+	#veg: agentic: {root: true, kind: "agent"}
 
 	name: common.NameLabel
 
@@ -21,15 +21,15 @@ Agent: {
 	// description for man and machine
 	description?: string
 
-	// content or file path
-	instruction: string
+	// Ordered prompt template files concatenated for the initial system prompt.
+	promptFiles: [...string]
 
-	tools: [...string]
-	toolsets: [...string]
-	mcp: [...string]
+	tools:     [...string]
+	toolsets:  [...string]
+	mcp:       [...string]
 	subagents: [...string]
 
 	// name of an agentic environment
 	environ?: string
-	
+
 }

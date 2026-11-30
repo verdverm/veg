@@ -1,17 +1,7 @@
-`exec` is for executing one or more commands in a bash script.
-Prefer calling this tool once with multiple commands or a script
-instead of many times with one command as necessary.
+`exec` executes shell scripts sequentially in the current session environment.
 
-`script` - the command, sequence of commands, or script to run
+Input is `{ "requests": [{ "script": string }] }`. Each script runs with `/bin/sh -c` using `set -euo pipefail`, in the container produced by the previous script. Scripts therefore see earlier filesystem changes from the same call.
 
-Under-the-hood, the `script` arg is run inside a <container>, wrapped in a script seen below.
-Thus, there is no need to provide the header lines for a script.
-The `script` is run from the `basedir` in your <env>.
-You have large freedom to run any commands from inside the isolated <container>.
+Output is `{ "results": [{ "index": integer, "exitCode": integer, "stdout": string, "stderr": string, "status": string, "error"?: string }] }`. Output and exit status are captured separately for each request. A nonzero exit code produces an error-status result but does not stop or reorder the batch. Infrastructure failures abort publication and identify the failing request index.
 
-```sh
-#!/bin/sh
-set -euo pipefail
-
-<any_command_or_script_contents>
-```
+Only the final container is published, and the environment version advances once for the entire call. Output remains in tool history and is not copied into session state or a later system prompt.

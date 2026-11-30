@@ -3,7 +3,10 @@ package common
 import (
 	"context"
 	"fmt"
+	"maps"
 
+	"github.com/verdverm/veg/pkg/agent/agents"
+	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"google.golang.org/adk/v2/session"
 )
@@ -20,51 +23,90 @@ type CreatePayload struct {
 }
 
 func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (session.Session, error) {
-	// initial state
-	initialState := make(map[string]any)
+	cfg := ar.GetAgenticConfig()
+	agentName := payload.Agent
+	if agentName == "" {
+		agentName = cfg.Defaults.Agent
+	}
+	agt, err := agents.LoadAgent(cfg, agentName)
+	if err != nil {
+		return nil, fmt.Errorf("in 'session.create' while loading agent: %w", err)
+	}
+
+	modelName := payload.Model
+	if modelName == "" {
+		modelName = cfg.Defaults.Model
+	}
+	if modelName == "" {
+		modelName = agt.Model
+	}
+	envName := payload.EnvName
+	if envName == "" {
+		envName = cfg.Defaults.Environ
+	}
+	if envName == "" {
+		envName = agt.Environ
+	}
+
+	initialState := map[string]any{
+		"agent":   agentName,
+		"model":   modelName,
+		"envName": envName,
+	}
 	if payload.Title != "" {
 		initialState["title"] = payload.Title
 	}
-
-	initialState["agent"] = payload.Agent
-	initialState["model"] = payload.Model
-	initialState["envName"] = payload.EnvName
 
 	pe := payload.Environ
 	if pe == nil {
 		pe = new(environ.EnvironCreateOptions)
 	}
-
-	// maybe attach an environment
-	if pe.FromUri == "" && (payload.EnvName != "" || pe.SrcUri != "") {
-		// fmt.Println("searching for env:", payload.EnvName)
-		for _, e := range ar.GetAgenticConfig().Environs {
-			// fmt.Printf(" ? %#+v\n", e)
-			if e.Name == payload.EnvName {
-				if e.SpecValue.Exists() {
-					pe.EnvValue = e.SpecValue
-				} else if e.Spec.From != "" {
-					pe.FromUri = "oci://" + e.Spec.From
+	if pe.FromUri != "" || pe.SrcUri != "" || envName != "" {
+		if pe.FromUri == "" && envName != "" {
+			for _, e := range cfg.Environs {
+				if e.Name == envName {
+					pe.Name = envName
+					if e.SpecValue.Exists() {
+						pe.EnvValue = e.SpecValue
+					} else if e.Spec.From != "" {
+						pe.FromUri = "oci://" + e.Spec.From
+					}
+					break
 				}
-				break
 			}
 		}
 
-		env := environ.Client()
-		envUri, err := env.Create(pe)
+		envUri, err := environ.Client().Create(pe)
 		if err != nil {
 			return nil, fmt.Errorf("in 'session.create' while creating env: %w", err)
 		}
-		// will these empty strings get deleted? (vs nil to delete, make sure delete is correct)
 		initialState["initEnv"] = pe
 		initialState["origEnv"] = string(envUri)
 		initialState["currEnv"] = string(envUri)
 	}
 
-	// include any client level state
-	// maps.Copy(initialState, c.State)
+	projectContents := make(map[string]string)
+	if envURI, ok := initialState["currEnv"].(string); ok && envURI != "" {
+		projectContents, err = environ.Client().FindAgentFiles(envURI)
+		if err != nil {
+			return nil, fmt.Errorf("in 'session.create' while loading project instructions: %w", err)
+		}
+	}
+	agt.Project = config.ProjectConfig{ContextFiles: make(map[string]config.ContextFile, len(projectContents))}
+	for name, content := range projectContents {
+		agt.Project.ContextFiles[name] = config.ContextFile{
+			Path:     name,
+			Content:  content,
+			Metadata: make(map[string]any),
+		}
+	}
 
-	// create our session
+	systemPrompt, err := agents.RenderSystemPrompt(cfg, agt)
+	if err != nil {
+		return nil, fmt.Errorf("in 'session.create' while rendering system prompt: %w", err)
+	}
+	initialState["systemPrompt"] = systemPrompt
+
 	resp, err := ar.GetSessionService().Create(ctx, &session.CreateRequest{
 		AppName: ar.GetAppName(),
 		UserID:  payload.User,
@@ -73,5 +115,16 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 	if err != nil {
 		return nil, fmt.Errorf("Error creating session: %w", err)
 	}
+
+	sessionConfig := *cfg
+	sessionConfig.Agents = maps.Clone(cfg.Agents)
+	sessionConfig.Agents[agentName] = agt
+	ar.SetSession(&Session{
+		Sid:                  resp.Session.ID(),
+		Agentic:              sessionConfig,
+		Service:              ar.GetSessionService(),
+		InjectedContextFiles: make(map[string]bool),
+		Session:              &resp.Session,
+	})
 	return resp.Session, nil
 }

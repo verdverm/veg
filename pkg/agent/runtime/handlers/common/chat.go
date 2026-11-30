@@ -10,7 +10,6 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
-	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
@@ -35,21 +34,28 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 		return nil, fmt.Errorf("common.SessionChat.getSession: %w", err)
 	}
 	sess := resp.Session
-
-	var environMDs map[string]string
-
-	// do we have an env? if yes, get all the agent files for use during instruction generation
-	envUri, err := sess.State().Get("currEnv")
-	if err == nil {
-		// return nil, fmt.Errorf("common.SessionChat.getCurrEnv: %w", err)
-		// do we have agent paths
-		if envUri != nil {
-			environMDs, err = environ.Client().FindAgentFiles(envUri.(string))
-			if err != nil {
-				return nil, fmt.Errorf("common.SessionChat.findAgentFiles: %w", err)
-			}
-			// fmt.Println("FOUND ENVIRON INSTRUCTION FILES:", slices.Collect(maps.Keys(agentMDs)))
+	cfg := ar.GetAgenticConfig()
+	injectedContextFiles := make(map[string]bool)
+	if active, found := ar.GetSession(p.Sid); found {
+		if active.Agentic.Agents != nil {
+			cfg = &active.Agentic
 		}
+		if active.InjectedContextFiles != nil {
+			injectedContextFiles = active.InjectedContextFiles
+		}
+	}
+
+	agentName, err := sessionString(sess, "agent")
+	if err != nil {
+		return nil, fmt.Errorf("common.SessionChat.agent: %w", err)
+	}
+	modelName, err := sessionString(sess, "model")
+	if err != nil {
+		return nil, fmt.Errorf("common.SessionChat.model: %w", err)
+	}
+	prompt, err := sessionString(sess, "systemPrompt")
+	if err != nil {
+		return nil, fmt.Errorf("common.SessionChat.systemPrompt: %w", err)
 	}
 
 	// --- This is how you serialize a typed response ---
@@ -59,16 +65,25 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 
 	// TODO, attach this to the session or client
 
-	// build the agent on demand
-	a, err := agents.BuildAgent(ar.GetAgenticConfig(), p.Agent, p.Model, ar.GetModels(), environMDs)
+	s := &Session{
+		Sid:                  p.Sid,
+		Agentic:              *cfg,
+		Service:              ar.GetSessionService(),
+		InjectedContextFiles: injectedContextFiles,
+		Session:              &sess,
+	}
+
+	// Reuse the prompt captured during session initialization. Rebuilding the
+	// runner for a user turn must not rebuild the system instructions.
+	a, err := agents.BuildAgentWithSystemPrompt(cfg, agentName, modelName, ar.GetModels(), nil, prompt, s)
 	if err != nil {
-		return nil, fmt.Errorf("while building agent %q: %w", p.Agent, err)
+		return nil, fmt.Errorf("while building agent %q: %w", agentName, err)
 	}
 
 	R, err := runner.New(runner.Config{
 		AppName:        ar.GetAppName(),
 		Agent:          a,
-		SessionService: ar.GetSessionService(),
+		SessionService: s.Service,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("while initializing runner for %q: %w", a.Name(), err)
@@ -79,16 +94,9 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 	errChan := make(chan error, 4)
 	chatCtx, chatStop := context.WithCancel(r.Ctx)
 
-	// create agentic session TURN object
-	// TODO, can we reuse this stuff? or should it really be per-turn
-	// if so, we should probably update the key and add some position info here like len(events)
-	s := &Session{
-		Sid:       p.Sid,
-		EventChan: evtChan,
-		ErrorChan: errChan,
-		StopFunc:  chatStop,
-		Session:   &sess,
-	}
+	s.EventChan = evtChan
+	s.ErrorChan = errChan
+	s.StopFunc = chatStop
 	ar.SetSession(s)
 
 	go func() {
@@ -106,4 +114,16 @@ func SessionChat(r *runtime.Runtime, ar Runtime, p *ChatPayload) (*Session, erro
 	}()
 
 	return s, nil
+}
+
+func sessionString(sess session.Session, key string) (string, error) {
+	value, err := sess.State().Get(key)
+	if err != nil {
+		return "", err
+	}
+	text, ok := value.(string)
+	if !ok || text == "" {
+		return "", fmt.Errorf("session state %q is not a non-empty string", key)
+	}
+	return text, nil
 }

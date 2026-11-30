@@ -37,6 +37,10 @@ func (r *Runtime) ReadEnvConfig() error {
 	return fmt.Errorf("ReadEnvConfig not implemented for api.Runtime")
 }
 
+func (r *Runtime) GetSession(sid string) (*common.Session, bool) {
+	return nil, false
+}
+
 func (r *Runtime) SetSession(s *common.Session) {
 	// api doesn't track active sessions this way
 }

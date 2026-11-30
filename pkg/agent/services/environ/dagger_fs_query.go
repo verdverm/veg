@@ -119,7 +119,68 @@ func (le *localEnviron) Stat(envUri, path string, diff bool) (*FileStat, error) 
 	return stat, nil
 }
 
-// TODO, add offset/limit here
+const MaxReadLines = 2000
+
+type FileRange struct {
+	Content   string
+	StartLine int
+	EndLine   int
+	Truncated bool
+}
+
+// ReadFileRange reads one-based, inclusive lines from a file. At most
+// MaxReadLines are returned, and Truncated reports whether more lines remain.
+func (le *localEnviron) ReadFileRange(envUri, path string, startLine, endLine int) (FileRange, error) {
+	if startLine == 0 {
+		startLine = 1
+	}
+	if startLine < 1 {
+		return FileRange{}, fmt.Errorf("startLine must be at least 1")
+	}
+	if endLine != 0 && endLine < startLine {
+		return FileRange{}, fmt.Errorf("endLine must be greater than or equal to startLine")
+	}
+
+	limit := MaxReadLines
+	if endLine != 0 && endLine-startLine+1 < limit {
+		limit = endLine - startLine + 1
+	}
+	d, err := le.getDagDir(envUri, false)
+	if err != nil {
+		return FileRange{}, fmt.Errorf("while getting base fs(%s): %s %w", envUri, path, err)
+	}
+	content, err := d.File(path).Contents(le.ctx, dagger.FileContentsOpts{
+		OffsetLines: startLine - 1,
+		LimitLines:  limit + 1,
+	})
+	if err != nil {
+		return FileRange{}, fmt.Errorf("while getting contents(%s): %w", path, err)
+	}
+
+	trailingNewline := strings.HasSuffix(content, "\n")
+	lines := []string{}
+	if content != "" {
+		lines = strings.Split(strings.TrimSuffix(content, "\n"), "\n")
+	}
+	truncated := len(lines) > limit
+	if truncated {
+		lines = lines[:limit]
+	}
+	content = strings.Join(lines, "\n")
+	if trailingNewline && len(lines) > 0 {
+		content += "\n"
+	}
+	result := FileRange{
+		Content:   content,
+		StartLine: startLine,
+		Truncated: truncated,
+	}
+	if len(lines) > 0 {
+		result.EndLine = startLine + len(lines) - 1
+	}
+	return result, nil
+}
+
 func (le *localEnviron) ReadFile(envUri, path string, diff bool) (string, error) {
 	// fmt.Println("le.Stat", envUri, path)
 	d, err := le.getDagDir(envUri, diff)
@@ -206,16 +267,23 @@ func (le *localEnviron) ReadDirectory(envUri, path string, diff bool) (*DirList,
 	}, nil
 }
 
-func (le *localEnviron) GrepDirectory(envUri, pattern string, diff bool) ([]dagger.SearchResult, error) {
+func (le *localEnviron) GrepDirectory(envUri, path, glob, pattern string, diff bool) ([]dagger.SearchResult, error) {
 	d, err := le.getDagDir(envUri, diff)
 	if err != nil {
 		return nil, fmt.Errorf("while getting base fs(%s): %s %v %w", envUri, pattern, diff, err)
 	}
 
-	results, err := d.Search(le.ctx, pattern, dagger.DirectorySearchOpts{
+	opts := dagger.DirectorySearchOpts{
 		Limit:       42,
 		SkipIgnored: true,
-	})
+	}
+	if path != "" {
+		opts.Paths = []string{path}
+	}
+	if glob != "" {
+		opts.Globs = []string{glob}
+	}
+	results, err := d.Search(le.ctx, pattern, opts)
 	if err != nil {
 		return nil, fmt.Errorf("while searching environment(%s): %w", envUri, err)
 	}

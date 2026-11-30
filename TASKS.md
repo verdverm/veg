@@ -46,6 +46,7 @@ Major side quests:
 - [ ] (harness): run benchmarks to see if we improve over the reported model values
 - [ ] Docs and examples rework (after the new developer experience is solidified)
 - [ ] README Examples section (use details to start most collapsed)
+- [ ] subcontainer list / config; commands can say which they need to operate, only those checked / started
 
 ## Change tools and system prompt construction
 
