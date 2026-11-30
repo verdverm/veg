@@ -181,6 +181,15 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
 		switch {
+		case key.Matches(msg, m.keymap.interrupt):
+			if m.root.asession != nil && m.root.asession.StopFunc != nil {
+				m.root.asession.StopFunc()
+				m.root.msg = "agent interrupt requested"
+				m.activity = ""
+				m.textarea.Focus()
+			}
+			return m, nil
+
 		case key.Matches(msg, m.keymap.verbosity):
 			m.root.toolVerbosity = m.root.toolVerbosity.next()
 			m.updateMessagesFromEvents()
@@ -404,6 +413,7 @@ func (m *chatModel) DialogSpecs() []*dialogSpec {
 func (m *chatModel) HelpText() string {
 	return `Chat
   alt+enter  send message
+  ctrl+x     interrupt agent and cancel requests
   enter      focus input
   esc        back / blur input
   i          session info

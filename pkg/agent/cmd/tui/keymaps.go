@@ -154,21 +154,21 @@ var infoKeymapDefaults = infoKeymap{
 }
 
 type chatKeymap struct {
-	back, focus, info, send,
+	back, focus, info, send, interrupt,
 	agent, model, environ, open, verbosity key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
 // of the key.Map interface.
 func (k chatKeymap) ShortHelp() []key.Binding {
-	return []key.Binding{k.send, k.back}
+	return []key.Binding{k.send, k.interrupt, k.back}
 }
 
 // FullHelp returns keybindings for the expanded help view. It's part of the
 // key.Map interface.
 func (k chatKeymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
-		{k.send, k.back, k.info, k.focus},
+		{k.send, k.interrupt, k.back, k.info, k.focus},
 		{k.agent, k.model, k.environ, k.open, k.verbosity},
 	}
 }
@@ -186,6 +186,10 @@ var chatKeymapDefaults = chatKeymap{
 	back: key.NewBinding(
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back"),
+	),
+	interrupt: key.NewBinding(
+		key.WithKeys("ctrl+x"),
+		key.WithHelp("ctrl+x", "interrupt agent"),
 	),
 
 	// send textarea as input
