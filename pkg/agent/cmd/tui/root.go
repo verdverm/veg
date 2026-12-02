@@ -79,6 +79,9 @@ type Model struct {
 	session       session.Session
 	asession      *common.Session
 
+	// mouse hitbox captured during the last View render, used for hit-testing
+	zones *mouseZone
+
 	// preset / options bookkeeping
 	currPreset string
 	currAgent  string
@@ -171,6 +174,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	if msg == nil {
 		return m, tea.Sequence(mainCmd)
+	}
+
+	// mouse messages are hit-tested against the zones captured at render
+	// time and routed to whatever the pointer is over, regardless of focus
+	if handled, cmd := m.updateMouse(msg); handled {
+		return m, tea.Sequence(cmd, tickCmd)
 	}
 
 	// this is getting message, especially the key handling, which has been resistant to nested handling and passing around control
@@ -308,6 +317,22 @@ func (m *Model) View() tea.View {
 
 	view := tea.NewView(m.dialogs.render(doc.String(), m.width, m.height))
 	view.AltScreen = true
+
+	// enable mouse reporting and capture hit-test zones for this frame.
+	// Zones are rebuilt here every render from live component sizes, so
+	// they always match what is on screen, including after a resize:
+	// WindowSizeMsg re-lays out the views (currDims + SetHeight/SetWidth)
+	// before this View is called, and mouse events reference the last
+	// rendered frame by definition.
+	view.MouseMode = tea.MouseModeCellMotion
+	m.zones = nil
+	if m.dialogs.active == nil {
+		if provider, ok := m.curr.(mouseZoneProvider); ok {
+			z := provider.mouseZone()
+			m.zones = &z
+		}
+	}
+
 	return view
 }
 

@@ -61,6 +61,7 @@ func initialChatModel(root *Model) *chatModel {
 	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(vh))
 	vp.SetContent(`Welcome to the chat room!
 Type a message and press Enter to send.`)
+	vp.MouseWheelDelta = 3
 
 	// ta.KeyMap.InsertNewline.SetEnabled(false)
 
@@ -80,6 +81,72 @@ Type a message and press Enter to send.`)
 		funcStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
 		markglam:   glam,
 	}
+}
+
+func (m *chatModel) mouseZone() mouseZone {
+	// ONE hitbox covering the whole chat content area (screen rows below the
+	// header). Row routing happens inside the handlers, from live component
+	// sizes: the message viewport starts at screen row 1 and is
+	// m.viewport.Height() rows tall; the textarea occupies the bottom
+	// textarea.Height() rows; the status lines in between match neither and
+	// are ignored. These sizes are re-set from root.subheight on every
+	// Update and the hitbox is rebuilt in View, so resizes are picked up
+	// before any new mouse event arrives.
+	return mouseZone{
+		x: 0, y: 1, w: m.root.subwidth, h: m.root.subheight - 1,
+		onWheel: m.routeWheel,
+		onClick: m.routeClick,
+	}
+}
+
+// routeWheel sends the wheel to the region under the pointer: message
+// viewport, input textarea, or nothing (status lines).
+func (m *chatModel) routeWheel(down bool, x, y int) tea.Cmd {
+	vpTop, vpBot := m.viewportRows()
+	taTop := m.root.subheight - m.textarea.Height()
+	switch {
+	case y >= vpTop && y < vpBot:
+		return m.scrollViewport(down)
+	case y >= taTop:
+		// the textarea has no wheel support of its own; its viewport is
+		// unexported in bubbles, so wheel scrolling is synthesized as up/down
+		// keypresses, which reposition the cursor and scroll the input.
+		code := tea.KeyUp
+		if down {
+			code = tea.KeyDown
+		}
+		m.textarea.Update(tea.KeyPressMsg{Code: code})
+	}
+	return nil
+}
+
+// routeClick moves focus to the region under the pointer: clicking the
+// messages blurs the input, clicking the input focuses it. Status lines are
+// ignored.
+func (m *chatModel) routeClick(x, y int) {
+	vpTop, vpBot := m.viewportRows()
+	taTop := m.root.subheight - m.textarea.Height()
+	switch {
+	case y >= vpTop && y < vpBot:
+		m.textarea.Blur()
+	case y >= taTop:
+		m.textarea.Focus()
+	}
+}
+
+// viewportRows returns the exclusive screen-row range of the message
+// viewport: row 0 is the root header, the viewport starts at row 1.
+func (m *chatModel) viewportRows() (top, bot int) {
+	return 1, 1 + m.viewport.Height()
+}
+
+func (m *chatModel) scrollViewport(down bool) tea.Cmd {
+	if down {
+		m.viewport.ScrollDown(m.viewport.MouseWheelDelta)
+	} else {
+		m.viewport.ScrollUp(m.viewport.MouseWheelDelta)
+	}
+	return nil
 }
 
 func (m *chatModel) Init() tea.Cmd {

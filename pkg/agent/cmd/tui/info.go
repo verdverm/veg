@@ -83,6 +83,64 @@ func (m *infoModel) DialogSpecs() []*dialogSpec {
 	return []*dialogSpec{helpDialog}
 }
 
+// mouseZones declares the mouse regions for the session info view: each tab
+// is clickable, and the content viewport scrolls with the wheel. Geometry is
+// computed from the same rendering calls as View so it stays correct across
+// resizes.
+func (m *infoModel) mouseZones() []mouseZone {
+	// re-render the tab row to get its geometry
+	var rendered []string
+	for i, t := range m.Tabs {
+		style := inactiveTabStyle
+		if i == m.activeTab {
+			style = activeTabStyle
+		}
+		border, _, _, _, _ := style.GetBorder()
+		style = style.Border(border).UnsetBorderBottom()
+		rendered = append(rendered, style.Render(t))
+	}
+	row := lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
+	tabH := lipgloss.Height(row)
+
+	var zones []mouseZone
+	x := 0
+	for i, rt := range rendered {
+		w := lipgloss.Width(rt)
+		i := i
+		zones = append(zones, mouseZone{
+			x: x, y: 1, w: w, h: tabH,
+			onClick: func() {
+				if m.activeTab != i {
+					m.activeTab = i
+					m.renderTab()
+				}
+			},
+		})
+		x += w
+	}
+
+	// the viewport content sits inside the window frame: the tab row starts
+	// at screen row 1 (below the root header), then the windowStyle frame
+	// (border + padding, symmetric so half the vertical/horizontal frame)
+	topFrame := windowStyle.GetVerticalFrameSize() / 2
+	leftFrame := windowStyle.GetHorizontalFrameSize() / 2
+	z := mouseZone{
+		x: leftFrame, y: 1 + tabH + topFrame,
+		w: m.viewport.Width(), h: m.viewport.Height(),
+		onWheel: func(down bool) tea.Cmd {
+			if down {
+				m.viewport.ScrollDown(m.viewport.MouseWheelDelta)
+			} else {
+				m.viewport.ScrollUp(m.viewport.MouseWheelDelta)
+			}
+			return nil
+		},
+	}
+	zones = append(zones, z)
+
+	return zones
+}
+
 func (m *infoModel) HelpText() string {
 	return `Session Info
   left/h   previous tab

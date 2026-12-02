@@ -75,6 +75,10 @@ Open?
 - can fs_read stay the way it is? Does it both populate the response with content and the internal bookkeeping, so we know all files / context that has been loaded and attached? fs_read does need to change to support reading start->end line numbers, not always the full file
 - what about other tool calls?
 
+Addendum:
+
+- fs_list should report file line/word count with the results, so the agent has an idea of how big files are
+
 ## Port Docs
 
 tbd... base on tanstack, react, tailwind, cloudflare

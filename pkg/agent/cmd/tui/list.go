@@ -191,6 +191,40 @@ func (m *listModel) DialogSpecs() []*dialogSpec {
 	return []*dialogSpec{helpDialog}
 }
 
+// mouseZone declares the single mouse hitbox for the sessions list. Row
+// routing happens inside the handlers, from live component sizes.
+func (m *listModel) mouseZone() mouseZone {
+	return mouseZone{
+		x: 0, y: 1, w: m.root.subwidth, h: m.root.subheight - 1,
+		onWheel: func(down bool, x, y int) tea.Cmd {
+			// bubbles v2 table has no wheel handler of its own; MoveUp/MoveDown
+			// are the table-native way to scroll (they also move the cursor,
+			// which is how table navigation works). The sort input row is
+			// skipped when present.
+			inputH := 0
+			if m.mode == "sort" {
+				inputH = lipgloss.Height(m.input.View()) + 1
+				if y <= inputH {
+					return nil
+				}
+			}
+			if down {
+				m.table.MoveDown(3)
+			} else {
+				m.table.MoveUp(3)
+			}
+			return nil
+		},
+		onClick: func(x, y int) {
+			// clicking the sort input focuses it; the table itself is always
+			// the focused element of this view
+			if m.mode == "sort" && y <= lipgloss.Height(m.input.View()) {
+				m.input.Focus()
+			}
+		},
+	}
+}
+
 func (m *listModel) HelpText() string {
 	return `Sessions
   up/down  navigate sessions
