@@ -38,6 +38,12 @@ type chatModel struct {
 const CHAT_HEIGHT_TRIM_LENGTH = 6
 const CHAT_INPUT_HEIGHT = 8
 
+const (
+	chatLayerMessages = "chat.messages"
+	chatLayerStatus   = "chat.status"
+	chatLayerInput    = "chat.input"
+)
+
 func initialChatModel(root *Model) *chatModel {
 	width, height := root.subwidth, root.subheight
 	ta := textarea.New()
@@ -45,10 +51,10 @@ func initialChatModel(root *Model) *chatModel {
 	ta.Focus()
 
 	ta.Prompt = "┃ "
-	ta.CharLimit = 8192
 
 	ta.SetWidth(width)
 	ta.SetHeight(CHAT_INPUT_HEIGHT)
+	ta.DynamicHeight = false
 
 	taStyles := textarea.DefaultStyles(root.isDark)
 	// Remove cursor line styling.
@@ -61,7 +67,9 @@ func initialChatModel(root *Model) *chatModel {
 	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(vh))
 	vp.SetContent(`Welcome to the chat room!
 Type a message and press Enter to send.`)
-	vp.MouseWheelDelta = 3
+
+	// the hardware cursor is surfaced by root.View via tea.View.Cursor
+	ta.SetVirtualCursor(false)
 
 	// ta.KeyMap.InsertNewline.SetEnabled(false)
 
@@ -83,68 +91,44 @@ Type a message and press Enter to send.`)
 	}
 }
 
-func (m *chatModel) mouseZone() mouseZone {
-	// ONE hitbox covering the whole chat content area (screen rows below the
-	// header). Row routing happens inside the handlers, from live component
-	// sizes: the message viewport starts at screen row 1 and is
-	// m.viewport.Height() rows tall; the textarea occupies the bottom
-	// textarea.Height() rows; the status lines in between match neither and
-	// are ignored. These sizes are re-set from root.subheight on every
-	// Update and the hitbox is rebuilt in View, so resizes are picked up
-	// before any new mouse event arrives.
-	return mouseZone{
-		x: 0, y: 1, w: m.root.subwidth, h: m.root.subheight - 1,
-		onWheel: m.routeWheel,
-		onClick: m.routeClick,
-	}
-}
-
-// routeWheel sends the wheel to the region under the pointer: message
-// viewport, input textarea, or nothing (status lines).
-func (m *chatModel) routeWheel(down bool, x, y int) tea.Cmd {
-	vpTop, vpBot := m.viewportRows()
-	taTop := m.root.subheight - m.textarea.Height()
-	switch {
-	case y >= vpTop && y < vpBot:
-		return m.scrollViewport(down)
-	case y >= taTop:
-		// the textarea has no wheel support of its own; its viewport is
-		// unexported in bubbles, so wheel scrolling is synthesized as up/down
-		// keypresses, which reposition the cursor and scroll the input.
-		code := tea.KeyUp
-		if down {
-			code = tea.KeyDown
-		}
-		m.textarea.Update(tea.KeyPressMsg{Code: code})
-	}
-	return nil
-}
-
-// routeClick moves focus to the region under the pointer: clicking the
-// messages blurs the input, clicking the input focuses it. Status lines are
-// ignored.
-func (m *chatModel) routeClick(x, y int) {
-	vpTop, vpBot := m.viewportRows()
-	taTop := m.root.subheight - m.textarea.Height()
-	switch {
-	case y >= vpTop && y < vpBot:
-		m.textarea.Blur()
-	case y >= taTop:
-		m.textarea.Focus()
-	}
-}
-
-// viewportRows returns the exclusive screen-row range of the message
-// viewport: row 0 is the root header, the viewport starts at row 1.
-func (m *chatModel) viewportRows() (top, bot int) {
-	return 1, 1 + m.viewport.Height()
-}
-
-func (m *chatModel) scrollViewport(down bool) tea.Cmd {
-	if down {
-		m.viewport.ScrollDown(m.viewport.MouseWheelDelta)
+func (m *chatModel) Layers() []*lipgloss.Layer {
+	if m.textarea.Focused() {
+		m.textarea.Prompt = m.agentStyle.Render("┃ ")
 	} else {
-		m.viewport.ScrollUp(m.viewport.MouseWheelDelta)
+		m.textarea.Prompt = "┃ "
+	}
+
+	msgs := lipgloss.NewLayer(m.chatStyle.Render(m.viewport.View())).ID(chatLayerMessages)
+	status := lipgloss.NewLayer("\n" + m.root.msg + "\n\n" + m.activity + "\n" + m.chatStatus).ID(chatLayerStatus)
+	input := lipgloss.NewLayer(m.textarea.View()).ID(chatLayerInput)
+	return stackLayers(msgs, status, input)
+}
+
+func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+	switch id {
+	case chatLayerMessages:
+		switch msg := msg.(type) {
+		case tea.MouseWheelMsg:
+			var cmd tea.Cmd
+			m.viewport, cmd = m.viewport.Update(msg)
+			return cmd
+		case tea.MouseClickMsg:
+			if isLeftClick(msg) {
+				m.textarea.Blur()
+			}
+		}
+
+	case chatLayerInput:
+		switch msg := msg.(type) {
+		case tea.MouseWheelMsg:
+			var cmd tea.Cmd
+			m.textarea, cmd = m.textarea.Update(msg)
+			return cmd
+		case tea.MouseClickMsg:
+			if isLeftClick(msg) {
+				return m.textarea.Focus()
+			}
+		}
 	}
 	return nil
 }
@@ -158,10 +142,6 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tiCmd tea.Cmd
 		vpCmd tea.Cmd
 	)
-
-	m.viewport.SetHeight(m.root.subheight - m.textarea.Height() - CHAT_HEIGHT_TRIM_LENGTH)
-	m.viewport.SetWidth(m.root.subwidth)
-	m.textarea.SetWidth(m.root.subwidth)
 
 	if m.textarea.Focused() {
 		m.textarea, tiCmd = m.textarea.Update(msg)
@@ -181,6 +161,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.viewport.SetHeight(m.root.subheight - m.textarea.Height() - CHAT_HEIGHT_TRIM_LENGTH)
+		m.viewport.SetWidth(m.root.subwidth)
+		m.textarea.SetWidth(m.root.subwidth)
+
 	case redrawMsg:
 		// an agent event arrived (sent by the event goroutine). Reload the
 		// session and re-render here, on the UI thread, so the new message
@@ -454,23 +439,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *chatModel) View() tea.View {
-	if m.textarea.Focused() {
-		m.textarea.Prompt = m.agentStyle.Render("┃ ")
-	} else {
-		m.textarea.Prompt = "┃ "
-	}
-
-	s := fmt.Sprintf(
-		"%s\n\n%s\n%s\n%s\n%s",
-		m.viewport.View(),
-		fmt.Sprintln(m.root.msg),
-		m.activity,
-		m.chatStatus,
-		m.textarea.View(),
-	)
-
-	ws := m.chatStyle.Width((m.root.subwidth - windowStyle.GetHorizontalFrameSize()))
-	return tea.NewView(ws.Render(s))
+	return tea.NewView(lipgloss.NewCompositor(m.Layers()...).Render())
 }
 
 func (m *chatModel) DialogSpecs() []*dialogSpec {

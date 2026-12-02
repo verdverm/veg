@@ -11,6 +11,8 @@ type dialogManager struct {
 	restoreFocus func()
 }
 
+const layerDialog = "dialog"
+
 func (d *dialogManager) open(spec *dialogSpec, ctx DialogContext, restoreFocus func()) {
 	if d.active != nil {
 		return
@@ -36,25 +38,29 @@ func (d *dialogManager) update(msg tea.Msg) tea.Cmd {
 	if d.active == nil {
 		return nil
 	}
+	switch msg.(type) {
+	case tea.MouseClickMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg, tea.MouseMotionMsg:
+		// consume-only while a dialog is open
+		return nil
+	}
 	return d.active.Update(msg)
 }
 
-func (d *dialogManager) render(base string, width, height int) string {
+// layer returns the centered dialog layer, or nil when no dialog is open.
+func (d *dialogManager) layer(width, height int) *lipgloss.Layer {
 	if d.active == nil {
-		return base
+		return nil
 	}
 
 	d.active.SetSize(width, height)
 	content := d.active.View()
 	if content == "" {
-		return base
+		return nil
 	}
 
 	x := max(0, (width-lipgloss.Width(content))/2)
 	y := max(0, (height-lipgloss.Height(content))/2)
-	baseLayer := lipgloss.NewLayer(base).Z(0)
-	dialogLayer := lipgloss.NewLayer(content).X(x).Y(y).Z(1)
-	return lipgloss.NewCompositor(baseLayer, dialogLayer).Render()
+	return lipgloss.NewLayer(content).ID(layerDialog).X(x).Y(y).Z(1)
 }
 
 type closeDialogMsg struct{}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -21,6 +22,11 @@ type infoModel struct {
 	activeTab int
 	viewport  viewport.Model
 }
+
+const (
+	infoLayerTabPrefix = "info.tab."
+	infoLayerContent   = "info.content"
+)
 
 func initialInfoModel(root *Model) *infoModel {
 	width, height := root.subwidth, root.subheight
@@ -41,11 +47,10 @@ func (m *infoModel) Init() tea.Cmd {
 }
 
 func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	m.viewport.SetHeight(m.root.subheight - 6)
-	m.viewport.SetWidth(m.root.subwidth - 2)
-
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		m.viewport.SetHeight(m.root.subheight - 6)
+		m.viewport.SetWidth(m.root.subwidth - 2)
 		m.renderTab()
 	case tea.KeyPressMsg:
 		switch {
@@ -83,13 +88,9 @@ func (m *infoModel) DialogSpecs() []*dialogSpec {
 	return []*dialogSpec{helpDialog}
 }
 
-// mouseZones declares the mouse regions for the session info view: each tab
-// is clickable, and the content viewport scrolls with the wheel. Geometry is
-// computed from the same rendering calls as View so it stays correct across
-// resizes.
-func (m *infoModel) mouseZones() []mouseZone {
-	// re-render the tab row to get its geometry
-	var rendered []string
+func (m *infoModel) Layers() []*lipgloss.Layer {
+	var layers []*lipgloss.Layer
+	x, tabH := 0, 0
 	for i, t := range m.Tabs {
 		style := inactiveTabStyle
 		if i == m.activeTab {
@@ -97,48 +98,33 @@ func (m *infoModel) mouseZones() []mouseZone {
 		}
 		border, _, _, _, _ := style.GetBorder()
 		style = style.Border(border).UnsetBorderBottom()
-		rendered = append(rendered, style.Render(t))
+		rt := style.Render(t)
+		layers = append(layers, lipgloss.NewLayer(rt).ID(infoLayerTabPrefix+strconv.Itoa(i)).X(x))
+		x += lipgloss.Width(rt)
+		tabH = max(tabH, lipgloss.Height(rt))
 	}
-	row := lipgloss.JoinHorizontal(lipgloss.Top, rendered...)
-	tabH := lipgloss.Height(row)
+	body := lipgloss.NewLayer(windowStyle.Render(m.viewport.View())).ID(infoLayerContent).Y(tabH)
+	return append(layers, body)
+}
 
-	var zones []mouseZone
-	x := 0
-	for i, rt := range rendered {
-		w := lipgloss.Width(rt)
-		i := i
-		zones = append(zones, mouseZone{
-			x: x, y: 1, w: w, h: tabH,
-			onClick: func() {
-				if m.activeTab != i {
-					m.activeTab = i
-					m.renderTab()
-				}
-			},
-		})
-		x += w
-	}
-
-	// the viewport content sits inside the window frame: the tab row starts
-	// at screen row 1 (below the root header), then the windowStyle frame
-	// (border + padding, symmetric so half the vertical/horizontal frame)
-	topFrame := windowStyle.GetVerticalFrameSize() / 2
-	leftFrame := windowStyle.GetHorizontalFrameSize() / 2
-	z := mouseZone{
-		x: leftFrame, y: 1 + tabH + topFrame,
-		w: m.viewport.Width(), h: m.viewport.Height(),
-		onWheel: func(down bool) tea.Cmd {
-			if down {
-				m.viewport.ScrollDown(m.viewport.MouseWheelDelta)
-			} else {
-				m.viewport.ScrollUp(m.viewport.MouseWheelDelta)
+func (m *infoModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+	if strings.HasPrefix(id, infoLayerTabPrefix) {
+		if isLeftClick(msg) {
+			if i, err := strconv.Atoi(strings.TrimPrefix(id, infoLayerTabPrefix)); err == nil && i >= 0 && i < len(m.Tabs) && m.activeTab != i {
+				m.activeTab = i
+				m.renderTab()
 			}
-			return nil
-		},
+		}
+		return nil
 	}
-	zones = append(zones, z)
-
-	return zones
+	if id == infoLayerContent {
+		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+			var cmd tea.Cmd
+			m.viewport, cmd = m.viewport.Update(wheel)
+			return cmd
+		}
+	}
+	return nil
 }
 
 func (m *infoModel) HelpText() string {
@@ -150,37 +136,7 @@ func (m *infoModel) HelpText() string {
 }
 
 func (m *infoModel) View() tea.View {
-	doc := strings.Builder{}
-
-	var renderedTabs []string
-
-	for i, t := range m.Tabs {
-		var style lipgloss.Style
-		if i == m.activeTab {
-			style = activeTabStyle
-		} else {
-			style = inactiveTabStyle
-		}
-		border, _, _, _, _ := style.GetBorder()
-		// if isFirst && isActive {
-		// 	border.BottomLeft = "│"
-		// } else if isFirst && !isActive {
-		// 	border.BottomLeft = "├"
-		// } else if isLast && isActive {
-		// 	border.BottomRight = "│"
-		// } else if isLast && !isActive {
-		// 	border.BottomRight = "┴"
-		// }
-		style = style.Border(border).UnsetBorderBottom()
-		renderedTabs = append(renderedTabs, style.Render(t))
-	}
-
-	row := lipgloss.JoinHorizontal(lipgloss.Top, renderedTabs...)
-	// fstr := fmt.Sprintf("%%%ds\n", m.width)
-	doc.WriteString(row)
-	doc.WriteString("\n")
-	doc.WriteString(windowStyle.Render(m.viewport.View()))
-	return tea.NewView(docStyle.Render(doc.String()))
+	return tea.NewView(lipgloss.NewCompositor(m.Layers()...).Render())
 }
 
 func (m *infoModel) renderTab() {

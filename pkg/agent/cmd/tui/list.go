@@ -19,6 +19,11 @@ import (
 
 const SESSION_LIST_ID_POS = 4
 
+const (
+	listLayerTable = "list.table"
+	listLayerInput = "list.input"
+)
+
 var baseStyle = lipgloss.NewStyle().
 	BorderStyle(lipgloss.NormalBorder()).
 	BorderForeground(lipgloss.Color("240"))
@@ -82,19 +87,14 @@ func initialSessionsModel(root *Model) *listModel {
 func (m *listModel) Init() tea.Cmd { return nil }
 
 func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	// calc sub dims
-	h := m.root.subheight - 3
-	mw := m.root.subwidth
-
-	// update dims
-	m.table.SetHeight(h)
-	m.table.SetWidth(mw)
-
-	m.updateColumns()
-
 	var cmd tea.Cmd
 
 	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.table.SetHeight(m.root.subheight - 3)
+		m.table.SetWidth(m.root.subwidth)
+		m.updateColumns()
+
 	case tea.KeyPressMsg:
 		// if the input is focused*
 		if m.input.Focused() {
@@ -191,38 +191,35 @@ func (m *listModel) DialogSpecs() []*dialogSpec {
 	return []*dialogSpec{helpDialog}
 }
 
-// mouseZone declares the single mouse hitbox for the sessions list. Row
-// routing happens inside the handlers, from live component sizes.
-func (m *listModel) mouseZone() mouseZone {
-	return mouseZone{
-		x: 0, y: 1, w: m.root.subwidth, h: m.root.subheight - 1,
-		onWheel: func(down bool, x, y int) tea.Cmd {
-			// bubbles v2 table has no wheel handler of its own; MoveUp/MoveDown
-			// are the table-native way to scroll (they also move the cursor,
-			// which is how table navigation works). The sort input row is
-			// skipped when present.
-			inputH := 0
-			if m.mode == "sort" {
-				inputH = lipgloss.Height(m.input.View()) + 1
-				if y <= inputH {
-					return nil
-				}
-			}
-			if down {
+func (m *listModel) Layers() []*lipgloss.Layer {
+	t := baseStyle.Render(m.table.View()) + "\n"
+	tab := lipgloss.NewLayer(t).ID(listLayerTable)
+	if m.mode == "sort" {
+		in := lipgloss.NewLayer(m.input.View()).ID(listLayerInput)
+		return stackLayers(in, tab)
+	}
+	return []*lipgloss.Layer{tab}
+}
+
+func (m *listModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+	switch id {
+	case listLayerTable:
+		// the table has no wheel handler; MoveUp/MoveDown is table navigation
+		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+			switch wheel.Button {
+			case tea.MouseWheelDown:
 				m.table.MoveDown(3)
-			} else {
+			case tea.MouseWheelUp:
 				m.table.MoveUp(3)
 			}
-			return nil
-		},
-		onClick: func(x, y int) {
-			// clicking the sort input focuses it; the table itself is always
-			// the focused element of this view
-			if m.mode == "sort" && y <= lipgloss.Height(m.input.View()) {
-				m.input.Focus()
-			}
-		},
+		}
+
+	case listLayerInput:
+		if isLeftClick(msg) {
+			return m.input.Focus()
+		}
 	}
+	return nil
 }
 
 func (m *listModel) HelpText() string {
@@ -251,14 +248,7 @@ func (m *listModel) SuspendFocus() func() {
 }
 
 func (m *listModel) View() tea.View {
-	t := baseStyle.Render(m.table.View()) + "\n"
-
-	switch m.mode {
-	case "sort":
-		return tea.NewView(fmt.Sprintf("%s\n%s", m.input.View(), t))
-	default:
-		return tea.NewView(t)
-	}
+	return tea.NewView(lipgloss.NewCompositor(m.Layers()...).Render())
 }
 
 func (m *listModel) updateColumns() {

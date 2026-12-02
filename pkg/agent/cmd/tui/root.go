@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -23,6 +22,8 @@ import (
 type (
 	errMsg error
 )
+
+const rootLayerHeader = "header"
 
 // redrawMsg is sent from the agent-event goroutine through the bubbletea
 // program so that new messages/events are rendered on the UI thread.
@@ -78,9 +79,6 @@ type Model struct {
 	currSessTitle string
 	session       session.Session
 	asession      *common.Session
-
-	// mouse hitbox captured during the last View render, used for hit-testing
-	zones *mouseZone
 
 	// preset / options bookkeeping
 	currPreset string
@@ -176,14 +174,22 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Sequence(mainCmd)
 	}
 
-	// mouse messages are hit-tested against the zones captured at render
-	// time and routed to whatever the pointer is over, regardless of focus
-	if handled, cmd := m.updateMouse(msg); handled {
-		return m, tea.Sequence(cmd, tickCmd)
-	}
-
 	// this is getting message, especially the key handling, which has been resistant to nested handling and passing around control
 	switch msg := msg.(type) {
+	case LayerHitMsg:
+		var cmd tea.Cmd
+		switch {
+		case msg.ID == layerDialog:
+			cmd = m.dialogs.update(msg.Mouse)
+		case msg.ID == rootLayerHeader:
+			// ignore
+		default:
+			if h, ok := m.curr.(mouseHandler); ok {
+				cmd = h.HandleMouse(msg.ID, msg.Mouse)
+			}
+		}
+		return m, tea.Sequence(cmd, tickCmd)
+
 	case closeDialogMsg:
 		m.dialogs.close()
 		return m, nil
@@ -280,8 +286,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) View() tea.View {
-	doc := strings.Builder{}
-
 	// header row
 	var first string
 	switch m.currName {
@@ -308,28 +312,52 @@ func (m *Model) View() tea.View {
 	}
 
 	header := lipgloss.JoinHorizontal(lipgloss.Top, err, " | ", first)
-	doc.WriteString(header)
-	doc.WriteString("\n")
+	headerLayer := lipgloss.NewLayer(header).ID(rootLayerHeader)
+	headerH := lipgloss.Height(header)
 
-	// main view
-	curr := m.curr.View()
-	doc.WriteString(curr.Content)
+	var viewLayers []*lipgloss.Layer
+	if provider, ok := m.curr.(layerProvider); ok {
+		viewLayers = provider.Layers()
+	} else {
+		viewLayers = []*lipgloss.Layer{lipgloss.NewLayer(m.curr.View().Content)}
+	}
+	container := lipgloss.NewLayer("", viewLayers...).Y(headerH)
 
-	view := tea.NewView(m.dialogs.render(doc.String(), m.width, m.height))
+	root := lipgloss.NewLayer("", headerLayer, container)
+
+	dialogLayer := m.dialogs.layer(m.width, m.height)
+	if dialogLayer != nil {
+		// consume-all parity: only the dialog layer is hittable while open
+		headerLayer.ID("")
+		for _, l := range viewLayers {
+			l.ID("")
+		}
+		root.AddLayers(dialogLayer)
+	}
+
+	comp := lipgloss.NewCompositor(root)
+
+	view := tea.NewView(comp.Render())
 	view.AltScreen = true
-
-	// enable mouse reporting and capture hit-test zones for this frame.
-	// Zones are rebuilt here every render from live component sizes, so
-	// they always match what is on screen, including after a resize:
-	// WindowSizeMsg re-lays out the views (currDims + SetHeight/SetWidth)
-	// before this View is called, and mouse events reference the last
-	// rendered frame by definition.
 	view.MouseMode = tea.MouseModeCellMotion
-	m.zones = nil
-	if m.dialogs.active == nil {
-		if provider, ok := m.curr.(mouseZoneProvider); ok {
-			z := provider.mouseZone()
-			m.zones = &z
+	view.OnMouse = func(msg tea.MouseMsg) tea.Cmd {
+		return func() tea.Msg {
+			mouse := msg.Mouse()
+			if id := comp.Hit(mouse.X, mouse.Y).ID(); id != "" {
+				return LayerHitMsg{ID: id, Mouse: msg}
+			}
+			return nil
+		}
+	}
+
+	// offset the chat input cursor to its layer's absolute position
+	if m.currName == "chat" && m.chat != nil {
+		if c := m.chat.textarea.Cursor(); c != nil {
+			if l := comp.GetLayer(chatLayerInput); l != nil {
+				c.X += l.GetX()
+				c.Y += headerH + l.GetY()
+				view.Cursor = c
+			}
 		}
 	}
 
