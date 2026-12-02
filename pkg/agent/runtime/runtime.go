@@ -43,7 +43,8 @@ type Runtime struct {
 	e   *echo.Echo
 
 	// services
-	S session.Service
+	S           session.Service
+	PromptQueue vegsession.PromptQueue
 
 	// agentic stuff
 	Models  map[string]model.LLM
@@ -67,6 +68,9 @@ type Runtime struct {
 
 	sessions   map[string]*common.Session
 	sessionsMx sync.RWMutex
+
+	promptSubs   map[string]map[*PromptSubscription]struct{}
+	promptSubsMx sync.Mutex
 }
 
 type Handler func(*Runtime, *Client, *Message)
@@ -89,12 +93,16 @@ func NewRuntime(
 		register:   make(chan *Client),
 		unregister: make(chan *Client),
 		sessions:   make(map[string]*common.Session),
+		promptSubs: make(map[string]map[*PromptSubscription]struct{}),
 	}
 
 	// init components
 	err := R.init()
 	if err != nil {
 		return R, err
+	}
+	if err := R.RecoverPrompts(ctx); err != nil {
+		return R, fmt.Errorf("recover prompt queue: %w", err)
 	}
 
 	return R, nil
@@ -106,6 +114,10 @@ func (r *Runtime) GetAppName() string {
 
 func (r *Runtime) GetSessionService() session.Service {
 	return r.S
+}
+
+func (r *Runtime) GetPromptQueue() vegsession.PromptQueue {
+	return r.PromptQueue
 }
 
 func (r *Runtime) GetAgenticConfig() *agentconfig.Config {
@@ -243,8 +255,15 @@ func (R *Runtime) initServices() error {
 	if err != nil {
 		return fmt.Errorf("while initializing Runtime.SessionService")
 	}
-	vegsession.AutoMigrate(s)
+	if err := vegsession.AutoMigrate(s); err != nil {
+		return fmt.Errorf("while migrating Runtime.SessionService: %w", err)
+	}
+	queue, ok := s.(vegsession.PromptQueue)
+	if !ok {
+		return fmt.Errorf("session service does not implement prompt queue")
+	}
 	R.S = s
+	R.PromptQueue = queue
 
 	return nil
 }
@@ -354,6 +373,7 @@ func (r *Runtime) BackfillAgentic() error {
 	r.Agentic = cfg
 	// TODO, this needs to be per client / session / workspace
 	r.ApiRuntime.Agentic = cfg
+	r.ResumeQueuedPrompts()
 
 	// fmt.Printf("%#+v\n", pretty.Formatter(cfg))
 

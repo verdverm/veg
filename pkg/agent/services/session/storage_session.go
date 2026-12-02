@@ -70,9 +70,9 @@ func createSessionFromStorageSession(storage *storageSession) (*localSession, er
 // storageEvent corresponds to the 'events' table.
 type storageEvent struct {
 	ID        string `gorm:"primaryKey;"`
-	AppName   string `gorm:"primaryKey;"`
-	UserID    string `gorm:"primaryKey;"`
-	SessionID string `gorm:"primaryKey;"`
+	AppName   string `gorm:"primaryKey;index:idx_events_session_timestamp,priority:1"`
+	UserID    string `gorm:"primaryKey;index:idx_events_session_timestamp,priority:2"`
+	SessionID string `gorm:"primaryKey;index:idx_events_session_timestamp,priority:3"`
 
 	InvocationID string
 	Author       string
@@ -81,7 +81,7 @@ type storageEvent struct {
 	Actions                []byte
 	LongRunningToolIDsJSON dynamicJSON
 	Branch                 *string
-	Timestamp              time.Time `gorm:"precision:6"`
+	Timestamp              time.Time `gorm:"precision:6;index:idx_events_session_timestamp,priority:4"`
 
 	// Fields from llm_response
 	Content           dynamicJSON

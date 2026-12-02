@@ -50,11 +50,34 @@ type Client struct {
 	send chan []byte // Buffered channel for outbound messages
 
 	handleMessage func(*Client, *Message)
+
+	promptSubs   map[string]*PromptSubscription
+	promptSubsMx sync.Mutex
+}
+
+func (c *Client) EnsurePromptSubscription(sid string, create func() *PromptSubscription) (*PromptSubscription, bool) {
+	c.promptSubsMx.Lock()
+	defer c.promptSubsMx.Unlock()
+	if c.promptSubs == nil {
+		return nil, false
+	}
+	if sub, ok := c.promptSubs[sid]; ok {
+		return sub, false
+	}
+	sub := create()
+	c.promptSubs[sid] = sub
+	return sub, true
 }
 
 // readPump pumps messages from the WebSocket connection to the hub.
 func (r *Runtime) readPump(c *Client) {
 	defer func() {
+		c.promptSubsMx.Lock()
+		for _, sub := range c.promptSubs {
+			sub.Close()
+		}
+		c.promptSubs = nil
+		c.promptSubsMx.Unlock()
 		// On exit, unregister the client and close the connection
 		r.unregister <- c
 		c.conn.Close()

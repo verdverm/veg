@@ -4,60 +4,62 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"time"
 
-	"github.com/google/uuid"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/runtime"
-	"google.golang.org/adk/v2/model"
-	"google.golang.org/adk/v2/session"
 )
 
 func makeChatUserMessageHandler(r *runtime.Runtime) aruntime.Handler {
 	return func(ar *aruntime.Runtime, c *aruntime.Client, m *aruntime.Message) {
 		var p common.ChatPayload
 		if err := json.Unmarshal(m.Payload, &p); err != nil {
-			c.Mail("chat.event.error", map[string]any{
-				"agent":         p.Agent,
-				"error_message": fmt.Sprintf("Error unmarshaling 'chat' payload: %v", err),
-			})
+			c.Mail("chat.event.error", map[string]any{"agent": p.Agent, "error_message": fmt.Sprintf("Error unmarshaling 'chat' payload: %v", err)})
 			return
 		}
-
 		p.User = c.User
-
-		log.Printf("Chatting payload: %#+v", p)
-
 		s, err := common.SessionChat(r, ar, &p)
 		if err != nil {
 			log.Printf("chat.msg.error.SessionChat: %v", err)
-			c.Mail("chat.event.error", map[string]any{
-				"agent":         p.Agent,
-				"error_message": fmt.Sprintf("while chatting: %v", err),
-			})
+			c.Mail("chat.event.error", map[string]any{"agent": p.Agent, "error_message": fmt.Sprintf("while chatting: %v", err)})
 			return
 		}
+		c.Mail("session.prompt.queued", s.LastPrompt)
+		ensureClientPromptSubscription(ar, c, p.Sid)
+	}
+}
 
-		// every time we get an event...
-		for e := range s.EventChan {
-			// send the message
-			c.Mail("chat.event", e)
-
-			// look for any errors
+func ensureClientPromptSubscription(ar *aruntime.Runtime, c *aruntime.Client, sid string) {
+	sub, created := c.EnsurePromptSubscription(sid, func() *aruntime.PromptSubscription { return ar.SubscribeSession(sid) })
+	if !created || sub == nil {
+		return
+	}
+	go func() {
+		for {
 			select {
-			case err := <-s.ErrorChan:
-				log.Printf("chat.msg.error.SessionChat.loop: %v", err)
-				c.Mail("chat.event.error", map[string]any{
-					"agent":         p.Agent,
-					"error_message": fmt.Sprintf("while chatting: %v", err),
-				})
-			default:
+			case <-sub.Done():
+				return
+			case update := <-sub.Updates:
+				if update.Event != nil {
+					c.Mail("chat.event", update.Event)
+				}
+				if update.Activity != nil {
+					c.Mail("session.activity", update.Activity)
+				}
+				if update.Prompt != nil {
+					name := "session.prompt." + string(update.Prompt.Status)
+					if update.Prompt.Status == vegsession.PromptRunning {
+						name = "session.prompt.started"
+					}
+					c.Mail(name, update.Prompt)
+				}
+				if update.Err != nil {
+					c.Mail("chat.event.error", map[string]any{"sid": sid, "error_message": update.Err.Error()})
+				}
 			}
 		}
-
-	}
-
+	}()
 }
 
 func sessionCancel(r *aruntime.Runtime, c *aruntime.Client, m *aruntime.Message) {
@@ -66,73 +68,9 @@ func sessionCancel(r *aruntime.Runtime, c *aruntime.Client, m *aruntime.Message)
 		log.Printf("Error unmarshaling 'session.cancel' payload: %v", err)
 		return
 	}
-
-	s, ok := r.GetSession(p.Sid)
-	if !ok && s == nil {
-		c.Mail("session.cancel.error", map[string]string{
-			"sid":   p.Sid,
-			"error": "unknown sid",
-		})
+	if err := r.InterruptPrompt(p.Sid); err != nil {
+		c.Mail("session.cancel.error", map[string]string{"sid": p.Sid, "error": err.Error()})
 		return
 	}
-
-	fmt.Println("cancelling:", p.Sid)
-
-	s.StopFunc()
-	c.Mail("session.cancel.resp", map[string]string{
-		"sid": p.Sid,
-	})
-
-	// lookup session
-	sess, err := common.SessionGet(r.Ctx, r, c.User, p.Sid)
-	if err != nil {
-		// log.Printf("session.get: %v", err)
-		c.Mail("session.cancel.error", map[string]string{
-			"sid":   p.Sid,
-			"error": err.Error(),
-		})
-		return
-	}
-	agent, err := sess.State().Get("agent")
-	if err != nil {
-		// log.Printf("session.get: %v", err)
-		c.Mail("session.cancel.error", map[string]string{
-			"sid":   p.Sid,
-			"error": err.Error(),
-		})
-		return
-	}
-
-	cEvt := &session.Event{
-		LLMResponse: model.LLMResponse{
-			FinishReason: "OTHER",
-			TurnComplete: true,
-			Interrupted:  true,
-		},
-		Author:       agent.(string),
-		ID:           uuid.NewString(),
-		InvocationID: uuid.NewString(),
-		Timestamp:    time.Now().UTC(),
-		Actions: session.EventActions{
-			StateDelta: map[string]any{
-				"canceled": true,
-			},
-		},
-	}
-	fmt.Println("saving:", p.Sid, cEvt)
-	// "create" (put) the session (by using the same Sid)
-	err = r.S.AppendEvent(r.Ctx, sess, cEvt)
-
-	if err != nil {
-		// log.Printf("session.get: %v", err)
-		c.Mail("session.cancel.error", map[string]string{
-			"sid":   p.Sid,
-			"error": err.Error(),
-		})
-		return
-	}
-
-	c.Mail("session.cancel.resp", map[string]string{
-		"sid": p.Sid,
-	})
+	c.Mail("session.cancel.resp", map[string]string{"sid": p.Sid})
 }

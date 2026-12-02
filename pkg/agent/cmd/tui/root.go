@@ -15,6 +15,7 @@ import (
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -31,7 +32,7 @@ type redrawMsg struct{}
 
 // activityMsg carries a session activity update (env creation, context
 // loading, ...) to the TUI. This is separate from chat streaming, which
-// arrives via redrawMsg over the session EventChan.
+// arrives via redrawMsg from the runtime session subscription.
 type activityMsg struct {
 	agents.Activity
 }
@@ -90,6 +91,12 @@ type Model struct {
 	// program is set by the cmd layer before p.Run(), enabling Send from
 	// background goroutines (see sendRedraw)
 	program *tea.Program
+
+	// Read-only cache of server-owned queue state for the selected session.
+	queueCount     int
+	activePromptID string
+	promptSub      *aruntime.PromptSubscription
+	promptSubSid   string
 }
 
 // SetProgram wires the running tea.Program into the model. Must be called
@@ -416,12 +423,28 @@ func (m *Model) updateCurrName(view string) {
 }
 
 func (m *Model) clearSession() {
+	if m.promptSub != nil {
+		m.promptSub.Close()
+		m.promptSub = nil
+		m.promptSubSid = ""
+	}
+	m.queueCount = 0
+	m.activePromptID = ""
 	m.err = nil
 	m.msg = ""
 	m.currSid = ""
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
+
+	// Session creation options belong to the selected session, not to the
+	// next one. Leave them empty so SessionCreate resolves the current
+	// configured defaults instead of inheriting values from a loaded chat.
+	m.currPreset = ""
+	m.currAgent = ""
+	m.currModel = ""
+	m.currEnv = ""
+	m.currDir = ""
 	if m.chat != nil {
 		m.chat.viewport.SetContent("")
 	}
@@ -547,6 +570,8 @@ func (m *Model) setState(key string, val any) {
 func (m *Model) setSession(session session.Session) error {
 	m.session = session
 	m.currSid = session.ID()
+	m.subscribeSession(session.ID())
+	m.refreshQueueState()
 
 	state := maps.Collect(session.State().All())
 
@@ -592,6 +617,55 @@ func (m *Model) setSession(session session.Session) error {
 	}
 
 	return nil
+}
+
+func (m *Model) subscribeSession(sid string) {
+	if m.promptSubSid == sid && m.promptSub != nil {
+		return
+	}
+	if m.promptSub != nil {
+		m.promptSub.Close()
+	}
+	m.promptSubSid = sid
+	m.promptSub = m.AR.SubscribeSession(sid)
+	sub := m.promptSub
+	go func() {
+		for {
+			select {
+			case <-sub.Done():
+				return
+			case update := <-sub.Updates:
+				if update.Activity != nil && m.program != nil {
+					m.program.Send(activityMsg{Activity: *update.Activity})
+				}
+				if update.Err != nil && m.program != nil {
+					m.program.Send(errMsg(update.Err))
+				}
+				m.sendRedraw()
+			}
+		}
+	}()
+}
+
+func (m *Model) refreshQueueState() {
+	if m.currSid == "" {
+		return
+	}
+	prompts, err := m.AR.GetPromptQueue().ListPrompts(m.R.Ctx, vegsession.ListPromptsRequest{AppName: m.AR.AppName, UserID: consts.VEG_DEFAULT_USER, SessionID: m.currSid})
+	if err != nil {
+		m.err = err
+		return
+	}
+	m.queueCount = 0
+	m.activePromptID = ""
+	for _, prompt := range prompts {
+		switch prompt.Status {
+		case vegsession.PromptQueued:
+			m.queueCount++
+		case vegsession.PromptRunning:
+			m.activePromptID = prompt.ID
+		}
+	}
 }
 
 func (m *Model) updateRootTitle() {

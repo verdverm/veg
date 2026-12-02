@@ -73,7 +73,7 @@ func AutoMigrate(service session.Service) error {
 	if !ok {
 		return fmt.Errorf("invalid session service type")
 	}
-	err := dbservice.db.AutoMigrate(&storageSession{}, &storageEvent{}, &storageAppState{}, &storageUserState{})
+	err := dbservice.db.AutoMigrate(&storageSession{}, &storageEvent{}, &storageAppState{}, &storageUserState{}, &storagePrompt{})
 	if err != nil {
 		return fmt.Errorf("auto migrate failed: %w", err)
 	}
@@ -333,6 +333,68 @@ func (s *databaseService) List(ctx context.Context, req *session.ListRequest) (*
 	return &session.ListResponse{
 		Sessions: responseSessions,
 	}, nil
+}
+
+// SessionSummary contains session-list metadata without loading event records.
+type SessionSummary struct {
+	Session    session.Session
+	EventCount int64
+}
+
+// ListSessionSummaries retrieves sessions and their event counts in one query.
+func (s *databaseService) ListSessionSummaries(ctx context.Context, req *session.ListRequest) ([]SessionSummary, error) {
+	appName, userID := req.AppName, req.UserID
+	if appName == "" {
+		return nil, fmt.Errorf("app_name is required, got app_name: %q", req.AppName)
+	}
+
+	var rows []struct {
+		Storage    storageSession `gorm:"embedded"`
+		EventCount int64
+	}
+	query := s.db.WithContext(ctx).Model(&storageSession{}).
+		Select("sessions.*, (SELECT COUNT(*) FROM events WHERE events.app_name = sessions.app_name AND events.user_id = sessions.user_id AND events.session_id = sessions.id) AS event_count").
+		Where("sessions.app_name = ?", appName)
+	if userID != "" {
+		query = query.Where("sessions.user_id = ?", userID)
+	}
+	if err := query.Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("database error while listing session summaries: %w", err)
+	}
+
+	storageApp, err := fetchStorageAppState(s.db.WithContext(ctx), appName)
+	if err != nil {
+		return nil, fmt.Errorf("error on list sessions: %w", err)
+	}
+	var userStates map[string]*storageUserState
+	if userID != "" {
+		userState, err := fetchStorageUserState(s.db.WithContext(ctx), appName, userID)
+		if err != nil {
+			return nil, fmt.Errorf("error on list sessions: %w", err)
+		}
+		userStates = map[string]*storageUserState{userID: userState}
+	} else {
+		userStates, err = fetchAllAppStorageUserState(s.db.WithContext(ctx), appName)
+		if err != nil {
+			return nil, fmt.Errorf("error on list sessions: %w", err)
+		}
+	}
+
+	summaries := make([]SessionSummary, 0, len(rows))
+	for i := range rows {
+		row := &rows[i]
+		sess, err := createSessionFromStorageSession(&row.Storage)
+		if err != nil {
+			return nil, fmt.Errorf("failed to map storage object for session %s: %w", row.Storage.ID, err)
+		}
+		userState, ok := userStates[sess.UserID()]
+		if !ok {
+			userState = &storageUserState{AppName: appName, UserID: userID, State: make(map[string]any)}
+		}
+		sess.state = mergeStates(storageApp.State, userState.State, sess.state)
+		summaries = append(summaries, SessionSummary{Session: sess, EventCount: row.EventCount})
+	}
+	return summaries, nil
 }
 
 // Delete, deletes a session given a specific id returning error on failure, implements session.Service

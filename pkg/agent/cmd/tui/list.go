@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -33,12 +32,13 @@ type listModel struct {
 	keymap listKeymap
 
 	// model specific
-	mode     string
-	table    table.Model
-	input    textinput.Model
-	sorts    []string
-	sessions []session.Session
-	info     *infoModel
+	mode        string
+	table       table.Model
+	input       textinput.Model
+	sorts       []string
+	sessions    []session.Session
+	eventCounts map[string]int64
+	info        *infoModel
 }
 
 func initialSessionsModel(root *Model) *listModel {
@@ -256,7 +256,7 @@ func (m *listModel) updateColumns() {
 	columns := []table.Column{
 		{Title: "Pos", Width: 3},
 		{Title: "Title", Width: cw},
-		{Title: "State", Width: 6},
+		{Title: "Events", Width: 6},
 		{Title: "Last Update", Width: cw},
 		{Title: "ID", Width: cw},
 	}
@@ -267,7 +267,7 @@ func (m *listModel) updateRows() {
 	type datum struct {
 		title  string
 		id     string
-		state  int
+		events int
 		create time.Time
 		update time.Time
 	}
@@ -275,7 +275,7 @@ func (m *listModel) updateRows() {
 	for _, s := range m.sessions {
 		id := s.ID()
 
-		numState := len(maps.Collect(s.State().All()))
+		numEvents := m.eventCounts[id]
 		tVal, err := s.State().Get("title")
 		title := ""
 		if err == nil {
@@ -285,7 +285,7 @@ func (m *listModel) updateRows() {
 		d := datum{
 			title:  title,
 			id:     id,
-			state:  numState,
+			events: int(numEvents),
 			update: s.LastUpdateTime(),
 		}
 		data = append(data, d)
@@ -304,10 +304,10 @@ func (m *listModel) updateRows() {
 				return lhs.id < rhs.id
 			case "-id":
 				return lhs.id < rhs.id
-			case "state":
-				return lhs.state < rhs.state
-			case "-state":
-				return lhs.state > rhs.state
+			case "events":
+				return lhs.events < rhs.events
+			case "-events":
+				return lhs.events > rhs.events
 			case "create":
 				return lhs.create.After(rhs.create)
 			case "-create":
@@ -330,9 +330,9 @@ func (m *listModel) updateRows() {
 		if name == "" {
 			name = s.id
 		}
-		numState := fmt.Sprintf("%2d", s.state)
+		numEvents := fmt.Sprintf("%2d", s.events)
 		lastTime := s.update.Local().Format("Mon, Jan 2, 2006 15:04")
-		row := []string{fmt.Sprint(i), name, numState, lastTime, s.id}
+		row := []string{fmt.Sprint(i), name, numEvents, lastTime, s.id}
 		rows = append(rows, row)
 	}
 
@@ -341,11 +341,17 @@ func (m *listModel) updateRows() {
 }
 
 func (m *listModel) updateSessions() error {
-	sessions, err := common.SessionList(m.root.R.Ctx, m.root.AR, consts.VEG_DEFAULT_USER)
+	summaries, err := common.SessionListSummaries(m.root.R.Ctx, m.root.AR, consts.VEG_DEFAULT_USER)
 	if err != nil {
 		return err
 	}
-
+	sessions := make([]session.Session, len(summaries))
+	eventCounts := make(map[string]int64, len(summaries))
+	for i, summary := range summaries {
+		sessions[i] = summary.Session
+		eventCounts[summary.Session.ID()] = summary.EventCount
+	}
 	m.sessions = sessions
+	m.eventCounts = eventCounts
 	return nil
 }

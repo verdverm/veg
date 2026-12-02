@@ -13,7 +13,7 @@ const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
 
 type Environ struct {
 	Eid string `gorm:"primaryKey"`
-	Tag string `gorm:"primaryKey"`
+	Tag string `gorm:"primaryKey;index:idx_environs_tag"`
 
 	Name string
 	Uri  string `gorm:"index"`

@@ -2,6 +2,9 @@ package common
 
 import (
 	"context"
+	"fmt"
+
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"google.golang.org/adk/v2/session"
 )
 
@@ -28,6 +31,19 @@ func SessionList(ctx context.Context, ar Runtime, user string) ([]session.Sessio
 	}
 
 	return sessions.Sessions, nil
+}
+
+func SessionListSummaries(ctx context.Context, ar Runtime, user string) ([]vegsession.SessionSummary, error) {
+	service, ok := ar.GetSessionService().(interface {
+		ListSessionSummaries(context.Context, *session.ListRequest) ([]vegsession.SessionSummary, error)
+	})
+	if !ok {
+		return nil, fmt.Errorf("session service does not support session summaries")
+	}
+	return service.ListSessionSummaries(ctx, &session.ListRequest{
+		AppName: ar.GetAppName(),
+		UserID:  user,
+	})
 }
 
 func SessionDel(ctx context.Context, ar Runtime, user, sid string) error {

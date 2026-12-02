@@ -7,15 +7,14 @@ import (
 
 	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
 
 // Session owns the runtime state for one agent session.
 type Session struct {
 	Sid string
 
-	EventChan chan *session.Event
-	ErrorChan chan error
-	StopFunc  context.CancelFunc
+	StopFunc context.CancelFunc
 
 	// ActivityChan carries session activity updates (env creation, context
 	// loading, tool setup, ...). This is separate from EventChan, which
@@ -29,6 +28,11 @@ type Session struct {
 	InjectedContextFiles map[string]bool
 
 	Session *session.Session
+
+	// Runtime-owned prompt execution state. These fields are guarded by the        runtime session mutex.
+	LastPrompt    *vegsession.Prompt
+	PromptRunning bool
+	PromptPending bool
 }
 
 // Activity is a session-level status update, distinct from LLM chat events.

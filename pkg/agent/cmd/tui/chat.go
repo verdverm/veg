@@ -167,6 +167,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.textarea.SetWidth(m.root.subwidth)
 
 	case redrawMsg:
+		m.root.refreshQueueState()
 		// an agent event arrived (sent by the event goroutine). Reload the
 		// session and re-render here, on the UI thread, so the new message
 		// shows up without a resize or tick.
@@ -179,15 +180,6 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.updateMessagesFromEvents()
 			m.updateChatStatus()
 			m.viewport.GotoBottom()
-
-			// surface any errors from the agent turn
-			if sess := m.root.asession; sess != nil {
-				select {
-				case err := <-sess.ErrorChan:
-					m.root.err = err
-				default:
-				}
-			}
 		}
 		return m, nil
 
@@ -205,25 +197,19 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case sendResultMsg:
-		// the async send finished. Surface errors, store the session, and
-		// start the event listener goroutine here, once, on the UI thread.
+		// The durable enqueue completed. Runtime subscriptions deliver
+		// execution events independently of this submission result.
 		if msg.err != nil {
 			m.root.err = msg.err
 			m.root.msg = ""
 			return m, nil
 		}
 		m.root.asession = msg.sess
-		m.root.msg = ""
-
-		// listen for agent events, request a redraw on each one.
-		// the actual session reload + render happens in the
-		// redrawMsg handler below, on the UI thread.
-		go func() {
-			sess := m.root.asession
-			for range sess.EventChan {
-				m.root.sendRedraw()
-			}
-		}()
+		m.root.msg = "prompt queued"
+		if msg.sess.LastPrompt != nil {
+			m.root.msg = "prompt queued: " + msg.sess.LastPrompt.ID
+		}
+		m.root.refreshQueueState()
 
 		// The turn started, refresh to show the user message. Return a command
 		// instead of calling Program.Send from this update handler: Send blocks
@@ -234,9 +220,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// m.root.msg = msg.String()
 		switch {
 		case key.Matches(msg, m.keymap.interrupt):
-			if m.root.asession != nil && m.root.asession.StopFunc != nil {
-				m.root.asession.StopFunc()
-				m.root.msg = "agent interrupt requested"
+			if m.root.currSid != "" {
+				if err := m.root.AR.InterruptPrompt(m.root.currSid); err != nil {
+					m.root.err = err
+				} else {
+					m.root.msg = "agent interrupt requested"
+				}
 				m.activity = ""
 				m.textarea.Focus()
 			}
@@ -561,7 +550,11 @@ func (m *chatModel) updateChatStatus() {
 	envName = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(envName)
 	dirName = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(dirName)
 
-	m.chatStatus = lipgloss.JoinHorizontal(lipgloss.Top, " ", title, " | ", agent, " | ", model, " | ", envName, " | ", dirName) + "\n"
+	queue := fmt.Sprintf("queued:%d", m.root.queueCount)
+	if m.root.activePromptID != "" {
+		queue += " active:" + m.root.activePromptID
+	}
+	m.chatStatus = lipgloss.JoinHorizontal(lipgloss.Top, " ", title, " | ", agent, " | ", model, " | ", envName, " | ", dirName, " | ", queue) + "\n"
 }
 
 func (m *chatModel) updateMessagesFromEvents() {

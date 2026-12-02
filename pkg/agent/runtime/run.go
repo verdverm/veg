@@ -84,6 +84,7 @@ func (R *Runtime) serveWs(c echo.Context) error {
 		send:          make(chan []byte, 256), // 256-message buffer
 		handleMessage: R.handleMessage,
 		State:         make(map[string]any),
+		promptSubs:    make(map[string]*PromptSubscription),
 	}
 
 	// Register the new client with the hub
