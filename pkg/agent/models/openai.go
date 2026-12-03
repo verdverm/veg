@@ -6,8 +6,10 @@ package models
 
 import (
 	"context"
+	"net/http"
 	"os"
 
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/openaimodel"
 )
@@ -20,8 +22,21 @@ import (
 func OpenAI(ctx context.Context, modelName, baseURL string) (model.LLM, error) {
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
-		APIKey:  apiKey,
-		BaseURL: baseURL,
-		API:     openaimodel.APIResponses,
+		APIKey:     apiKey,
+		BaseURL:    baseURL,
+		API:        openaimodel.APIResponses,
+		HTTPClient: &http.Client{Transport: sessionIDTransport{base: http.DefaultTransport}},
 	})
+}
+
+type sessionIDTransport struct {
+	base http.RoundTripper
+}
+
+func (t sessionIDTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if identity, ok := agent.IdentityFromContext(req.Context()); ok && identity.SessionID != "" {
+		req = req.Clone(req.Context())
+		req.Header.Set("X-Session-ID", identity.SessionID)
+	}
+	return t.base.RoundTrip(req)
 }
