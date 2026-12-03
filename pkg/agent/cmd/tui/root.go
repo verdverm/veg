@@ -55,6 +55,9 @@ type Model struct {
 	isDark  bool
 	dialogs dialogManager
 
+	// select-copy related hack for Charm + terminals
+	isSelecting bool
+
 	// curr view
 	curr      tea.Model
 	currIdx   int
@@ -75,11 +78,14 @@ type Model struct {
 	err error
 
 	// session bookkeeping
-	toolVerbosity toolVerbosity
-	currSid       string
-	currSessTitle string
-	session       session.Session
-	asession      *common.Session
+	toolVerbosity    toolVerbosity
+	thoughtVerbosity thoughtVerbosity
+	streamingEvents  map[string]*session.Event
+	streamingOrder   []string
+	currSid          string
+	currSessTitle    string
+	session          session.Session
+	asession         *common.Session
 
 	// preset / options bookkeeping
 	currPreset string
@@ -133,7 +139,8 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		isDark: true,
 		err:    nil,
 
-		toolVerbosity: toolVerbosityPreview,
+		toolVerbosity:    toolVerbosityPreview,
+		thoughtVerbosity: thoughtVerbosityLine,
 
 		// curr:      sess,
 		currName:  view,
@@ -199,6 +206,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case closeDialogMsg:
 		m.dialogs.close()
+		return m, nil
+
+	case streamEventMsg:
+		m.recordStreamEvent(msg.sid, msg.event)
+		if m.chat != nil && m.currName == "chat" {
+			atBottom := m.chat.viewport.AtBottom()
+			m.chat.updateMessagesFromEvents()
+			if atBottom {
+				m.chat.viewport.GotoBottom()
+			}
+		}
 		return m, nil
 
 	// This is needed so that ticks act like intervals and we have a polling sync like mechanism
@@ -277,6 +295,16 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		_, cmd := m.curr.Update(msg)
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
+	// select-copy related hack for Charm + terminals
+	case tea.MouseMotionMsg:
+		if msg.Button == tea.MouseLeft {
+			m.isSelecting = true
+		}
+	case tea.MouseReleaseMsg:
+		if msg.Button == tea.MouseLeft {
+			m.isSelecting = false
+		}
+
 	// We handle errors just like any other message
 	case errMsg:
 		m.err = msg
@@ -345,8 +373,15 @@ func (m *Model) View() tea.View {
 	comp := lipgloss.NewCompositor(root)
 
 	view := tea.NewView(comp.Render())
+
 	view.AltScreen = true
-	view.MouseMode = tea.MouseModeCellMotion
+	// select-copy related hack for Charm + terminals
+	if m.isSelecting {
+		view.MouseMode = tea.MouseModeNone
+	} else {
+		view.MouseMode = tea.MouseModeCellMotion
+	}
+
 	view.OnMouse = func(msg tea.MouseMsg) tea.Cmd {
 		return func() tea.Msg {
 			mouse := msg.Mouse()
@@ -436,6 +471,7 @@ func (m *Model) clearSession() {
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
+	m.clearStreamEvents()
 
 	// Session creation options belong to the selected session, not to the
 	// next one. Leave them empty so SessionCreate resolves the current
@@ -635,6 +671,9 @@ func (m *Model) subscribeSession(sid string) {
 			case <-sub.Done():
 				return
 			case update := <-sub.Updates:
+				if update.Event != nil && m.program != nil {
+					m.program.Send(streamEventMsg{sid: sid, event: update.Event})
+				}
 				if update.Activity != nil && m.program != nil {
 					m.program.Send(activityMsg{Activity: *update.Activity})
 				}
@@ -664,6 +703,13 @@ func (m *Model) refreshQueueState() {
 			m.queueCount++
 		case vegsession.PromptRunning:
 			m.activePromptID = prompt.ID
+			if m.msg == "prompt queued: "+prompt.ID {
+				m.msg = ""
+			}
+		case vegsession.PromptCompleted, vegsession.PromptFailed:
+			if m.msg == "prompt queued: "+prompt.ID {
+				m.msg = ""
+			}
 		}
 	}
 }

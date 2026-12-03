@@ -3,17 +3,17 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
+	"time"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
-	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
 var toolInfoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
+var thoughtStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 
 type toolVerbosity int
 
@@ -27,16 +27,28 @@ func (v toolVerbosity) next() toolVerbosity {
 	return (v + 1) % 3
 }
 
-func renderMessages(width int, session session.Session, verbosity toolVerbosity) []string {
+type thoughtVerbosity int
+
+const (
+	thoughtVerbosityLine thoughtVerbosity = iota
+	thoughtVerbosityPreview
+	thoughtVerbosityFull
+)
+
+func (v thoughtVerbosity) next() thoughtVerbosity {
+	return (v + 1) % 3
+}
+
+func renderMessages(m *Model) []string {
+	events := m.chatEvents()
 	userStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
 	agentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 	funcStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 	glam, _ := glamour.NewTermRenderer(
 		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(width),
+		glamour.WithWordWrap(m.subwidth),
 	)
 
-	events := slices.Collect(session.Events().All())
 	calls := make(map[string]*genai.FunctionCall)
 	responses := make(map[string]*genai.FunctionResponse)
 	for _, evt := range events {
@@ -73,7 +85,9 @@ func renderMessages(width int, session session.Session, verbosity toolVerbosity)
 			if part == nil {
 				continue
 			}
-			if part.Text != "" {
+			if part.Thought && part.Text != "" {
+				body += formatThoughtMessage(m, part.Text, evt.Partial)
+			} else if part.Text != "" {
 				out, err := glam.Render(part.Text)
 				if err != nil {
 					body += part.Text + "\n"
@@ -83,14 +97,14 @@ func renderMessages(width int, session session.Session, verbosity toolVerbosity)
 			}
 			if part.FunctionCall != nil {
 				r := part.FunctionCall
-				body += formatToolMessage(funcStyle, r, responses[r.ID], verbosity)
+				body += formatToolMessage(m, funcStyle, r, responses[r.ID])
 			}
 			if part.FunctionResponse != nil {
 				r := part.FunctionResponse
 				if r.ID != "" && calls[r.ID] != nil {
 					continue
 				}
-				body += formatStandaloneToolResponse(funcStyle, r, verbosity)
+				body += formatStandaloneToolResponse(m, funcStyle, r)
 			}
 		}
 		body = strings.TrimSuffix(body, "\n")
@@ -105,16 +119,43 @@ func renderMessages(width int, session session.Session, verbosity toolVerbosity)
 	return msgs
 }
 
-func formatToolMessage(style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, verbosity toolVerbosity) string {
-	extra := formatToolCall(call.Name, call.Args)
-	if response == nil {
-		if extra != "" {
-			extra += " "
+func formatThoughtMessage(m *Model, text string, streaming bool) string {
+	lines := toolLineCount(text)
+	marker := "✓"
+	if streaming {
+		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+		marker = frames[time.Now().UnixMilli()/100%int64(len(frames))]
+	}
+	body := fmt.Sprintf("%s thinking... %d lines", marker, lines)
+	if m.thoughtVerbosity != thoughtVerbosityLine && text != "" {
+		visible := text
+		if m.thoughtVerbosity == thoughtVerbosityPreview {
+			visible = recentLines(text, 10)
 		}
-		extra += "..."
-	} else if verbosity != toolVerbosityCompact {
+		body += "\n" + visible
+	}
+	return thoughtStyle.Render(body) + "\n"
+}
+
+func recentLines(text string, count int) string {
+	text = strings.TrimSuffix(text, "\n")
+	lines := strings.Split(text, "\n")
+	if len(lines) > count {
+		lines = lines[len(lines)-count:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse) string {
+	extra := formatToolCall(call.Name, call.Args)
+	if call.Name == "fs_write" {
+		extra = formatFSWriteCall(m, call.Args)
+	}
+	if response == nil {
+		extra = markToolPending(extra)
+	} else if m.toolVerbosity != toolVerbosityCompact {
 		output := formatToolResponse(response.Name, response.Response)
-		if verbosity == toolVerbosityPreview {
+		if m.toolVerbosity == toolVerbosityPreview {
 			output = previewToolOutput(output)
 		}
 		if extra != "" && output != "" {
@@ -125,12 +166,22 @@ func formatToolMessage(style lipgloss.Style, call *genai.FunctionCall, response 
 	return formatToolEntry(style, call.Name, extra)
 }
 
-func formatStandaloneToolResponse(style lipgloss.Style, response *genai.FunctionResponse, verbosity toolVerbosity) string {
-	if verbosity == toolVerbosityCompact {
+func markToolPending(extra string) string {
+	if first, rest, found := strings.Cut(extra, "\n"); found {
+		return first + " ...\n" + rest
+	}
+	if extra != "" {
+		extra += " "
+	}
+	return extra + "..."
+}
+
+func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {
+	if m.toolVerbosity == toolVerbosityCompact {
 		return formatToolEntry(style, response.Name, "")
 	}
 	output := formatToolResponse(response.Name, response.Response)
-	if verbosity == toolVerbosityPreview {
+	if m.toolVerbosity == toolVerbosityPreview {
 		output = previewToolOutput(output)
 	}
 	return formatToolEntry(style, response.Name, output)
@@ -177,6 +228,29 @@ func formatToolCall(name string, args map[string]any) string {
 		return strings.Join(formatted, "\n"+toolEntryIndent(name))
 	}
 	return formatSingleToolCall(name, args)
+}
+
+func formatFSWriteCall(m *Model, args map[string]any) string {
+	if requests, ok := toolObjects(args["requests"]); ok {
+		formatted := make([]string, 0, len(requests))
+		for _, request := range requests {
+			formatted = append(formatted, formatSingleFSWriteCall(m, request))
+		}
+		return strings.Join(formatted, "\n"+toolEntryIndent("fs_write"))
+	}
+	return formatSingleFSWriteCall(m, args)
+}
+
+func formatSingleFSWriteCall(m *Model, args map[string]any) string {
+	content := toolString(args["content"])
+	result := toolString(args["path"]) + toolInfoStyle.Render(fmt.Sprintf(":%d", toolLineCount(content)))
+	if m.thoughtVerbosity == thoughtVerbosityLine || content == "" {
+		return result
+	}
+	if m.thoughtVerbosity == thoughtVerbosityPreview {
+		content = recentLines(content, 10)
+	}
+	return result + "\n" + thoughtStyle.Render(content)
 }
 
 func formatSingleToolCall(name string, args map[string]any) string {

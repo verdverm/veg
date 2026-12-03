@@ -135,6 +135,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 		case "file":
 			d = le.dag.Host().Directory(suri.Path, dagger.HostDirectoryOpts{
+				Include:   []string{"*", "dagger.lock"},
 				Gitignore: true,
 				NoCache:   true,
 			})

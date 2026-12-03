@@ -1,0 +1,117 @@
+package tui
+
+import (
+	"slices"
+
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
+)
+
+// streamEventMsg carries transient SSE events onto the Bubble Tea UI thread.
+// Partials are accumulated separately for responsive display and retired when
+// their normal or interrupted terminal event arrives.
+type streamEventMsg struct {
+	sid   string
+	event *session.Event
+}
+
+func (m *Model) recordStreamEvent(sid string, event *session.Event) {
+	if sid == "" || sid != m.currSid || event == nil || event.ID == "" {
+		return
+	}
+	if !event.Partial {
+		delete(m.streamingEvents, event.ID)
+		if event.Interrupted && event.InvocationID != "" {
+			interrupted := make(map[string]struct{})
+			for id, partial := range m.streamingEvents {
+				if partial.InvocationID == event.InvocationID {
+					delete(m.streamingEvents, id)
+					interrupted[id] = struct{}{}
+				}
+			}
+			m.streamingOrder = slices.DeleteFunc(m.streamingOrder, func(id string) bool {
+				_, ok := interrupted[id]
+				return ok
+			})
+		}
+		return
+	}
+	if m.streamingEvents == nil {
+		m.streamingEvents = make(map[string]*session.Event)
+	}
+	if _, exists := m.streamingEvents[event.ID]; !exists {
+		m.streamingOrder = append(m.streamingOrder, event.ID)
+	}
+	m.streamingEvents[event.ID] = mergeStreamEvent(m.streamingEvents[event.ID], event)
+}
+
+func mergeStreamEvent(previous, delta *session.Event) *session.Event {
+	if previous == nil {
+		clone := *delta
+		if delta.Content != nil {
+			clone.Content = &genai.Content{Role: delta.Content.Role, Parts: slices.Clone(delta.Content.Parts)}
+		}
+		return &clone
+	}
+
+	merged := *delta
+	if delta.Content == nil {
+		merged.Content = previous.Content
+		return &merged
+	}
+	parts := slices.Clone(previousContentParts(previous))
+	for _, part := range delta.Content.Parts {
+		if part == nil {
+			continue
+		}
+		if part.Text != "" && len(parts) > 0 {
+			last := parts[len(parts)-1]
+			if last != nil && last.Text != "" && last.Thought == part.Thought && last.FunctionCall == nil && last.FunctionResponse == nil {
+				combined := *last
+				combined.Text += part.Text
+				parts[len(parts)-1] = &combined
+				continue
+			}
+		}
+		replaced := false
+		if part.FunctionCall != nil && part.FunctionCall.ID != "" {
+			for i, existing := range parts {
+				if existing != nil && existing.FunctionCall != nil && existing.FunctionCall.ID == part.FunctionCall.ID {
+					parts[i] = part
+					replaced = true
+					break
+				}
+			}
+		}
+		if !replaced {
+			parts = append(parts, part)
+		}
+	}
+	merged.Content = &genai.Content{Role: delta.Content.Role, Parts: parts}
+	return &merged
+}
+
+func previousContentParts(event *session.Event) []*genai.Part {
+	if event == nil || event.Content == nil {
+		return nil
+	}
+	return event.Content.Parts
+}
+
+func (m *Model) chatEvents() []*session.Event {
+	if m.session == nil {
+		return nil
+	}
+	events := slices.Collect(m.session.Events().All())
+	for _, id := range m.streamingOrder {
+		if event := m.streamingEvents[id]; event != nil {
+			events = append(events, event)
+		}
+	}
+	return events
+}
+
+func (m *Model) clearStreamEvents() {
+	m.streamingEvents = nil
+	m.streamingOrder = nil
+}

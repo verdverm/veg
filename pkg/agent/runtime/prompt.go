@@ -54,7 +54,7 @@ func (r *Runtime) NotifyPrompt(sessionID string) {
 
 func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 	for {
-		prompt, err := r.PromptQueue.ClaimNextPrompt(ctx, vegsession.ClaimPromptRequest{AppName: r.AppName, SessionID: sessionID})
+		prompts, err := r.PromptQueue.ClaimNextPrompts(ctx, vegsession.ClaimPromptRequest{AppName: r.AppName, SessionID: sessionID})
 		if err != nil {
 			if ctx.Err() == nil {
 				r.publishPrompt(sessionID, PromptUpdate{Err: err})
@@ -62,7 +62,7 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 			r.finishPrompts(sessionID)
 			return
 		}
-		if prompt == nil {
+		if len(prompts) == 0 {
 			r.sessionsMx.Lock()
 			s := r.sessions[sessionID]
 			if s != nil && s.PromptPending {
@@ -76,8 +76,10 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 			r.sessionsMx.Unlock()
 			return
 		}
-		r.publishPrompt(sessionID, PromptUpdate{Prompt: prompt})
-		r.executePrompt(ctx, prompt)
+		for _, prompt := range prompts {
+			r.publishPrompt(sessionID, PromptUpdate{Prompt: prompt})
+		}
+		r.executePrompt(ctx, prompts)
 		if ctx.Err() != nil {
 			r.finishPrompts(sessionID)
 			return

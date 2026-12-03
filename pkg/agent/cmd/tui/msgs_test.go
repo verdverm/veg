@@ -120,7 +120,7 @@ func TestRenderMessagesPairsCallAndResponse(t *testing.T) {
 		},
 	}
 
-	msgs := renderMessages(80, testSession{events: events}, toolVerbosityFull)
+	msgs := renderMessages(testRenderModel(events, toolVerbosityFull, thoughtVerbosityLine))
 	if len(msgs) != 1 {
 		t.Fatalf("renderMessages() returned %d messages, want 1", len(msgs))
 	}
@@ -140,7 +140,7 @@ func TestRenderMessagesLeavesPendingCallVisible(t *testing.T) {
 		}}),
 	}}
 
-	msgs := renderMessages(80, testSession{events: events}, toolVerbosityCompact)
+	msgs := renderMessages(testRenderModel(events, toolVerbosityCompact, thoughtVerbosityLine))
 	if len(msgs) != 1 || !strings.Contains(msgs[0], "README.md") || !strings.Contains(msgs[0], "...") {
 		t.Fatalf("renderMessages() did not render the pending call")
 	}
@@ -150,11 +150,13 @@ func TestToolVerbosity(t *testing.T) {
 	call := &genai.FunctionCall{Name: "exec", Args: map[string]any{"script": "printf hello"}}
 	response := &genai.FunctionResponse{Name: "exec", Response: map[string]any{"status": "ok", "stdout": "hello"}}
 
-	compact := formatToolMessage(lipgloss.NewStyle(), call, response, toolVerbosityCompact)
+	compactModel := testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine)
+	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response)
 	if strings.Contains(compact, "hello\n") || strings.Contains(compact, "stdout") {
 		t.Fatalf("compact output included the tool response")
 	}
-	full := formatToolMessage(lipgloss.NewStyle(), call, response, toolVerbosityFull)
+	fullModel := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
+	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response)
 	if !strings.Contains(full, "stdout") {
 		t.Fatalf("full output omitted the tool response")
 	}
@@ -170,11 +172,48 @@ func TestToolVerbosity(t *testing.T) {
 	}
 }
 
+func TestThoughtVerbosity(t *testing.T) {
+	text := "one\ntwo\nthree"
+	line := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine), text, false)
+	if !strings.Contains(line, "thinking... 3 lines") || strings.Contains(line, "one") {
+		t.Fatalf("line thought rendering = %q", line)
+	}
+	full := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityFull), text, false)
+	if !strings.Contains(full, "one\ntwo\nthree") {
+		t.Fatalf("full thought rendering = %q", full)
+	}
+	preview := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityPreview), "01\n02\n03\n04\n05\n06\n07\n08\n09\n10\n11\n12", false)
+	if strings.Contains(preview, "01") || strings.Contains(preview, "02") || !strings.Contains(preview, "03\n04\n05\n06\n07\n08\n09\n10\n11\n12") {
+		t.Fatalf("preview thought rendering = %q", preview)
+	}
+}
+
+func TestFSWriteContentVerbosity(t *testing.T) {
+	call := &genai.FunctionCall{Name: "fs_write", Args: map[string]any{"path": "notes.txt", "content": "one\ntwo\nthree"}}
+	line := formatToolMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine), lipgloss.NewStyle(), call, nil)
+	if !strings.Contains(line, "notes.txt") || !strings.Contains(line, ":3") || strings.Contains(line, "one") {
+		t.Fatalf("line fs_write rendering = %q", line)
+	}
+	full := formatToolMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityFull), lipgloss.NewStyle(), call, nil)
+	if !strings.Contains(full, "one\ntwo\nthree") || !strings.Contains(full, "notes.txt") || !strings.Contains(full, "...") {
+		t.Fatalf("full pending fs_write rendering = %q", full)
+	}
+}
+
 func TestPreviewToolOutputTruncates(t *testing.T) {
 	output := strings.Repeat("line\n", 20)
 	got := previewToolOutput(output)
 	if strings.Count(got, "line") != 12 || !strings.Contains(got, "output truncated") {
 		t.Fatalf("previewToolOutput() did not truncate to 12 lines")
+	}
+}
+
+func testRenderModel(events testEvents, tools toolVerbosity, thoughts thoughtVerbosity) *Model {
+	return &Model{
+		session:          testSession{events: events},
+		subwidth:         80,
+		toolVerbosity:    tools,
+		thoughtVerbosity: thoughts,
 	}
 }
 

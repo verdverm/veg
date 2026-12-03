@@ -12,15 +12,16 @@ import (
 	"google.golang.org/adk/v2/model/openaimodel"
 )
 
-// OpenAI returns an upstream OpenAI-compatible model using the Chat
-// Completions API against the given gateway base URL. Credentials live at
-// the gateway, so the API key here is only a placeholder unless the gateway
-// passes one through.
+// OpenAI returns an upstream OpenAI-compatible model using the Responses API
+// against the given gateway base URL. Responses exposes reasoning streams and
+// tool calls through one persistent response. Credentials live at the gateway,
+// so the API key here is only a placeholder unless the gateway passes one
+// through.
 func OpenAI(ctx context.Context, modelName, baseURL string) (model.LLM, error) {
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
 		APIKey:  apiKey,
 		BaseURL: baseURL,
-		API:     openaimodel.APIChatCompletions,
+		API:     openaimodel.APIResponses,
 	})
 }

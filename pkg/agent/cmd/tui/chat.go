@@ -177,9 +177,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.root.err = err
 				return m, nil
 			}
+			atBottom := m.viewport.AtBottom()
 			m.updateMessagesFromEvents()
 			m.updateChatStatus()
-			m.viewport.GotoBottom()
+			if atBottom {
+				m.viewport.GotoBottom()
+			}
 		}
 		return m, nil
 
@@ -233,6 +236,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keymap.verbosity):
 			m.root.toolVerbosity = m.root.toolVerbosity.next()
+			m.updateMessagesFromEvents()
+			m.updateChatStatus()
+			return m, nil
+
+		case key.Matches(msg, m.keymap.thoughtVerbosity):
+			m.root.thoughtVerbosity = m.root.thoughtVerbosity.next()
 			m.updateMessagesFromEvents()
 			m.updateChatStatus()
 			return m, nil
@@ -443,6 +452,7 @@ func (m *chatModel) HelpText() string {
   esc        back / blur input
   i          session info
   ctrl+o     cycle tool output: compact / preview / full
+  ctrl+T     cycle thinking and file content: line / preview / full
 
 Commands
   $chat [title]       create a session
@@ -562,7 +572,7 @@ func (m *chatModel) updateMessagesFromEvents() {
 		m.viewport.SetContent("")
 		return
 	}
-	messages := renderMessages(m.root.subwidth, m.root.session, m.root.toolVerbosity)
+	messages := renderMessages(m.root)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
 	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))
 }

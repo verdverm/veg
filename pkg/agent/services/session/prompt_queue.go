@@ -66,7 +66,7 @@ type PromptSession struct {
 // A single server owns execution; clients only enqueue and observe prompts.
 type PromptQueue interface {
 	EnqueuePrompt(context.Context, EnqueuePromptRequest) (*Prompt, error)
-	ClaimNextPrompt(context.Context, ClaimPromptRequest) (*Prompt, error)
+	ClaimNextPrompts(context.Context, ClaimPromptRequest) ([]*Prompt, error)
 	CompletePrompt(context.Context, CompletePromptRequest) error
 	FailPrompt(context.Context, FailPromptRequest) error
 	ListPrompts(context.Context, ListPromptsRequest) ([]*Prompt, error)
@@ -142,35 +142,41 @@ func isPromptRetryable(err error) bool {
 	return strings.Contains(text, "duplicate") || strings.Contains(text, "unique constraint") || strings.Contains(text, "database is locked") || strings.Contains(text, "database table is locked") || strings.Contains(text, "deadlock") || strings.Contains(text, "serialization")
 }
 
-func (s *databaseService) ClaimNextPrompt(ctx context.Context, req ClaimPromptRequest) (*Prompt, error) {
-	var claimed *Prompt
+func (s *databaseService) ClaimNextPrompts(ctx context.Context, req ClaimPromptRequest) ([]*Prompt, error) {
+	var claimed []*Prompt
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row storagePrompt
+		var rows []storagePrompt
 		query := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("app_name = ? AND session_id = ? AND status = ?", req.AppName, req.SessionID, PromptQueued)
 		if req.UserID != "" {
 			query = query.Where("user_id = ?", req.UserID)
 		}
-		result := query.Order("sequence ASC").Limit(1).Find(&row)
-		if result.Error != nil {
-			return result.Error
+		if err := query.Order("sequence ASC").Find(&rows).Error; err != nil {
+			return err
 		}
-		if result.RowsAffected == 0 {
+		if len(rows) == 0 {
 			return nil
 		}
+		ids := make([]string, len(rows))
+		for i := range rows {
+			ids[i] = rows[i].ID
+		}
 		now := time.Now().UTC()
-		updated := tx.Model(&storagePrompt{}).Where("id = ? AND status = ?", row.ID, PromptQueued).Updates(map[string]any{"status": PromptRunning, "started_at": now, "completed_at": nil, "error": ""})
+		updated := tx.Model(&storagePrompt{}).Where("id IN ? AND status = ?", ids, PromptQueued).Updates(map[string]any{"status": PromptRunning, "started_at": now, "completed_at": nil, "error": ""})
 		if updated.Error != nil {
 			return updated.Error
 		}
-		if updated.RowsAffected != 1 {
-			return nil
+		if updated.RowsAffected != int64(len(rows)) {
+			return fmt.Errorf("claimed %d of %d queued prompts", updated.RowsAffected, len(rows))
 		}
-		row.Status, row.StartedAt = PromptRunning, &now
-		claimed = promptFromStorage(&row)
+		claimed = make([]*Prompt, len(rows))
+		for i := range rows {
+			rows[i].Status, rows[i].StartedAt = PromptRunning, &now
+			claimed[i] = promptFromStorage(&rows[i])
+		}
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("claim prompt: %w", err)
+		return nil, fmt.Errorf("claim prompts: %w", err)
 	}
 	return claimed, nil
 }

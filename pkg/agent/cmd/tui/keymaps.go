@@ -155,7 +155,7 @@ var infoKeymapDefaults = infoKeymap{
 
 type chatKeymap struct {
 	back, focus, info, send, interrupt,
-	agent, model, environ, open, verbosity key.Binding
+	agent, model, environ, open, verbosity, thoughtVerbosity key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
@@ -169,7 +169,7 @@ func (k chatKeymap) ShortHelp() []key.Binding {
 func (k chatKeymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.send, k.interrupt, k.back, k.info, k.focus},
-		{k.agent, k.model, k.environ, k.open, k.verbosity},
+		{k.agent, k.model, k.environ, k.open, k.verbosity, k.thoughtVerbosity},
 	}
 }
 
@@ -218,5 +218,9 @@ var chatKeymapDefaults = chatKeymap{
 	verbosity: key.NewBinding(
 		key.WithKeys("ctrl+o"),
 		key.WithHelp("ctrl+o", "tool output"),
+	),
+	thoughtVerbosity: key.NewBinding(
+		key.WithKeys("ctrl+shift+t"),
+		key.WithHelp("ctrl+T", "thinking and file content"),
 	),
 }

@@ -168,6 +168,9 @@ func buildAgentWithPrompt(
 		Name:        agt.Name,
 		Model:       mdl,
 		Description: agt.Description,
+		GenerateContentConfig: &genai.GenerateContentConfig{
+			ThinkingConfig: &genai.ThinkingConfig{IncludeThoughts: true},
+		},
 		InstructionProvider: func(agent.ReadonlyContext) (string, error) {
 			return prompt, nil
 		},

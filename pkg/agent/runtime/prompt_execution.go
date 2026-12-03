@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,7 +21,8 @@ import (
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
 
-func (r *Runtime) executePrompt(parent context.Context, prompt *vegsession.Prompt) {
+func (r *Runtime) executePrompt(parent context.Context, prompts []*vegsession.Prompt) {
+	prompt := prompts[0]
 	runCtx, cancel := context.WithCancel(parent)
 	r.sessionsMx.Lock()
 	if s := r.sessions[prompt.SessionID]; s != nil {
@@ -37,18 +39,35 @@ func (r *Runtime) executePrompt(parent context.Context, prompt *vegsession.Promp
 	}()
 
 	var payload common.ChatPayload
-	runErr := json.Unmarshal(prompt.Payload, &payload)
+	var runErr error
+	texts := make([]string, 0, len(prompts))
+	for i, queued := range prompts {
+		var next common.ChatPayload
+		if err := json.Unmarshal(queued.Payload, &next); err != nil {
+			runErr = errors.Join(runErr, err)
+			break
+		}
+		if i == 0 {
+			payload = next
+		}
+		texts = append(texts, next.Text)
+	}
+	payload.Text = strings.Join(texts, "\n\n")
 	var invocations map[string]struct{}
+	var partials []*session.Event
 	if runErr == nil {
 		payload.User = prompt.UserID
 		payload.OnActivity = func(activity agents.Activity) {
 			r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt, Activity: &activity})
 		}
-		invocations, runErr = r.executeAgent(runCtx, prompt, &payload)
+		invocations, partials, runErr = r.executeAgent(runCtx, prompt, &payload)
 	}
 
 	if runCtx.Err() != nil {
 		repairCtx := context.WithoutCancel(runCtx)
+		if err := r.finalizeInterruptedPartials(repairCtx, prompt, partials); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("finalize interrupted partials: %w", err))
+		}
 		if err := r.finalizeInterruptedCalls(repairCtx, prompt, invocations); err != nil {
 			runErr = errors.Join(runErr, fmt.Errorf("finalize interrupted calls: %w", err))
 		}
@@ -58,44 +77,57 @@ func (r *Runtime) executePrompt(parent context.Context, prompt *vegsession.Promp
 	}
 
 	if runErr == nil {
-		if err := r.PromptQueue.CompletePrompt(context.WithoutCancel(parent), vegsession.CompletePromptRequest{AppName: prompt.AppName, UserID: prompt.UserID, SessionID: prompt.SessionID, PromptID: prompt.ID}); err != nil {
-			runErr = err
-		} else {
-			prompt.Status = vegsession.PromptCompleted
+		for _, queued := range prompts {
+			if err := r.PromptQueue.CompletePrompt(context.WithoutCancel(parent), vegsession.CompletePromptRequest{AppName: queued.AppName, UserID: queued.UserID, SessionID: queued.SessionID, PromptID: queued.ID}); err != nil {
+				runErr = errors.Join(runErr, err)
+			} else {
+				queued.Status = vegsession.PromptCompleted
+			}
 		}
 	}
 	if runErr != nil {
-		prompt.Status = vegsession.PromptFailed
-		prompt.Error = runErr.Error()
-		if err := r.PromptQueue.FailPrompt(context.WithoutCancel(parent), vegsession.FailPromptRequest{AppName: prompt.AppName, UserID: prompt.UserID, SessionID: prompt.SessionID, PromptID: prompt.ID, Error: runErr}); err != nil {
-			runErr = errors.Join(runErr, err)
+		for _, queued := range prompts {
+			if queued.Status == vegsession.PromptCompleted {
+				r.publishPrompt(queued.SessionID, PromptUpdate{Prompt: queued})
+				continue
+			}
+			queued.Status = vegsession.PromptFailed
+			queued.Error = runErr.Error()
+			if err := r.PromptQueue.FailPrompt(context.WithoutCancel(parent), vegsession.FailPromptRequest{AppName: queued.AppName, UserID: queued.UserID, SessionID: queued.SessionID, PromptID: queued.ID, Error: runErr}); err != nil {
+				runErr = errors.Join(runErr, err)
+			}
+			r.publishPrompt(queued.SessionID, PromptUpdate{Prompt: queued, Err: runErr})
 		}
-		r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt, Err: runErr})
 		return
 	}
-	r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt})
+	for _, queued := range prompts {
+		r.publishPrompt(queued.SessionID, PromptUpdate{Prompt: queued})
+	}
 }
 
 // executeAgent owns session/environment preparation and ADK execution. Queue
 // scheduling remains in runPrompts; both operate on Runtime-owned session state.
-func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, payload *common.ChatPayload) (map[string]struct{}, error) {
+func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, payload *common.ChatPayload) (map[string]struct{}, []*session.Event, error) {
 	prepared, err := common.PreparePrompt(ctx, r, payload)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	a, err := agents.BuildAgentWithSystemPrompt(prepared.Config, prepared.AgentName, prepared.ModelName, r.Models, nil, prepared.SystemPrompt, prepared.Session)
 	if err != nil {
-		return nil, fmt.Errorf("build agent %q: %w", prepared.AgentName, err)
+		return nil, nil, fmt.Errorf("build agent %q: %w", prepared.AgentName, err)
 	}
 	adkRunner, err := runner.New(runner.Config{AppName: r.AppName, Agent: a, SessionService: r.S})
 	if err != nil {
-		return nil, fmt.Errorf("initialize runner for %q: %w", a.Name(), err)
+		return nil, nil, fmt.Errorf("initialize runner for %q: %w", a.Name(), err)
 	}
 
 	invocations := make(map[string]struct{})
+	partials := make([]*session.Event, 0)
+	partialIndexes := make(map[string]int)
+	finalizedPartials := make(map[string]struct{})
 	var runErr error
 	userMessage := genai.NewContentFromText(payload.Text, genai.RoleUser)
-	for event, iterErr := range adkRunner.Run(ctx, payload.User, payload.Sid, userMessage, agent.RunConfig{StreamingMode: agent.StreamingModeNone}, runner.WithYieldUserMessage()) {
+	for event, iterErr := range adkRunner.Run(ctx, payload.User, payload.Sid, userMessage, agent.RunConfig{StreamingMode: agent.StreamingModeSSE}, runner.WithYieldUserMessage()) {
 		if iterErr != nil {
 			runErr = errors.Join(runErr, iterErr)
 			r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt, Err: iterErr})
@@ -107,9 +139,95 @@ func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, p
 		if event.InvocationID != "" {
 			invocations[event.InvocationID] = struct{}{}
 		}
+		if event.Partial {
+			if index, ok := partialIndexes[event.ID]; ok {
+				partials[index] = mergePartialEvent(partials[index], event)
+			} else {
+				partialIndexes[event.ID] = len(partials)
+				partials = append(partials, mergePartialEvent(nil, event))
+			}
+		} else {
+			finalizedPartials[event.ID] = struct{}{}
+		}
 		r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt, Event: event})
 	}
-	return invocations, runErr
+
+	partials = slices.DeleteFunc(partials, func(partial *session.Event) bool {
+		_, finalized := finalizedPartials[partial.ID]
+		return finalized
+	})
+
+	return invocations, partials, runErr
+}
+
+// finalizeInterruptedPartials stores the accumulated stream before the
+// terminal interrupted event finalizes it. Normal successful turns continue
+// to persist only their final responses.
+func (r *Runtime) finalizeInterruptedPartials(ctx context.Context, prompt *vegsession.Prompt, partials []*session.Event) error {
+	if len(partials) == 0 {
+		return nil
+	}
+	resp, err := r.S.Get(ctx, &session.GetRequest{AppName: prompt.AppName, UserID: prompt.UserID, SessionID: prompt.SessionID})
+	if err != nil {
+		return err
+	}
+	for _, partial := range partials {
+		event := *partial
+		event.Partial = true
+		event.Interrupted = false
+		event.TurnComplete = false
+		event.Timestamp = time.Now().UTC()
+		if err := r.S.AppendEvent(ctx, resp.Session, &event); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mergePartialEvent(previous, delta *session.Event) *session.Event {
+	if previous == nil {
+		clone := *delta
+		if delta.Content != nil {
+			clone.Content = &genai.Content{Role: delta.Content.Role, Parts: slices.Clone(delta.Content.Parts)}
+		}
+		return &clone
+	}
+
+	merged := *delta
+	if delta.Content == nil {
+		merged.Content = previous.Content
+		return &merged
+	}
+	parts := slices.Clone(previous.Content.Parts)
+	for _, part := range delta.Content.Parts {
+		if part == nil {
+			continue
+		}
+		if part.Text != "" && len(parts) > 0 {
+			last := parts[len(parts)-1]
+			if last != nil && last.Text != "" && last.Thought == part.Thought && last.FunctionCall == nil && last.FunctionResponse == nil {
+				combined := *last
+				combined.Text += part.Text
+				parts[len(parts)-1] = &combined
+				continue
+			}
+		}
+		replaced := false
+		if part.FunctionCall != nil && part.FunctionCall.ID != "" {
+			for i, existing := range parts {
+				if existing != nil && existing.FunctionCall != nil && existing.FunctionCall.ID == part.FunctionCall.ID {
+					parts[i] = part
+					replaced = true
+					break
+				}
+			}
+		}
+		if !replaced {
+			parts = append(parts, part)
+		}
+	}
+	merged.Content = &genai.Content{Role: delta.Content.Role, Parts: parts}
+	return &merged
 }
 
 type interruptedCallGroup struct {
@@ -138,6 +256,17 @@ func (r *Runtime) finalizeInterruptedCalls(ctx context.Context, prompt *vegsessi
 		}
 	}
 	groups := make(map[string]*interruptedCallGroup)
+	// A partial response also needs a terminal interrupted event when no tool
+	// call is pending. The event finalizes its persisted partial in place.
+	for _, event := range events {
+		if !event.Partial || (len(invocations) > 0 && !hasInvocation(invocations, event.InvocationID)) {
+			continue
+		}
+		key := event.InvocationID + "\x00" + event.Author + "\x00" + event.Branch + "\x00" + event.IsolationScope
+		if groups[key] == nil {
+			groups[key] = &interruptedCallGroup{invocationID: event.InvocationID, event: event}
+		}
+	}
 	for _, event := range events {
 		if event.Content == nil || (len(invocations) > 0 && !hasInvocation(invocations, event.InvocationID)) {
 			continue

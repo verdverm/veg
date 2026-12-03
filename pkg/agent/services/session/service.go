@@ -786,6 +786,10 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 				lastEvent.Timestamp = event.Timestamp
 				p := event.Partial
 				lastEvent.Partial = &p
+				if event.Interrupted {
+					lastEvent.TurnComplete = &event.TurnComplete
+					lastEvent.Interrupted = &event.Interrupted
+				}
 
 				if err := tx.Save(&lastEvent).Error; err != nil {
 					return fmt.Errorf("failed to update last event: %w", err)
@@ -817,15 +821,22 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 
 		// Create the new event record in the database.
 		if !merged {
-			// A final event from the same invocation finalizes any partial
-			// records the accumulator left behind: the persisted history keeps
-			// the terminal event, not the transient streaming views.
+			// Normal final responses replace their accumulated partials. An
+			// interruption has no completed model response to replace them, so
+			// preserve their content and mark it terminal.
 			if !event.Partial {
-				del := tx.Where("app_name = ? AND user_id = ? AND session_id = ? AND author = ? AND invocation_id = ? AND partial = ?",
-					sess.AppName(), sess.UserID(), sess.ID(), event.Author, event.InvocationID, true).
-					Delete(&storageEvent{})
-				if del.Error != nil {
-					return fmt.Errorf("failed to finalize partial events: %w", del.Error)
+				partials := tx.Where("app_name = ? AND user_id = ? AND session_id = ? AND author = ? AND invocation_id = ? AND partial = ?",
+					sess.AppName(), sess.UserID(), sess.ID(), event.Author, event.InvocationID, true)
+				if event.Interrupted {
+					updated := partials.Model(&storageEvent{}).Updates(map[string]any{"partial": false, "turn_complete": true, "interrupted": true})
+					if updated.Error != nil {
+						return fmt.Errorf("failed to finalize interrupted partial events: %w", updated.Error)
+					}
+				} else {
+					deleted := partials.Delete(&storageEvent{})
+					if deleted.Error != nil {
+						return fmt.Errorf("failed to finalize partial events: %w", deleted.Error)
+					}
 				}
 			}
 			storageEv, err := createStorageEvent(sess, event)
