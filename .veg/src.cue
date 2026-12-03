@@ -29,6 +29,9 @@ src: {
 		disk: env.#HostDir & {@env(src-dagger-disk), path: flags.dagger}
 		fork: env.#GitRepo & {@env(src-dagger-fork), url: "https://github.com/verdverm/dagger", ref: "patches"}
 	}
+	extern: {
+		disk: env.#HostDir & {@env(src-extern-disk), path: ".extern", gitignore: false}
+	}
 
 	// setup code base on flags and value
 	code: {@env(src-veg-curr), name: "code"}

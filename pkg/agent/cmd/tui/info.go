@@ -57,14 +57,11 @@ func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keymap.back):
 			m.root.clearSession()
 			m.root.updateCurrName("list")
-			cmd := m.root.runTick()
-			return m, cmd
+			return m, nil
 		case key.Matches(msg, m.keymap.chat):
 			m.root.updateCurrName("chat")
 			m.root.updateRootTitle()
-			m.root.chat.updateMessagesFromEvents()
-			cmd := m.root.runTick()
-			return m, cmd
+			return m, nil
 		case key.Matches(msg, m.keymap.next):
 			m.activeTab = min(m.activeTab+1, len(m.Tabs)-1)
 			m.renderTab()

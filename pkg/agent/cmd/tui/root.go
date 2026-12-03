@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
@@ -26,13 +27,9 @@ type (
 
 const rootLayerHeader = "header"
 
-// redrawMsg is sent from the agent-event goroutine through the bubbletea
-// program so that new messages/events are rendered on the UI thread.
-type redrawMsg struct{}
-
 // activityMsg carries a session activity update (env creation, context
 // loading, ...) to the TUI. This is separate from chat streaming, which
-// arrives via redrawMsg from the runtime session subscription.
+// arrives via sessionUpdatesMsg from the runtime session subscription.
 type activityMsg struct {
 	agents.Activity
 }
@@ -94,9 +91,16 @@ type Model struct {
 	currEnv    string
 	currDir    string
 
-	// program is set by the cmd layer before p.Run(), enabling Send from
-	// background goroutines (see sendRedraw)
+	// program is set by the cmd layer before p.Run(), enabling Send from the
+	// session subscription's batching goroutine.
 	program *tea.Program
+
+	// Asynchronous database request state. Revisions prevent stale results
+	// from replacing a newer session snapshot or queue state.
+	sessionRevision    uint64
+	sessionLoadPending bool
+	sessionLoadAgain   bool
+	queueRevision      uint64
 
 	// Read-only cache of server-owned queue state for the selected session.
 	queueCount     int
@@ -106,17 +110,9 @@ type Model struct {
 }
 
 // SetProgram wires the running tea.Program into the model. Must be called
-// before p.Run() so background goroutines can push redrawMsg values.
+// before p.Run() so the subscription goroutine can push update batches.
 func (m *Model) SetProgram(p *tea.Program) {
 	m.program = p
-}
-
-// sendRedraw asks the bubbletea event loop for an Update/View cycle so that
-// freshly loaded session data gets rendered. Safe to call from goroutines.
-func (m *Model) sendRedraw() {
-	if m.program != nil {
-		m.program.Send(redrawMsg{})
-	}
 }
 
 var views = []string{"list", "chat", "info"}
@@ -209,24 +205,81 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.dialogs.close()
 		return m, nil
 
-	case streamEventMsg:
-		m.recordStreamEvent(msg.sid, msg.event)
-		if m.chat != nil && m.currName == "chat" {
+	case sessionUpdatesMsg:
+		if msg.sid != m.currSid {
+			return m, nil
+		}
+		for _, event := range msg.events {
+			m.recordStreamEvent(msg.sid, event)
+		}
+		if m.chat != nil {
+			if msg.activity != nil {
+				_, _ = m.chat.Update(activityMsg{Activity: *msg.activity})
+			}
+			if len(msg.events) > 0 && m.currName == "chat" {
+				atBottom := m.chat.viewport.AtBottom()
+				m.chat.updateMessagesFromEvents()
+				if atBottom {
+					m.chat.viewport.GotoBottom()
+				}
+			}
+		}
+		if len(msg.errs) > 0 {
+			m.err = errors.Join(msg.errs...)
+		}
+		var cmds []tea.Cmd
+		if msg.terminal {
+			cmds = append(cmds, m.requestSessionLoad(msg.sid))
+		}
+		if msg.queueDirty {
+			cmds = append(cmds, m.refreshQueueStateCmd(msg.sid))
+		}
+		return m, tea.Batch(cmds...)
+
+	case sessionLoadedMsg:
+		if msg.sid != m.currSid || msg.revision != m.sessionRevision {
+			return m, nil
+		}
+		m.sessionLoadPending = false
+		if msg.err != nil {
+			m.err = msg.err
+			return m, nil
+		}
+		if err := m.setSession(msg.session); err != nil {
+			m.err = err
+			return m, nil
+		}
+		if m.chat != nil {
 			atBottom := m.chat.viewport.AtBottom()
+			m.chat.updateChatStatus()
 			m.chat.updateMessagesFromEvents()
 			if atBottom {
 				m.chat.viewport.GotoBottom()
 			}
 		}
+		if m.sessionLoadAgain {
+			m.sessionLoadAgain = false
+			return m, m.requestSessionLoad(msg.sid)
+		}
 		return m, nil
 
-	// This is needed so that ticks act like intervals and we have a polling sync like mechanism
+	case queueStateMsg:
+		if msg.sid != m.currSid || msg.revision != m.queueRevision {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.err = msg.err
+			return m, nil
+		}
+		m.applyQueueState(msg.prompts)
+		if m.chat != nil {
+			m.chat.updateChatStatus()
+		}
+		return m, nil
+
+	// Keep a lightweight frame clock for spinners. Message content is rebuilt
+	// only by session updates, not by this tick.
 	case TickMsg:
-		// Return your Every command again to loop.
-		//
-		// The tick supplements redrawMsg values sent by agent-event
-		// goroutines, keeping periodic redraws alive without direct model
-		// mutation from those goroutines.
 		tickCmd = m.runTick()
 
 	case tea.WindowSizeMsg:
@@ -271,7 +324,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.msg = "session create failed: " + err.Error()
 				}
 				if m.chat != nil {
-					m.chat.refresh()
+					mainCmd = m.chat.refresh()
 				}
 				m.chat.textarea.Focus()
 				return m, tea.Sequence(mainCmd)
@@ -312,7 +365,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// all remaining messages (TickMsg, redrawMsg, ...) are forwarded to
+	// all remaining messages (TickMsg, WindowSizeMsg, ...) are forwarded to
 	// the current view so it can re-render, and tickCmd is returned so the
 	// periodic redraw loop keeps running
 	m.currDims()
@@ -394,6 +447,9 @@ func (m *Model) View() tea.View {
 
 	view.OnMouse = func(msg tea.MouseMsg) tea.Cmd {
 		return func() tea.Msg {
+			if _, ok := msg.(tea.MouseReleaseMsg); ok && m.isSelecting {
+				return msg
+			}
 			mouse := msg.Mouse()
 			if id := comp.Hit(mouse.X, mouse.Y).ID(); id != "" {
 				return LayerHitMsg{ID: id, Mouse: msg}
@@ -475,6 +531,10 @@ func (m *Model) clearSession() {
 	}
 	m.queueCount = 0
 	m.activePromptID = ""
+	m.sessionRevision++
+	m.sessionLoadPending = false
+	m.sessionLoadAgain = false
+	m.queueRevision++
 	m.err = nil
 	m.msg = ""
 	m.currSid = ""
@@ -553,13 +613,23 @@ func (m *Model) createSession() error {
 	return m.setSession(session)
 }
 
-func (m *Model) loadSession(sid string) error {
-	session, err := common.SessionGet(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, sid)
-	if err != nil {
-		m.err = err
-		return err
+// requestSessionLoad coalesces terminal-event reconciliation to one database
+// read at a time. A second request made while loading causes one follow-up.
+func (m *Model) requestSessionLoad(sid string) tea.Cmd {
+	if sid == "" {
+		return nil
 	}
-	return m.setSession(session)
+	if m.sessionLoadPending {
+		m.sessionLoadAgain = true
+		return nil
+	}
+	m.sessionLoadPending = true
+	m.sessionRevision++
+	revision := m.sessionRevision
+	return func() tea.Msg {
+		sess, err := common.SessionGet(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, sid)
+		return sessionLoadedMsg{sid: sid, revision: revision, session: sess, err: err}
+	}
 }
 
 // sendResultMsg is returned on the bubbletea event loop when an async
@@ -617,7 +687,6 @@ func (m *Model) setSession(session session.Session) error {
 	m.session = session
 	m.currSid = session.ID()
 	m.subscribeSession(session.ID())
-	m.refreshQueueState()
 
 	state := maps.Collect(session.State().All())
 
@@ -676,35 +745,63 @@ func (m *Model) subscribeSession(sid string) {
 	m.promptSub = m.AR.SubscribeSession(sid)
 	sub := m.promptSub
 	go func() {
+		ticker := time.NewTicker(time.Second / 120)
+		defer ticker.Stop()
+
+		var batch sessionUpdatesMsg
+		var pending bool
+		promptStatuses := make(map[string]vegsession.PromptStatus)
+		flush := func() {
+			if pending && m.program != nil {
+				m.program.Send(batch)
+			}
+			batch = sessionUpdatesMsg{}
+			pending = false
+		}
 		for {
 			select {
 			case <-sub.Done():
 				return
 			case update := <-sub.Updates:
-				if update.Event != nil && m.program != nil {
-					m.program.Send(streamEventMsg{sid: sid, event: update.Event})
+				if !pending {
+					batch = sessionUpdatesMsg{sid: sid}
+					pending = true
 				}
-				if update.Activity != nil && m.program != nil {
-					m.program.Send(activityMsg{Activity: *update.Activity})
+				if update.Event != nil {
+					batch.events = append(batch.events, update.Event)
+					batch.terminal = batch.terminal || !update.Event.Partial
 				}
-				if update.Err != nil && m.program != nil {
-					m.program.Send(errMsg(update.Err))
+				if update.Activity != nil {
+					activity := *update.Activity
+					batch.activity = &activity
 				}
-				m.sendRedraw()
+				if update.Err != nil {
+					batch.errs = append(batch.errs, update.Err)
+				}
+				if update.Prompt != nil && promptStatuses[update.Prompt.ID] != update.Prompt.Status {
+					promptStatuses[update.Prompt.ID] = update.Prompt.Status
+					batch.queueDirty = true
+				}
+			case <-ticker.C:
+				flush()
 			}
 		}
 	}()
 }
 
-func (m *Model) refreshQueueState() {
-	if m.currSid == "" {
-		return
+func (m *Model) refreshQueueStateCmd(sid string) tea.Cmd {
+	if sid == "" {
+		return nil
 	}
-	prompts, err := m.AR.GetPromptQueue().ListPrompts(m.R.Ctx, vegsession.ListPromptsRequest{AppName: m.AR.AppName, UserID: consts.VEG_DEFAULT_USER, SessionID: m.currSid})
-	if err != nil {
-		m.err = err
-		return
+	m.queueRevision++
+	revision := m.queueRevision
+	return func() tea.Msg {
+		prompts, err := m.AR.GetPromptQueue().ListPrompts(m.R.Ctx, vegsession.ListPromptsRequest{AppName: m.AR.AppName, UserID: consts.VEG_DEFAULT_USER, SessionID: sid})
+		return queueStateMsg{sid: sid, revision: revision, prompts: prompts, err: err}
 	}
+}
+
+func (m *Model) applyQueueState(prompts []*vegsession.Prompt) {
 	m.queueCount = 0
 	m.activePromptID = ""
 	for _, prompt := range prompts {

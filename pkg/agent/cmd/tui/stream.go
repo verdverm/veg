@@ -3,16 +3,36 @@ package tui
 import (
 	"slices"
 
+	"github.com/verdverm/veg/pkg/agent/agents"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
-// streamEventMsg carries transient SSE events onto the Bubble Tea UI thread.
-// Partials are accumulated separately for responsive display and retired when
-// their normal or interrupted terminal event arrives.
-type streamEventMsg struct {
-	sid   string
-	event *session.Event
+// sessionUpdatesMsg carries a frame's worth of agent updates onto the Bubble
+// Tea UI thread. Database reconciliation is requested separately for terminal
+// events, keeping partial SSE updates on the in-memory rendering path.
+type sessionUpdatesMsg struct {
+	sid        string
+	events     []*session.Event
+	activity   *agents.Activity
+	errs       []error
+	terminal   bool
+	queueDirty bool
+}
+
+type sessionLoadedMsg struct {
+	sid      string
+	revision uint64
+	session  session.Session
+	err      error
+}
+
+type queueStateMsg struct {
+	sid      string
+	revision uint64
+	prompts  []*vegsession.Prompt
+	err      error
 }
 
 func (m *Model) recordStreamEvent(sid string, event *session.Event) {

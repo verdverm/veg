@@ -182,8 +182,8 @@ var chatKeymapDefaults = chatKeymap{
 		key.WithHelp("i", "info"),
 	),
 	focus: key.NewBinding(
-		key.WithKeys("enter"),
-		key.WithHelp("enter", "focus input"),
+		key.WithKeys("tab", "enter"),
+		key.WithHelp("tab/enter", "focus input"),
 	),
 	back: key.NewBinding(
 		key.WithKeys("esc"),

@@ -51,6 +51,9 @@ ctr: {
 			// add veg late (not in dev), because it changes frequently
 			root.veg.File.linux,
 
+			// add .extern dir when local
+			env.Dir & {path: "/work/.extern", source: root.src.extern.disk},
+
 			// config / env stuff
 			// _packs.tool.k8s.kind.config,
 			// going to switch to k3d / k3s

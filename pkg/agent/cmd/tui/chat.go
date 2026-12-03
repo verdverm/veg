@@ -10,7 +10,6 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/agent/config"
@@ -26,7 +25,6 @@ type chatModel struct {
 	userStyle  lipgloss.Style
 	agentStyle lipgloss.Style
 	funcStyle  lipgloss.Style
-	markglam   *glamour.TermRenderer
 	chatStatus string
 
 	// current session activity (env setup, context loading, ...), separate
@@ -78,11 +76,6 @@ Type a message and press Enter to send.`)
 
 	// ta.KeyMap.InsertNewline.SetEnabled(false)
 
-	glam, _ := glamour.NewTermRenderer(
-		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(width),
-	)
-
 	return &chatModel{
 		root:       root,
 		keymap:     chatKeymapDefaults,
@@ -91,7 +84,6 @@ Type a message and press Enter to send.`)
 		userStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
 		agentStyle: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
 		funcStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
-		markglam:   glam,
 	}
 }
 
@@ -172,46 +164,21 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	}
 
-	glam, _ := glamour.NewTermRenderer(
-		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(m.viewport.Width()),
-	)
-	m.markglam = glam
-
-	if m.root.session != nil {
-		m.root.updateRootTitle()
-		m.updateMessagesFromEvents()
-	}
-
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.resizeViewport()
 		m.viewport.SetWidth(m.root.subwidth)
 		m.textarea.SetWidth(m.root.subwidth)
+		m.updateMessagesFromEvents()
 
-	case redrawMsg:
-		m.root.refreshQueueState()
-		// an agent event arrived (sent by the event goroutine). Reload the
-		// session and re-render here, on the UI thread, so the new message
-		// shows up without a resize or tick.
-		if m.root.session != nil {
-			err := m.root.loadSession(m.root.currSid)
-			if err != nil {
-				m.root.err = err
-				return m, nil
-			}
-			atBottom := m.viewport.AtBottom()
+	case TickMsg:
+		if len(m.root.streamingEvents) > 0 {
 			m.updateMessagesFromEvents()
-			m.updateChatStatus()
-			if atBottom {
-				m.viewport.GotoBottom()
-			}
 		}
-		return m, nil
 
 	case activityMsg:
 		// session activity update (env setup, context loading, ...), shown
-		// as a status line. Separate from redrawMsg/chat streaming: this
+		// as a status line. Separate from sessionUpdatesMsg streaming: this
 		// never touches the message viewport.
 		if msg.Err != nil {
 			m.activity = activityErrStyle.Render("✗ " + msg.Message + ": " + msg.Err.Error())
@@ -235,12 +202,13 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.sess.LastPrompt != nil {
 			m.root.msg = "prompt queued: " + msg.sess.LastPrompt.ID
 		}
-		m.root.refreshQueueState()
 
-		// The turn started, refresh to show the user message. Return a command
-		// instead of calling Program.Send from this update handler: Send blocks
-		// until the event loop receives, which deadlocks the handler itself.
-		return m, func() tea.Msg { return redrawMsg{} }
+		// Reconcile the persisted user message and queue asynchronously. Agent
+		// deltas continue to arrive through the coalesced session subscription.
+		return m, tea.Batch(
+			m.root.requestSessionLoad(m.root.currSid),
+			m.root.refreshQueueStateCmd(m.root.currSid),
+		)
 
 	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
@@ -250,7 +218,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if err := m.root.AR.InterruptPrompt(m.root.currSid); err != nil {
 					m.root.err = err
 				} else {
-					m.root.msg = "agent interrupt requested"
+					m.root.msg = ""
 				}
 				m.activity = ""
 				m.textarea.Focus()
@@ -429,6 +397,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				// chat message
 				default:
 					if m.root.session != nil {
+						m.root.err = nil
 
 						// sending first message, async: SessionChat blocks
 						// (lazy environ setup, LLM turn), never call it on
@@ -437,10 +406,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.root.msg = lines[0]
 						sendCmd := m.root.sendMessage(content)
 
-						// try to get the UI to refresh
-						m.textarea.Blur()
-
 						m.textarea.Reset()
+						m.viewport.GotoBottom()
 
 						return m, sendCmd
 					} else {
@@ -479,7 +446,7 @@ func (m *chatModel) HelpText() string {
 	return `Chat
   alt+enter  send message
   ctrl+x     interrupt agent and cancel requests
-  enter      focus input
+  tab/enter  focus input
   esc        back / blur input
   home       scroll to first message
   end        scroll to latest message
@@ -521,12 +488,14 @@ func (m *chatModel) applyTheme(isDark bool) {
 	m.textarea.SetStyles(styles)
 }
 
-func (m *chatModel) refresh() {
-	m.root.loadSession(m.root.currSid)
+func (m *chatModel) refresh() tea.Cmd {
 	m.root.updateRootTitle()
 	m.updateChatStatus()
-	m.updateMessagesFromEvents()
 	m.viewport.GotoBottom()
+	return tea.Batch(
+		m.root.requestSessionLoad(m.root.currSid),
+		m.root.refreshQueueStateCmd(m.root.currSid),
+	)
 }
 
 func (m *chatModel) updateChatStatus() {
