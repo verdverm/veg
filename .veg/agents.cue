@@ -10,7 +10,7 @@ embeds: embed & {@agentic(embed)}
 
 defaults: {
 	agent:   "coding_assist"
-	model:   "primary"
+	model:   "qwen-flash"
 	environ: "agent"
 } @agentic(defaults)
 
@@ -18,7 +18,7 @@ agents: [string]~(n,_): {
 	@agentic(agent)
 
 	name:        string | *n
-	model:       string | *"primary"
+	model:       string | *"qwen-flash"
 	description: string
 	promptFiles: [...string]
 	// globalInstruction: string
