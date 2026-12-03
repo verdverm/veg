@@ -21,7 +21,6 @@ type chatModel struct {
 	keymap chatKeymap
 
 	// model specific
-	chatStyle  lipgloss.Style
 	viewport   viewport.Model
 	textarea   textarea.Model
 	userStyle  lipgloss.Style
@@ -35,13 +34,17 @@ type chatModel struct {
 	activity string
 }
 
-const CHAT_HEIGHT_TRIM_LENGTH = 6
-const CHAT_INPUT_HEIGHT = 8
+const (
+	CHAT_INPUT_MIN_HEIGHT = 1
+	CHAT_INPUT_MAX_HEIGHT = 10
+)
 
 const (
 	chatLayerMessages = "chat.messages"
 	chatLayerStatus   = "chat.status"
+	chatLayerError    = "chat.error"
 	chatLayerInput    = "chat.input"
+	chatLayerInfo     = "chat.info"
 )
 
 func initialChatModel(root *Model) *chatModel {
@@ -53,8 +56,10 @@ func initialChatModel(root *Model) *chatModel {
 	ta.Prompt = "┃ "
 
 	ta.SetWidth(width)
-	ta.SetHeight(CHAT_INPUT_HEIGHT)
-	ta.DynamicHeight = false
+	ta.MinHeight = CHAT_INPUT_MIN_HEIGHT
+	ta.MaxHeight = CHAT_INPUT_MAX_HEIGHT
+	ta.DynamicHeight = true
+	ta.SetHeight(CHAT_INPUT_MIN_HEIGHT)
 
 	taStyles := textarea.DefaultStyles(root.isDark)
 	// Remove cursor line styling.
@@ -62,7 +67,7 @@ func initialChatModel(root *Model) *chatModel {
 	ta.SetStyles(taStyles)
 
 	ta.ShowLineNumbers = false
-	vh := height - ta.Height() - CHAT_HEIGHT_TRIM_LENGTH
+	vh := height - ta.Height()
 
 	vp := viewport.New(viewport.WithWidth(width), viewport.WithHeight(vh))
 	vp.SetContent(`Welcome to the chat room!
@@ -79,7 +84,6 @@ Type a message and press Enter to send.`)
 	)
 
 	return &chatModel{
-		chatStyle:  lipgloss.NewStyle().BorderTopForeground(lipgloss.Color("4")).BorderTop(true),
 		root:       root,
 		keymap:     chatKeymapDefaults,
 		textarea:   ta,
@@ -98,10 +102,23 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		m.textarea.Prompt = "┃ "
 	}
 
-	msgs := lipgloss.NewLayer(m.chatStyle.Render(m.viewport.View())).ID(chatLayerMessages)
-	status := lipgloss.NewLayer("\n" + m.root.msg + "\n\n" + m.activity + "\n" + m.chatStatus).ID(chatLayerStatus)
-	input := lipgloss.NewLayer(m.textarea.View()).ID(chatLayerInput)
-	return stackLayers(msgs, status, input)
+	m.resizeViewport()
+
+	layers := []*lipgloss.Layer{
+		lipgloss.NewLayer(m.viewport.View()).ID(chatLayerMessages),
+	}
+	if status := m.statusText(); status != "" {
+		layers = append(layers, lipgloss.NewLayer(status).ID(chatLayerStatus))
+	}
+	if m.root.err != nil {
+		err := activityErrStyle.Render(m.root.err.Error())
+		layers = append(layers, lipgloss.NewLayer(err).ID(chatLayerError))
+	}
+	layers = append(layers, lipgloss.NewLayer(m.textarea.View()).ID(chatLayerInput))
+	if m.chatStatus != "" {
+		layers = append(layers, lipgloss.NewLayer(m.chatStatus).ID(chatLayerInfo))
+	}
+	return stackLayers(layers...)
 }
 
 func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
@@ -143,10 +160,16 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		vpCmd tea.Cmd
 	)
 
-	if m.textarea.Focused() {
-		m.textarea, tiCmd = m.textarea.Update(msg)
-	} else {
-		m.viewport, vpCmd = m.viewport.Update(msg)
+	endpointKey := false
+	if keyMsg, ok := msg.(tea.KeyPressMsg); ok {
+		endpointKey = key.Matches(keyMsg, m.keymap.home) || key.Matches(keyMsg, m.keymap.end)
+	}
+	if !endpointKey {
+		if m.textarea.Focused() {
+			m.textarea, tiCmd = m.textarea.Update(msg)
+		} else {
+			m.viewport, vpCmd = m.viewport.Update(msg)
+		}
 	}
 
 	glam, _ := glamour.NewTermRenderer(
@@ -162,7 +185,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.viewport.SetHeight(m.root.subheight - m.textarea.Height() - CHAT_HEIGHT_TRIM_LENGTH)
+		m.resizeViewport()
 		m.viewport.SetWidth(m.root.subwidth)
 		m.textarea.SetWidth(m.root.subwidth)
 
@@ -244,6 +267,14 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.root.thoughtVerbosity = m.root.thoughtVerbosity.next()
 			m.updateMessagesFromEvents()
 			m.updateChatStatus()
+			return m, nil
+
+		case key.Matches(msg, m.keymap.home):
+			m.viewport.GotoTop()
+			return m, nil
+
+		case key.Matches(msg, m.keymap.end):
+			m.viewport.GotoBottom()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.info):
@@ -450,6 +481,8 @@ func (m *chatModel) HelpText() string {
   ctrl+x     interrupt agent and cancel requests
   enter      focus input
   esc        back / blur input
+  home       scroll to first message
+  end        scroll to latest message
   i          session info
   ctrl+o     cycle tool output: compact / preview / full
   ctrl+T     cycle thinking and file content: line / preview / full
@@ -564,7 +597,32 @@ func (m *chatModel) updateChatStatus() {
 	if m.root.activePromptID != "" {
 		queue += " active:" + m.root.activePromptID
 	}
-	m.chatStatus = lipgloss.JoinHorizontal(lipgloss.Top, " ", title, " | ", agent, " | ", model, " | ", envName, " | ", dirName, " | ", queue) + "\n"
+	m.chatStatus = lipgloss.JoinHorizontal(lipgloss.Top, " ", title, " | ", agent, " | ", model, " | ", envName, " | ", dirName, " | ", queue)
+}
+
+func (m *chatModel) statusText() string {
+	parts := make([]string, 0, 2)
+	if m.root.msg != "" {
+		parts = append(parts, m.root.msg)
+	}
+	if m.activity != "" {
+		parts = append(parts, m.activity)
+	}
+	return strings.Join(parts, " | ")
+}
+
+func (m *chatModel) resizeViewport() {
+	height := m.root.subheight - m.textarea.Height()
+	if status := m.statusText(); status != "" {
+		height -= lipgloss.Height(status)
+	}
+	if m.root.err != nil {
+		height--
+	}
+	if m.chatStatus != "" {
+		height -= lipgloss.Height(m.chatStatus)
+	}
+	m.viewport.SetHeight(max(0, height))
 }
 
 func (m *chatModel) updateMessagesFromEvents() {

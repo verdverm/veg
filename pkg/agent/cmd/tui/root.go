@@ -156,6 +156,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		m.curr = vm
 	case "chat":
 		vm := initialChatModel(m)
+		vm.updateChatStatus()
 		m.chat = vm
 		m.curr = vm
 	default:
@@ -321,34 +322,37 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) View() tea.View {
-	// header row
-	var first string
-	switch m.currName {
-	case "list":
-		first = "sessions"
-	case "chat", "info":
-		if m.currTitle != "" {
-			first = m.currTitle
-		} else if m.currSessTitle != "" {
-			first = m.currSessTitle
-		} else if m.currSid != "" {
-			first = m.currSid
+	headerH := 0
+	var headerLayer *lipgloss.Layer
+	if m.currName != "chat" {
+		var first string
+		switch m.currName {
+		case "list":
+			first = "sessions"
+		case "info":
+			if m.currTitle != "" {
+				first = m.currTitle
+			} else if m.currSessTitle != "" {
+				first = m.currSessTitle
+			} else if m.currSid != "" {
+				first = m.currSid
+			}
+
+		default:
+			first = "error, unknown view: " + m.currName
 		}
 
-	default:
-		first = "error, unknown view: " + m.currName
+		first = m.currStyle.Render(first)
+
+		err := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render("ok")
+		if m.err != nil {
+			err = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(m.err.Error())
+		}
+
+		header := lipgloss.JoinHorizontal(lipgloss.Top, err, " | ", first)
+		headerLayer = lipgloss.NewLayer(header).ID(rootLayerHeader)
+		headerH = lipgloss.Height(header)
 	}
-
-	first = m.currStyle.Render(first)
-
-	err := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render("ok")
-	if m.err != nil {
-		err = lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(m.err.Error())
-	}
-
-	header := lipgloss.JoinHorizontal(lipgloss.Top, err, " | ", first)
-	headerLayer := lipgloss.NewLayer(header).ID(rootLayerHeader)
-	headerH := lipgloss.Height(header)
 
 	var viewLayers []*lipgloss.Layer
 	if provider, ok := m.curr.(layerProvider); ok {
@@ -358,12 +362,18 @@ func (m *Model) View() tea.View {
 	}
 	container := lipgloss.NewLayer("", viewLayers...).Y(headerH)
 
-	root := lipgloss.NewLayer("", headerLayer, container)
+	rootLayers := []*lipgloss.Layer{container}
+	if headerLayer != nil {
+		rootLayers = append([]*lipgloss.Layer{headerLayer}, rootLayers...)
+	}
+	root := lipgloss.NewLayer("", rootLayers...)
 
 	dialogLayer := m.dialogs.layer(m.width, m.height)
 	if dialogLayer != nil {
 		// consume-all parity: only the dialog layer is hittable while open
-		headerLayer.ID("")
+		if headerLayer != nil {
+			headerLayer.ID("")
+		}
 		for _, l := range viewLayers {
 			l.ID("")
 		}
