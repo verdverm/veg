@@ -2,13 +2,12 @@ We are working on a large port and refactor, read AGENTS.md and NOTES.md for con
 
 ## Next
 
-- [ ] (agent): change system prompt construction
-  - only construct once at beginning
-  - AGENTS.md loads should look like file reads
-- [ ] (agent): rework tools
-  - make sure read has start/end lines
-  - no cache
-- [ ] rework actual prompts, remove old stuff, cleanup
+
+- [ ] remove header line, all rich info towards bottom / on either side of the textarea input - tbd what goes where
+- [ ] error text lost red color in TUI, unknown model doesn't stand out
+- [ ] dialog real implementations
+- [ ] token usage, timing, other rich info 
+- [ ] +/- numbers on fs_edit should be green/red
 
 ## Tasks
 
@@ -47,6 +46,10 @@ Major side quests:
 - [ ] Docs and examples rework (after the new developer experience is solidified)
 - [ ] README Examples section (use details to start most collapsed)
 - [ ] subcontainer list / config; commands can say which they need to operate, only those checked / started
+
+Uncategorized:
+
+- [ ] host and none env, appropriate tool swaps
 
 ## Change tools and system prompt construction
 
