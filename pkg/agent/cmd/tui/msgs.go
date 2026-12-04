@@ -9,6 +9,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
@@ -71,6 +72,7 @@ func renderMessages(m *Model) []string {
 	msgs := make([]string, 0, len(events))
 	for i, evt := range events {
 		pos := fmt.Sprintf("[%d]", i)
+		complete := !evt.Partial
 
 		var author, body string
 		if evt.Author == "user" {
@@ -97,7 +99,11 @@ func renderMessages(m *Model) []string {
 			}
 			if part.FunctionCall != nil {
 				r := part.FunctionCall
-				body += formatToolMessage(m, funcStyle, r, responses[r.ID])
+				response := responses[r.ID]
+				if response == nil {
+					complete = false
+				}
+				body += formatToolMessage(m, funcStyle, r, response)
 			}
 			if part.FunctionResponse != nil {
 				r := part.FunctionResponse
@@ -112,19 +118,85 @@ func renderMessages(m *Model) []string {
 			continue
 		}
 
+		messageInfo := ""
+		if evt.Author != "user" {
+			messageInfo = formatAgentMessageInfo(m, events, i, complete)
+		}
 		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
+		if messageInfo != "" {
+			msg += "  " + messageInfo + "\n"
+		}
 		msgs = append(msgs, msg)
 	}
 
 	return msgs
 }
 
+func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
+	evt := events[index]
+	marker := iconCheck
+	if !complete {
+		marker = "…"
+		if m.sessionProcessing() {
+			marker = m.processingMarker()
+		}
+	}
+	info := []string{marker}
+	if usage := evt.UsageMetadata; usage != nil {
+		cacheRead := usage.CachedContentTokenCount
+		rate := 0.0
+		if usage.PromptTokenCount > 0 {
+			rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
+		}
+		info = append(info, fmt.Sprintf("cache %s/%s (%.1f%%)",
+			fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate))
+	}
+
+	// Cost accounting is not available from provider events yet.
+	info = append(info, "$0.000")
+
+	if prompt := previousUserPrompt(events, index); prompt >= 0 {
+		start := events[prompt].Timestamp
+		end := evt.Timestamp
+		if !complete && m.sessionProcessing() {
+			end = time.Now().UTC()
+		}
+		if !start.IsZero() && !end.IsZero() {
+			info = append(info, fmtDuration(end.Sub(start)))
+		}
+	}
+
+	return thoughtStyle.Render(strings.Join(info, " · "))
+}
+
+func (m *Model) sessionProcessing() bool {
+	return m.activePromptID != "" || len(m.streamingEvents) > 0
+}
+
+func previousUserPrompt(events []*session.Event, before int) int {
+	for i := before - 1; i >= 0; i-- {
+		evt := events[i]
+		if evt.Author != "user" || evt.Content == nil {
+			continue
+		}
+		for _, part := range evt.Content.Parts {
+			if part != nil && part.Text != "" {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func (m *Model) processingMarker() string {
+	return m.spinner.View()
+}
+
 func formatThoughtMessage(m *Model, text string, streaming bool) string {
 	lines := toolLineCount(text)
-	marker := "✓"
+	marker := iconCheck
 	if streaming {
-		frames := []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
-		marker = frames[time.Now().UnixMilli()/100%int64(len(frames))]
+		marker = m.processingMarker()
 	}
 	body := fmt.Sprintf("%s thinking... %d lines", marker, lines)
 	if m.thoughtVerbosity != thoughtVerbosityLine && text != "" {
@@ -152,7 +224,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 		extra = formatFSWriteCall(m, call.Args)
 	}
 	if response == nil {
-		extra = markToolPending(extra)
+		extra = markToolPending(extra, m.processingMarker())
 	} else if m.toolVerbosity != toolVerbosityCompact {
 		output := formatToolResponse(response.Name, response.Response)
 		if m.toolVerbosity == toolVerbosityPreview {
@@ -166,14 +238,14 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	return formatToolEntry(style, call.Name, extra)
 }
 
-func markToolPending(extra string) string {
+func markToolPending(extra, marker string) string {
 	if first, rest, found := strings.Cut(extra, "\n"); found {
-		return first + " ...\n" + rest
+		return first + " " + marker + "\n" + rest
 	}
 	if extra != "" {
 		extra += " "
 	}
-	return extra + "..."
+	return extra + marker
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {

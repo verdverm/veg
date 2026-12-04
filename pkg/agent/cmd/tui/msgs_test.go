@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
@@ -141,8 +142,8 @@ func TestRenderMessagesLeavesPendingCallVisible(t *testing.T) {
 	}}
 
 	msgs := renderMessages(testRenderModel(events, toolVerbosityCompact, thoughtVerbosityLine))
-	if len(msgs) != 1 || !strings.Contains(msgs[0], "README.md") || !strings.Contains(msgs[0], "...") {
-		t.Fatalf("renderMessages() did not render the pending call")
+	if len(msgs) != 1 || !strings.Contains(msgs[0], "README.md") || strings.Contains(msgs[0], iconCheck) {
+		t.Fatalf("renderMessages() did not render the pending call as incomplete")
 	}
 }
 
@@ -195,7 +196,7 @@ func TestFSWriteContentVerbosity(t *testing.T) {
 		t.Fatalf("line fs_write rendering = %q", line)
 	}
 	full := formatToolMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityFull), lipgloss.NewStyle(), call, nil)
-	if !strings.Contains(full, "one\ntwo\nthree") || !strings.Contains(full, "notes.txt") || !strings.Contains(full, "...") {
+	if !strings.Contains(full, "one\ntwo\nthree") || !strings.Contains(full, "notes.txt") {
 		t.Fatalf("full pending fs_write rendering = %q", full)
 	}
 }
@@ -214,6 +215,7 @@ func testRenderModel(events testEvents, tools toolVerbosity, thoughts thoughtVer
 		subwidth:         80,
 		toolVerbosity:    tools,
 		thoughtVerbosity: thoughts,
+		spinner:          spinner.New(spinner.WithSpinner(spinner.Dot)),
 	}
 }
 

@@ -156,7 +156,7 @@ var infoKeymapDefaults = infoKeymap{
 type chatKeymap struct {
 	back, focus, info, send, interrupt,
 	agent, model, environ, open, verbosity, thoughtVerbosity,
-	home, end key.Binding
+	pageUp, pageDown, home, end key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
@@ -171,7 +171,7 @@ func (k chatKeymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.send, k.interrupt, k.back, k.info, k.focus},
 		{k.agent, k.model, k.environ, k.open, k.verbosity, k.thoughtVerbosity},
-		{k.home, k.end},
+		{k.pageUp, k.pageDown, k.home, k.end},
 	}
 }
 
@@ -189,13 +189,21 @@ var chatKeymapDefaults = chatKeymap{
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back"),
 	),
+	pageUp: key.NewBinding(
+		key.WithKeys("ctrl+pgup"),
+		key.WithHelp("ctrl+pgup", "previous history page"),
+	),
+	pageDown: key.NewBinding(
+		key.WithKeys("ctrl+pgdown"),
+		key.WithHelp("ctrl+pgdown", "next history page"),
+	),
 	home: key.NewBinding(
-		key.WithKeys("home", "ctrl+home"),
-		key.WithHelp("home/ctrl+home", "first message"),
+		key.WithKeys("ctrl+home"),
+		key.WithHelp("ctrl+home", "first message"),
 	),
 	end: key.NewBinding(
-		key.WithKeys("end", "ctrl+end"),
-		key.WithHelp("end/ctrl+end", "latest message"),
+		key.WithKeys("ctrl+end"),
+		key.WithHelp("ctrl+end", "latest message"),
 	),
 	interrupt: key.NewBinding(
 		key.WithKeys("ctrl+x"),

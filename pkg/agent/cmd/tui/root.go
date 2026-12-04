@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"google.golang.org/adk/v2/session"
@@ -42,6 +43,8 @@ type Model struct {
 	// the core runtimes we can work with
 	R  *runtime.Runtime
 	AR *aruntime.Runtime
+
+	spinner spinner.Model
 
 	// sizing
 	width, height       int
@@ -142,6 +145,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		currName:  view,
 		currStyle: cs,
 		currIdx:   0,
+		spinner:   spinner.New(spinner.WithSpinner(spinner.Dot)),
 		// sess:      sess,
 	}
 
@@ -172,7 +176,7 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.runTick(), tea.RequestBackgroundColor)
+	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -277,8 +281,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	// Keep a lightweight frame clock for spinners. Message content is rebuilt
-	// only by session updates, not by this tick.
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		if m.currName == "chat" && m.chat != nil && m.sessionProcessing() {
+			m.chat.updateProcessing()
+		}
+		return m, cmd
+
+	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
 
@@ -463,7 +474,7 @@ func (m *Model) View() tea.View {
 		if c := m.chat.textarea.Cursor(); c != nil {
 			if l := comp.GetLayer(chatLayerInput); l != nil {
 				c.X += l.GetX()
-				c.Y += headerH + l.GetY()
+				c.Y += headerH + l.GetY() + 1 // +1 for the input's top border
 				view.Cursor = c
 			}
 		}

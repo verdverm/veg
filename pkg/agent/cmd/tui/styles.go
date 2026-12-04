@@ -28,4 +28,6 @@ func applyTheme(isDark bool) {
 }
 
 var activityStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+
+var inputStyle = lipgloss.NewStyle().Border(lipgloss.NormalBorder(), true, false, true)
 var activityErrStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))

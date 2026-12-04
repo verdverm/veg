@@ -2,11 +2,27 @@ We are working on a large port and refactor, read AGENTS.md and NOTES.md for con
 
 ## Next
 
+chat info: token usage, timing, other rich info 
 
-- [ ] remove header line, all rich info towards bottom / on either side of the textarea input - tbd what goes where
-- [ ] error text lost red color in TUI, unknown model doesn't stand out
+two lines
+
+```sh
+ ~/verdverm/veg  main  do-some-thing  done 6.1s                                          1.2% · 12k/1.0M
+ · Opencode-go-1 · opencode_go/glm-5.3-flash            136k (U 18k + R 118k) |  1.3k |  91.3% |  $0.000
+```
+
+```sh
+ ~/<folder>  <git-info>  <title>  <short-status> <counter>                               <percent-used> · <curr-context>/<max-context>
+ · <provider> · <model>            <total-input> (U <input> + R <cache-read>) |  <output> |  <cache-rate> |  <cost>
+```
+
+For those pieces of information that are not readily available, use the placeholder for now
+
+
+
+after:
+
 - [ ] dialog real implementations
-- [ ] token usage, timing, other rich info 
 - [ ] +/- numbers on fs_edit should be green/red
 
 ## Tasks
