@@ -187,7 +187,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	}
 
 	// create a new uri
-	envUri = fmt.Sprintf("host.docker.internal:5000/%s:%s", uuid.New().String(), "0")
+	envUri = fmt.Sprintf("%s/%s:%s", VEG_ENVIRONMENT_REGISTRY, uuid.New().String(), "0")
 	tEnv := &Environ{
 		Name:    name,
 		SrcUri:  opts.SrcUri,
