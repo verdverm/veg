@@ -14,7 +14,48 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
-const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
+// TODO: should come from config eventually
+// const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
+const VEG_ENVIRONMENT_REGISTRY = "localhost:5000"
+
+// httpOnlyTransport forces local registry requests to use HTTP. crane.Insecure
+// alone still attempts HTTPS before falling back to HTTP.
+type httpOnlyTransport struct{}
+
+func (httpOnlyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme = "http"
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func localRegistryOptions(ctx context.Context) []crane.Option {
+	return []crane.Option{
+		crane.WithContext(ctx),
+		crane.WithTransport(httpOnlyTransport{}),
+	}
+}
+
+func deleteRegistryManifest(ctx context.Context, repository, digest string) error {
+	registry, repo, ok := strings.Cut(repository, "/")
+	if !ok {
+		return fmt.Errorf("invalid registry repository %q", repository)
+	}
+	u := url.URL{
+		Scheme: "http",
+		Host:   registry,
+		Path:   fmt.Sprintf("/v2/%s/manifests/%s", repo, digest),
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, u.String(), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return transport.CheckError(resp, http.StatusOK, http.StatusAccepted)
+}
 
 type Environ struct {
 	Eid string `gorm:"primaryKey"`
@@ -150,7 +191,7 @@ func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) er
 		return fmt.Errorf("environment %q is not in the local registry", envUri)
 	}
 
-	opts := []crane.Option{crane.WithContext(ctx), crane.Insecure}
+	opts := localRegistryOptions(ctx)
 	ref := repository + ":" + tag
 	digest, err := crane.Digest(ref, opts...)
 	if err != nil {
@@ -176,7 +217,7 @@ func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) er
 		}
 	}
 	if !shared {
-		if err := crane.Delete(repository+"@"+digest, opts...); err != nil {
+		if err := deleteRegistryManifest(ctx, repository, digest); err != nil {
 			var terr *transport.Error
 			if !(errors.As(err, &terr) && terr.StatusCode == http.StatusNotFound) {
 				return fmt.Errorf("while deleting environment from registry(%s@%s): %w", repository, digest, err)
@@ -198,7 +239,7 @@ func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository 
 		return fmt.Errorf("repository %q is not in the local registry", repository)
 	}
 
-	opts := []crane.Option{crane.WithContext(ctx), crane.Insecure}
+	opts := localRegistryOptions(ctx)
 	tags, err := crane.ListTags(repository, opts...)
 	if err != nil {
 		return fmt.Errorf("while listing environment registry tags(%s): %w", repository, err)
@@ -216,7 +257,7 @@ func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository 
 	}
 	for digest := range digests {
 		ref := repository + "@" + digest
-		if err := crane.Delete(ref, opts...); err != nil {
+		if err := deleteRegistryManifest(ctx, repository, digest); err != nil {
 			var terr *transport.Error
 			if errors.As(err, &terr) && terr.StatusCode == http.StatusNotFound {
 				continue // manifest already gone
