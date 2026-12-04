@@ -2,28 +2,16 @@ We are working on a large port and refactor, read AGENTS.md and NOTES.md for con
 
 ## Next
 
-chat info: token usage, timing, other rich info 
-
-two lines
-
-```sh
- ~/verdverm/veg  main  do-some-thing  done 6.1s                                          1.2% · 12k/1.0M
- · Opencode-go-1 · opencode_go/glm-5.3-flash            136k (U 18k + R 118k) |  1.3k |  91.3% |  $0.000
-```
-
-```sh
- ~/<folder>  <git-info>  <title>  <short-status> <counter>                               <percent-used> · <curr-context>/<max-context>
- · <provider> · <model>            <total-input> (U <input> + R <cache-read>) |  <output> |  <cache-rate> |  <cost>
-```
-
-For those pieces of information that are not readily available, use the placeholder for now
-
-
+first:
+- git info in chat session info (branch * file stats * lines changed)
+- get model info from configured providers (limits,thinking,costs)
 
 after:
 
-- [ ] dialog real implementations
 - [ ] +/- numbers on fs_edit should be green/red
+- [ ] generally better tool call presentation
+- [ ] dialog real implementations
+- [ ] redo how we populate .extern in teh container
 
 ## Tasks
 
@@ -36,7 +24,7 @@ Major porting tasks:
 
 Major port-porting tasks:
 
-- [ ] refactor `veg` agentic subsystem
+- [x] refactor `veg` agentic subsystem
 - [ ] rewrite the TUI
 - [ ] embed/port `gdb` (separate project)
 - [ ] integrate SpiceDB for permissions, especially agents
@@ -44,9 +32,10 @@ Major port-porting tasks:
 
 Minor side quests:
 
-- [ ] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
-- [ ] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
-- [ ] (tui): contextual help dialog from `?`, components should self register their help section/text so we do not have to maintain lists
+- [x] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
+- [x] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
+- [x] (tui): contextual help dialog from `?`, components should self register their help section/text so we do not have to maintain lists
+- [ ] (tui): $shell to open shell into currEnv
 - [ ] (tui): support vim input / mode
 - [ ] (adk/tui): support streaming response (write thinking to chat)
 - [ ] (adk): stream file writes so we get partial if it hangs up in the middle
@@ -57,6 +46,7 @@ Minor side quests:
 
 Major side quests:
 
+- [ ] refactor/rewrite .veg/*.cue
 - [ ] context/reference files for dependencies
 - [ ] (harness): run benchmarks to see if we improve over the reported model values
 - [ ] Docs and examples rework (after the new developer experience is solidified)
@@ -66,6 +56,8 @@ Major side quests:
 Uncategorized:
 
 - [ ] host and none env, appropriate tool swaps
+- [ ] ctrl+left/right moves (sub)agents
+- [ ] ctrl(+shirt)+arrows (when dialog open, take over these keymaps) to move/jump nodes under forking / time travel / history
 
 ## Change tools and system prompt construction
 

@@ -48,18 +48,27 @@ ctr: {
 
 		from: root.ctr.dev
 		steps: [
+			// add .extern dirs for reference
+			env.Dir & {path: "/work/.extern/cue", source: root.src.extern.cue},
+			env.Dir & {path: "/work/.extern/dagger", source: root.src.extern.dagger},
+			env.Dir & {path: "/work/.extern/opencode", source: root.src.extern.oc},
+			env.Dir & {path: "/work/.extern/pi", source: root.src.extern.pi},
+			env.Dir & {path: "/work/.extern/charm/bubbles", source: root.src.extern.charm.bubbles},
+			env.Dir & {path: "/work/.extern/charm/bubbletea", source: root.src.extern.charm.bubbletea},
+			env.Dir & {path: "/work/.extern/charm/glamour", source: root.src.extern.charm.glamour},
+			env.Dir & {path: "/work/.extern/charm/lipgloss", source: root.src.extern.charm.lipgloss},
+			env.Dir & {path: "/work/.extern/charm/reflow", source: root.src.extern.charm.reflow},
+			env.Dir & {path: "/work/.extern/charm/x", source: root.src.extern.charm.x},
+
 			// add veg late (not in dev), because it changes frequently
 			root.veg.File.linux,
-
-			// add .extern dir when local
-			env.Dir & {path: "/work/.extern", source: root.src.extern.disk},
 
 			// config / env stuff
 			// _packs.tool.k8s.kind.config,
 			// going to switch to k3d / k3s
 
 			// add the socket for inception
-			env.UnixSocket & {path: "/var/run/docker.sock", source: root.host.docker.socket},
+			// env.UnixSocket & {path: "/var/run/docker.sock", source: root.host.docker.socket},
 
 			// // bind lsp servers, started on demand
 			// env.BindService & {service: lang.go.lsp},
@@ -67,7 +76,17 @@ ctr: {
 			// env.BindService & {service: lang.node.lsp},
 			// env.BindService & {service: lang.python.lsp},
 
+
+			//
+			// Secrets! (shh.cue)
+			//
+
+			// env.Dir & {path: "/root/.ssh", source: secrets.dotssh},
+			// env.Dir & {path: "/root/.kube", source: secrets.kubecfg},
+
+			env.SecretVars & {
+				GITHUB_TOKEN: secrets.github
+			},
 		]
 	}
-
 }

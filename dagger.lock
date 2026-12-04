@@ -2,6 +2,16 @@
 # Any Dagger command may update this file; always commit it with your changes.
 # Run `dagger lock update` to refresh the pinned versions.
 [["version","2"]]
+["","git-sha",["github.com/anomalyco/opencode","dev"],"1d579ee935682a217a4b119540e312de1b9d94ff"]
+["","git-sha",["github.com/charmbracelet/bubbles","main"],"e209d47ae15d0c36428dbcff20cd39c95d018267"]
+["","git-sha",["github.com/charmbracelet/bubbletea","main"],"f1c10be822359ffdfe10c369bd33caaad9dbb0d4"]
+["","git-sha",["github.com/charmbracelet/glamour","main"],"e67370051a286e62de7961fc82dbe9f5d90a1e23"]
+["","git-sha",["github.com/charmbracelet/lipgloss","main"],"22b09d7f356617c2ed6f9fa8a4bdd697c04effef"]
+["","git-sha",["github.com/charmbracelet/x","main"],"e2f5afe308cec8718e86326a324610d64b42acfc"]
+["","git-sha",["github.com/cue-lang/cue","master"],"efccc26b4e45f3c3b94439c429481c1c15351193"]
+["","git-sha",["github.com/dagger/dagger","main"],"a919b7b5ac66f5f21b92689b13720d7280d009f3"]
+["","git-sha",["github.com/earendil-works/pi","main"],"2e80809564ae3b477bf08b7e9647185c674416bc"]
+["","git-sha",["github.com/muesli/reflow","master"],"83f63799117108248750298720ed34dd55d5201a"]
 ["","git-sha",["github.com/verdverm/adk-go","veg"],"bd45719cabea15a3822bec1553867974bb506b41"]
 ["","git-sha",["github.com/verdverm/dagger","patches"],"6db86d69d33d80450e3ad39d11d2c4f8dac1761f"]
 ["","oci-sha",["docker.io/library/debian:13-slim"],"sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"]

@@ -112,11 +112,8 @@ ctr: {
 			// env.BindService & {service: lang.node.lsp},
 			// env.BindService & {service: lang.python.lsp},
 
-			env.Dir & {path: "/root/.ssh", source: secrets.dotssh},
-			env.Dir & {path: "/root/.kube", source: secrets.kubecfg},
-			env.SecretVars & {
-				GOOGLE_API_KEY: secrets.google
-			},
+			// env.Dir & {path: "/root/.ssh", source: secrets.dotssh},
+			// env.Dir & {path: "/root/.kube", source: secrets.kubecfg},
 		]
 	}
 

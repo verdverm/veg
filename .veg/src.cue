@@ -25,12 +25,19 @@ src: {
 		disk: env.#HostDir & {@env(src-adk-disk), path: flags.adk}
 		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg"}
 	}
-	dagger: {
-		disk: env.#HostDir & {@env(src-dagger-disk), path: flags.dagger}
-		fork: env.#GitRepo & {@env(src-dagger-fork), url: "https://github.com/verdverm/dagger", ref: "patches"}
-	}
 	extern: {
-		disk: env.#HostDir & {@env(src-extern-disk), path: ".extern", gitignore: false}
+		cue: env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master"}
+		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main"}
+		oc: env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev"}
+		pi: env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main"}
+		charm: {
+			bubbles: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main"}
+			bubbletea: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main"}
+			glamour: env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main"}
+			lipgloss: env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main"}
+			reflow: env.#GitRepo & {url: "https://github.com/muesli/reflow", ref: "master"}
+			x: env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main"}
+		}
 	}
 
 	// setup code base on flags and value
@@ -86,21 +93,4 @@ host: {
 			ports: [{port: 6443}]
 		}
 	}
-}
-
-secrets: {
-	dotssh: env.#HostDir & {
-		@env(shh-dotssh)
-		path: "~/.ssh"
-	}
-	kubecfg: env.#HostDir & {
-		@env(shh-kubecfg)
-		path: "~/.kube"
-	}
-
-	// google: env.#Secret & {
-	// 	@env(shh-google)
-	// 	name:   "google-api-key"
-	// 	source: "GOOGLE_API_KEY"
-	// }
 }
