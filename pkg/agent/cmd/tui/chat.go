@@ -628,16 +628,14 @@ func (m *chatModel) updateChatStatus() {
 		statusMarker = m.root.processingMarker()
 	}
 
-	counter := "0.0s"
+	work := sessionWorkTime(events)
 	if len(events) > 0 {
-		if start := previousUserPrompt(events, len(events)); start >= 0 {
-			end := events[len(events)-1].Timestamp
-			if m.root.sessionProcessing() {
-				end = time.Now().UTC()
-			}
-			counter = fmtDuration(end.Sub(events[start].Timestamp))
+		last := events[len(events)-1]
+		if m.root.sessionProcessing() && !last.Partial {
+			work += time.Since(last.Timestamp)
 		}
 	}
+	counter := fmtDuration(work)
 
 	var currContext string
 	var usageInfo string

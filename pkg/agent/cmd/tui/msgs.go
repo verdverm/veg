@@ -69,10 +69,16 @@ func renderMessages(m *Model) []string {
 		}
 	}
 
+	turnTotal := time.Duration(0)
 	msgs := make([]string, 0, len(events))
 	for i, evt := range events {
 		pos := fmt.Sprintf("[%d]", i)
 		complete := !evt.Partial
+
+		if i == 0 || evt.InvocationID != events[i-1].InvocationID {
+			turnTotal = 0
+		}
+		turnTotal += workDelta(events, i)
 
 		var author, body string
 		if evt.Author == "user" {
@@ -120,7 +126,7 @@ func renderMessages(m *Model) []string {
 
 		messageInfo := ""
 		if evt.Author != "user" {
-			messageInfo = formatAgentMessageInfo(m, events, i, complete)
+			messageInfo = formatAgentMessageInfo(m, events, i, complete, turnTotal)
 		}
 		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
 		if messageInfo != "" {
@@ -132,8 +138,13 @@ func renderMessages(m *Model) []string {
 	return msgs
 }
 
-func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
+func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool, turnTotal time.Duration) string {
 	evt := events[index]
+
+	elapsed := workDelta(events, index)
+	if isTurnEnd(events, index) {
+		elapsed = turnTotal
+	}
 	marker := iconCheck
 	if !complete {
 		marker = "…"
@@ -155,37 +166,85 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 	// Cost accounting is not available from provider events yet.
 	info = append(info, "$0.000")
 
-	if prompt := previousUserPrompt(events, index); prompt >= 0 {
-		start := events[prompt].Timestamp
-		end := evt.Timestamp
-		if !complete && m.sessionProcessing() {
-			end = time.Now().UTC()
-		}
-		if !start.IsZero() && !end.IsZero() {
-			info = append(info, fmtDuration(end.Sub(start)))
-		}
+	if !complete && m.sessionProcessing() {
+		elapsed += time.Since(evt.Timestamp)
+	}
+	if elapsed > 0 {
+		info = append(info, fmtDuration(elapsed))
 	}
 
 	return thoughtStyle.Render(strings.Join(info, " · "))
 }
 
-func (m *Model) sessionProcessing() bool {
-	return m.activePromptID != "" || len(m.streamingEvents) > 0
+// // eventTiming returns the timestamp range covered by the event at index: from
+// // the previous event up to and including this one.
+// func eventTiming(events []*session.Event, index int) (start, end time.Time) {
+// 	if index < 0 || index >= len(events) {
+// 		return
+// 	}
+// 	end = events[index].Timestamp
+// 	if index > 0 {
+// 		start = events[index-1].Timestamp
+// 	}
+// 	return
+// }
+
+// func (m *Model) sessionProcessing() bool {
+// 	return m.activePromptID != "" || len(m.streamingEvents) > 0
+// }
+
+// // sessionStartPrompt returns the index of the first user prompt in the session,
+// // which is the anchor for the total session timer.
+// func sessionStartPrompt(events []*session.Event) int {
+// 	for i, evt := range events {
+// 		if evt.Author != "user" || evt.Content == nil {
+// 			continue
+// 		}
+// 		for _, part := range evt.Content.Parts {
+// 			if part != nil && part.Text != "" {
+// 				return i
+// 			}
+// 		}
+// 	}
+// 	return -1
+// }
+
+// workDelta is the time the event at index spent working: the gap to the
+// previous event of the same invocation.
+func workDelta(events []*session.Event, index int) time.Duration {
+	if index <= 0 || index >= len(events) {
+		return 0
+	}
+	evt, prev := events[index], events[index-1]
+	if evt.InvocationID != prev.InvocationID {
+		return 0
+	}
+	if d := evt.Timestamp.Sub(prev.Timestamp); d > 0 {
+		return d
+	}
+	return 0
 }
 
-func previousUserPrompt(events []*session.Event, before int) int {
-	for i := before - 1; i >= 0; i-- {
-		evt := events[i]
-		if evt.Author != "user" || evt.Content == nil {
-			continue
-		}
-		for _, part := range evt.Content.Parts {
-			if part != nil && part.Text != "" {
-				return i
-			}
-		}
+// sessionWorkTime sums the work interval of every event, so idle time between
+// turns is excluded.
+func sessionWorkTime(events []*session.Event) time.Duration {
+	var total time.Duration
+	for i := range events {
+		total += workDelta(events, i)
 	}
-	return -1
+	return total
+}
+
+// isTurnEnd reports whether the event at index closes its invocation.
+func isTurnEnd(events []*session.Event, index int) bool {
+	if index < 0 || index >= len(events) {
+		return false
+	}
+	return index == len(events)-1 || events[index+1].InvocationID != events[index].InvocationID
+}
+
+func (m *Model) sessionProcessing() bool {
+	return m.activePromptID != "" || len(m.streamingEvents) > 0
 }
 
 func (m *Model) processingMarker() string {

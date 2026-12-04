@@ -1,12 +1,17 @@
 package environ
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	dagger "dagger.io/dagger/core"
+	"github.com/google/go-containerregistry/pkg/crane"
+	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
 )
 
 const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
@@ -109,6 +114,122 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	env := le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true})
 
 	return foundEnv, env, nil
+}
+
+// EnvironRepository returns the local registry repository for an environment URI.
+func EnvironRepository(envUri string) (string, bool) {
+	repository, _, ok := environRepositoryTag(envUri)
+	return repository, ok
+}
+
+// environRepositoryTag splits an environment URI into its local registry
+// repository and tag.
+func environRepositoryTag(envUri string) (string, string, bool) {
+	if !strings.Contains(envUri, "://") {
+		envUri = "oci://" + envUri
+	}
+	e, err := url.Parse(envUri)
+	if err != nil || e.Host != VEG_ENVIRONMENT_REGISTRY {
+		return "", "", false
+	}
+
+	path := strings.TrimPrefix(e.Path, "/")
+	tag := strings.LastIndex(path, ":")
+	if tag <= strings.LastIndex(path, "/") {
+		return "", "", false
+	}
+	return e.Host + "/" + path[:tag], path[tag+1:], true
+}
+
+// DeleteEnvironment removes a single environment version (envUri's tag) from
+// the registry and its database record. The manifest is only deleted when no
+// other tag in the repository references it.
+func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) error {
+	repository, tag, ok := environRepositoryTag(envUri)
+	if !ok {
+		return fmt.Errorf("environment %q is not in the local registry", envUri)
+	}
+
+	opts := []crane.Option{crane.WithContext(ctx), crane.Insecure}
+	ref := repository + ":" + tag
+	digest, err := crane.Digest(ref, opts...)
+	if err != nil {
+		return fmt.Errorf("while resolving environment registry tag(%s): %w", ref, err)
+	}
+
+	tags, err := crane.ListTags(repository, opts...)
+	if err != nil {
+		return fmt.Errorf("while listing environment registry tags(%s): %w", repository, err)
+	}
+	shared := false
+	for _, other := range tags {
+		if other == tag {
+			continue
+		}
+		otherDigest, err := crane.Digest(repository+":"+other, opts...)
+		if err != nil {
+			return fmt.Errorf("while resolving environment registry tag(%s:%s): %w", repository, other, err)
+		}
+		if otherDigest == digest {
+			shared = true
+			break
+		}
+	}
+	if !shared {
+		if err := crane.Delete(repository+"@"+digest, opts...); err != nil {
+			var terr *transport.Error
+			if !(errors.As(err, &terr) && terr.StatusCode == http.StatusNotFound) {
+				return fmt.Errorf("while deleting environment from registry(%s@%s): %w", repository, digest, err)
+			}
+		}
+	}
+
+	eid := strings.TrimPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/")
+	if err := le.db.WithContext(ctx).Where("eid = ? AND tag = ?", eid, tag).Delete(&Environ{}).Error; err != nil {
+		return fmt.Errorf("while deleting environment from database(%s:%s): %w", eid, tag, err)
+	}
+	return nil
+}
+
+// DeleteEnvironRepository removes all versions of an environment repository
+// from the registry and all of its database records.
+func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository string) error {
+	if !strings.HasPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/") {
+		return fmt.Errorf("repository %q is not in the local registry", repository)
+	}
+
+	opts := []crane.Option{crane.WithContext(ctx), crane.Insecure}
+	tags, err := crane.ListTags(repository, opts...)
+	if err != nil {
+		return fmt.Errorf("while listing environment registry tags(%s): %w", repository, err)
+	}
+	// The registry only supports manifest deletion by digest, and multiple
+	// tags may point at the same manifest. Resolve and dedupe digests first.
+	digests := make(map[string]bool)
+	for _, tag := range tags {
+		ref := repository + ":" + tag
+		digest, err := crane.Digest(ref, opts...)
+		if err != nil {
+			return fmt.Errorf("while resolving environment registry tag(%s): %w", ref, err)
+		}
+		digests[digest] = true
+	}
+	for digest := range digests {
+		ref := repository + "@" + digest
+		if err := crane.Delete(ref, opts...); err != nil {
+			var terr *transport.Error
+			if errors.As(err, &terr) && terr.StatusCode == http.StatusNotFound {
+				continue // manifest already gone
+			}
+			return fmt.Errorf("while deleting environment from registry(%s): %w", ref, err)
+		}
+	}
+
+	eid := strings.TrimPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/")
+	if err := le.db.WithContext(ctx).Where("eid = ?", eid).Delete(&Environ{}).Error; err != nil {
+		return fmt.Errorf("while deleting environment from database(%s): %w", eid, err)
+	}
+	return nil
 }
 
 // persistEnviron publishes a Dagger container to the registry and updates the database.

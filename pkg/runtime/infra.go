@@ -59,6 +59,7 @@ func ensureRegistry() error {
 		Volume:  []string{fmt.Sprintf("%s:/var/lib/registry", config.Veg.RegistryData)},
 		Env: []string{
 			"OTEL_TRACES_EXPORTER=none",
+			"REGISTRY_STORAGE_DELETE_ENABLED=true",
 			// "REGISTRY_HTTP_SECRET=vegreg",
 		},
 	}
