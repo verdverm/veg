@@ -131,6 +131,28 @@ func (m *Model) chatEvents() []*session.Event {
 	return events
 }
 
+// refreshSessionStats runs when persisted or streaming events change, keeping
+// spinner and timer updates from rescanning session history.
+func (m *Model) refreshSessionStats() {
+	events := m.chatEvents()
+	m.sessionLatestUsage = nil
+	m.sessionTotalUsage = genai.GenerateContentResponseUsageMetadata{}
+	m.sessionWorkDuration = 0
+	m.sessionLastEvent = nil
+	for i, evt := range events {
+		m.sessionWorkDuration += workDelta(events, i)
+		if evt.UsageMetadata != nil {
+			m.sessionLatestUsage = evt.UsageMetadata
+			m.sessionTotalUsage.PromptTokenCount += evt.UsageMetadata.PromptTokenCount
+			m.sessionTotalUsage.CachedContentTokenCount += evt.UsageMetadata.CachedContentTokenCount
+			m.sessionTotalUsage.CandidatesTokenCount += evt.UsageMetadata.CandidatesTokenCount
+		}
+	}
+	if len(events) > 0 {
+		m.sessionLastEvent = events[len(events)-1]
+	}
+}
+
 func (m *Model) clearStreamEvents() {
 	m.streamingEvents = nil
 	m.streamingOrder = nil

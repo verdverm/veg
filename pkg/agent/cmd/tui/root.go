@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -56,7 +57,8 @@ type Model struct {
 	dialogs dialogManager
 
 	// select-copy related hack for Charm + terminals
-	isSelecting bool
+	isSelecting    bool
+	selectingStart time.Time
 
 	// curr view
 	curr      tea.Model
@@ -78,14 +80,18 @@ type Model struct {
 	err error
 
 	// session bookkeeping
-	toolVerbosity    toolVerbosity
-	thoughtVerbosity thoughtVerbosity
-	streamingEvents  map[string]*session.Event
-	streamingOrder   []string
-	currSid          string
-	currSessTitle    string
-	session          session.Session
-	asession         *common.Session
+	toolVerbosity       toolVerbosity
+	thoughtVerbosity    thoughtVerbosity
+	streamingEvents     map[string]*session.Event
+	streamingOrder      []string
+	currSid             string
+	currSessTitle       string
+	session             session.Session
+	asession            *common.Session
+	sessionLatestUsage  *genai.GenerateContentResponseUsageMetadata
+	sessionTotalUsage   genai.GenerateContentResponseUsageMetadata
+	sessionWorkDuration time.Duration
+	sessionLastEvent    *session.Event
 
 	// preset / options bookkeeping
 	currPreset string
@@ -156,7 +162,6 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		m.curr = vm
 	case "chat":
 		vm := initialChatModel(m)
-		vm.updateChatStatus()
 		m.chat = vm
 		m.curr = vm
 	default:
@@ -192,6 +197,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// this is getting message, especially the key handling, which has been resistant to nested handling and passing around control
 	switch msg := msg.(type) {
 	case LayerHitMsg:
+		// Hit-tested events bypass the raw mouse cases below. Keep the root
+		// selection state in sync before routing them to a component.
+		m.updateMouseState(msg.Mouse)
 		var cmd tea.Cmd
 		switch {
 		case msg.ID == layerDialog:
@@ -215,6 +223,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		for _, event := range msg.events {
 			m.recordStreamEvent(msg.sid, event)
+		}
+		if len(msg.events) > 0 {
+			m.refreshSessionStats()
 		}
 		if m.chat != nil {
 			if msg.activity != nil {
@@ -255,7 +266,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.chat != nil {
 			atBottom := m.chat.viewport.AtBottom()
-			m.chat.updateChatStatus()
 			m.chat.updateMessagesFromEvents()
 			if atBottom {
 				m.chat.viewport.GotoBottom()
@@ -276,9 +286,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.applyQueueState(msg.prompts)
-		if m.chat != nil {
-			m.chat.updateChatStatus()
-		}
 		return m, nil
 
 	case spinner.TickMsg:
@@ -292,6 +299,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
+		// MouseModeNone stops mouse reporting, so the release that clears
+		// isSelecting may never arrive. Recover on the tick instead of
+		// locking the mouse off forever.
+		if m.isSelecting && time.Since(m.selectingStart) > time.Second {
+			m.isSelecting = false
+		}
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
@@ -361,14 +374,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
 	// select-copy related hack for Charm + terminals
+	case tea.MouseClickMsg:
+		m.updateMouseState(msg)
 	case tea.MouseMotionMsg:
-		if msg.Button == tea.MouseLeft {
-			m.isSelecting = true
-		}
+		m.updateMouseState(msg)
 	case tea.MouseReleaseMsg:
-		if msg.Button == tea.MouseLeft {
-			m.isSelecting = false
-		}
+		m.updateMouseState(msg)
 
 	// We handle errors just like any other message
 	case errMsg:
@@ -383,6 +394,32 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.curr.Update(msg)
 	dialogCmd := m.dialogs.update(msg)
 	return m, tea.Sequence(cmd, dialogCmd, mainCmd, tickCmd)
+}
+
+// updateMouseState owns selection tracking for both raw mouse messages and
+// messages wrapped by layer hit-testing. A new click also recovers from a
+// missed release, while the tick timeout covers terminals that stop all mouse
+// reporting as soon as MouseModeNone takes effect.
+func (m *Model) updateMouseState(msg tea.MouseMsg) {
+	switch msg := msg.(type) {
+	case tea.MouseClickMsg:
+		if msg.Button == tea.MouseLeft {
+			m.isSelecting = false
+			m.selectingStart = time.Time{}
+		}
+	case tea.MouseMotionMsg:
+		if msg.Button == tea.MouseLeft {
+			if !m.isSelecting {
+				m.selectingStart = time.Now()
+			}
+			m.isSelecting = true
+		}
+	case tea.MouseReleaseMsg:
+		if msg.Button == tea.MouseLeft {
+			m.isSelecting = false
+			m.selectingStart = time.Time{}
+		}
+	}
 }
 
 func (m *Model) View() tea.View {
@@ -514,7 +551,6 @@ func (m *Model) updateCurr(i int) {
 		}
 		m.curr = m.chat
 		m.chat.textarea.Focus()
-		m.chat.updateChatStatus()
 	}
 }
 
@@ -553,6 +589,7 @@ func (m *Model) clearSession() {
 	m.session = nil
 	m.asession = nil
 	m.clearStreamEvents()
+	m.refreshSessionStats()
 
 	// Session creation options belong to the selected session, not to the
 	// next one. Leave them empty so SessionCreate resolves the current
@@ -742,6 +779,7 @@ func (m *Model) setSession(session session.Session) error {
 		}
 	}
 
+	m.refreshSessionStats()
 	return nil
 }
 

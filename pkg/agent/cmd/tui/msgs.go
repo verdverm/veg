@@ -69,16 +69,10 @@ func renderMessages(m *Model) []string {
 		}
 	}
 
-	turnTotal := time.Duration(0)
 	msgs := make([]string, 0, len(events))
 	for i, evt := range events {
 		pos := fmt.Sprintf("[%d]", i)
 		complete := !evt.Partial
-
-		if i == 0 || evt.InvocationID != events[i-1].InvocationID {
-			turnTotal = 0
-		}
-		turnTotal += workDelta(events, i)
 
 		var author, body string
 		if evt.Author == "user" {
@@ -126,7 +120,7 @@ func renderMessages(m *Model) []string {
 
 		messageInfo := ""
 		if evt.Author != "user" {
-			messageInfo = formatAgentMessageInfo(m, events, i, complete, turnTotal)
+			messageInfo = formatAgentMessageInfo(m, events, i, complete)
 		}
 		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
 		if messageInfo != "" {
@@ -138,13 +132,10 @@ func renderMessages(m *Model) []string {
 	return msgs
 }
 
-func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool, turnTotal time.Duration) string {
+func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
 	evt := events[index]
 
 	elapsed := workDelta(events, index)
-	if isTurnEnd(events, index) {
-		elapsed = turnTotal
-	}
 	marker := iconCheck
 	if !complete {
 		marker = "…"
@@ -223,24 +214,6 @@ func workDelta(events []*session.Event, index int) time.Duration {
 		return d
 	}
 	return 0
-}
-
-// sessionWorkTime sums the work interval of every event, so idle time between
-// turns is excluded.
-func sessionWorkTime(events []*session.Event) time.Duration {
-	var total time.Duration
-	for i := range events {
-		total += workDelta(events, i)
-	}
-	return total
-}
-
-// isTurnEnd reports whether the event at index closes its invocation.
-func isTurnEnd(events []*session.Event, index int) bool {
-	if index < 0 || index >= len(events) {
-		return false
-	}
-	return index == len(events)-1 || events[index+1].InvocationID != events[index].InvocationID
 }
 
 func (m *Model) sessionProcessing() bool {

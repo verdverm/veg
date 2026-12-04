@@ -2,7 +2,6 @@ package tui
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,7 +27,6 @@ type chatModel struct {
 	userStyle  lipgloss.Style
 	agentStyle lipgloss.Style
 	funcStyle  lipgloss.Style
-	chatStatus string
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
@@ -111,7 +109,8 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		m.textarea.Prompt = "┃ "
 	}
 
-	m.resizeViewport()
+	chatStatus := m.renderChatStatus()
+	m.resizeViewport(chatStatus)
 
 	layers := []*lipgloss.Layer{
 		lipgloss.NewLayer(m.viewport.View()).ID(chatLayerMessages),
@@ -124,8 +123,8 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(err).ID(chatLayerError))
 	}
 	layers = append(layers, lipgloss.NewLayer(inputStyle.Render(m.textarea.View())).ID(chatLayerInput))
-	if m.chatStatus != "" {
-		layers = append(layers, lipgloss.NewLayer(m.chatStatus).ID(chatLayerInfo))
+	if chatStatus != "" {
+		layers = append(layers, lipgloss.NewLayer(chatStatus).ID(chatLayerInfo))
 	}
 	return stackLayers(layers...)
 }
@@ -176,7 +175,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			key.Matches(keyMsg, m.keymap.home) ||
 			key.Matches(keyMsg, m.keymap.end)
 	}
-	if !historyKey {
+	// Mouse events route by pointer position (LayerHitMsg -> HandleMouse),
+	// never by focus: feeding them to the focused component makes wheel
+	// scroll the textarea instead of the history and breaks click-to-focus.
+	_, isMouse := msg.(tea.MouseMsg)
+	if !historyKey && !isMouse {
 		if m.textarea.Focused() {
 			m.textarea, tiCmd = m.textarea.Update(msg)
 		} else {
@@ -186,7 +189,6 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.resizeViewport()
 		m.viewport.SetWidth(m.root.subwidth)
 		m.textarea.SetWidth(m.root.subwidth)
 		m.updateMessagesFromEvents()
@@ -248,13 +250,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keymap.verbosity):
 			m.root.toolVerbosity = m.root.toolVerbosity.next()
 			m.updateMessagesFromEvents()
-			m.updateChatStatus()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.thoughtVerbosity):
 			m.root.thoughtVerbosity = m.root.thoughtVerbosity.next()
 			m.updateMessagesFromEvents()
-			m.updateChatStatus()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.pageUp):
@@ -421,7 +421,6 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						}
 					}
 					m.root.msg = "success!"
-					m.updateChatStatus()
 					m.textarea.Reset()
 					return m, nil
 
@@ -528,7 +527,6 @@ func (m *chatModel) applyTheme(isDark bool) {
 
 func (m *chatModel) refresh() tea.Cmd {
 	m.root.updateRootTitle()
-	m.updateChatStatus()
 	m.viewport.GotoBottom()
 	return tea.Batch(
 		m.root.requestSessionLoad(m.root.currSid),
@@ -536,64 +534,18 @@ func (m *chatModel) refresh() tea.Cmd {
 	)
 }
 
-func (m *chatModel) updateChatStatus() {
-	// if m.root.session == nil {
-	// 	m.chatStatus = "nil session"
-	// 	return
-	// }
-
-	var model string
-	state := make(map[string]any)
-
-	var title string
+// renderChatStatus formats the root's current data for the current width.
+// Session loading and stream processing own all data updates.
+func (m *chatModel) renderChatStatus() string {
+	title := "no session"
 	if m.root.session != nil {
-		state = maps.Collect(m.root.session.State().All())
-		if t, ok := state["title"]; ok && t.(string) != "" {
-			title = t.(string)
-		} else {
+		title = m.root.currSessTitle
+		if title == "" {
 			title = "no title"
-		}
-	} else {
-		title = "no session"
-	}
-
-	// prefer local, then state
-	if m.root.currModel != "" {
-		model = m.root.currModel
-	} else {
-		if m, ok := state["model"]; ok {
-			model = m.(string)
-		}
-	}
-
-	// prefer local, then state
-	var envName string
-	if m.root.currEnv != "" {
-		envName = m.root.currEnv
-	} else {
-		if e, ok := state["envName"]; ok {
-			envName = e.(string)
-		}
-	}
-	var agent string
-	if m.root.currAgent != "" {
-		agent = m.root.currAgent
-	} else {
-		if a, ok := state["agent"]; ok {
-			agent = a.(string)
 		}
 	}
 
 	src := m.root.currDir
-	if src == "" {
-		// this is probably wrong
-		if v, ok := state["initEnv"]; ok {
-			vm := v.(map[string]any)
-			if vd, ok := vm["srcUri"]; ok {
-				src = vd.(string)
-			}
-		}
-	}
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		prefix := "file://" + home
 		if strings.HasPrefix(src, prefix) {
@@ -601,25 +553,15 @@ func (m *chatModel) updateChatStatus() {
 		}
 	}
 
-	var usage *genai.GenerateContentResponseUsageMetadata
-	for _, evt := range m.root.chatEvents() {
-		if evt.UsageMetadata != nil {
-			usage = evt.UsageMetadata
-		}
-	}
-
 	phStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	ph := phStyle.Render
-
-	// Defaults for info that is not yet available.
 	gitInfo := ph("<git-info>")
 	percentUsed := "?"
 	maxContext := "?"
 
-	events := m.root.chatEvents()
 	shortStatus := "new"
 	statusMarker := ""
-	if len(events) > 0 {
+	if m.root.sessionLastEvent != nil {
 		shortStatus = "done"
 		statusMarker = iconCheck
 	}
@@ -628,61 +570,55 @@ func (m *chatModel) updateChatStatus() {
 		statusMarker = m.root.processingMarker()
 	}
 
-	work := sessionWorkTime(events)
-	if len(events) > 0 {
-		last := events[len(events)-1]
-		if m.root.sessionProcessing() && !last.Partial {
-			work += time.Since(last.Timestamp)
-		}
+	work := m.root.sessionWorkDuration
+	if last := m.root.sessionLastEvent; last != nil && m.root.sessionProcessing() && !last.Partial {
+		work += time.Since(last.Timestamp)
 	}
 	counter := fmtDuration(work)
 
-	var currContext string
-	var usageInfo string
-	if usage != nil {
-		total := usage.TotalTokenCount
-		currContext = fmtTokens(total)
-		cacheRead := usage.CachedContentTokenCount
-		unCached := usage.PromptTokenCount - cacheRead
-		rate := 0.0
-		if usage.PromptTokenCount > 0 {
-			rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
-		}
-		usageInfo = fmt.Sprintf("%s (U %s + R %s) | %s | %.1f%% | ",
-			fmtTokens(usage.PromptTokenCount),
-			fmtTokens(unCached),
-			fmtTokens(cacheRead),
-			fmtTokens(usage.CandidatesTokenCount),
-			rate,
-		) + "$" + ph("0.000")
-	} else {
-		currContext = "0"
-		usageInfo = "0 (U 0 + R 0) | 0 | 0.0% | $" + ph("0.000")
+	currContext := "0"
+	if usage := m.root.sessionLatestUsage; usage != nil {
+		currContext = fmtTokens(usage.TotalTokenCount)
 	}
+	usageInfo := formatSessionUsage(m.root.sessionTotalUsage, ph)
 
-	envName = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + envName)
+	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnv)
 	src = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Render(src)
 	title = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Render(iconTitle + " " + title)
-	model = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(model)
-	agent = lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(iconAgent + " " + agent)
+	model := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(m.root.currModel)
+	agent := lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(iconAgent + " " + m.root.currAgent)
 	gitInfo = ph(iconGit + " " + gitInfo)
 	percentUsed = ph(iconGauge + " " + percentUsed)
 
 	left := lipgloss.JoinHorizontal(lipgloss.Top, envName, " · ", src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
 	right := lipgloss.JoinHorizontal(lipgloss.Top, percentUsed, " · ", currContext, "/", maxContext)
-	pad := m.root.subwidth - lipgloss.Width(left) - lipgloss.Width(right)
-	if pad < 1 {
-		pad = 1
-	}
+	pad := max(1, m.root.subwidth-lipgloss.Width(left)-lipgloss.Width(right))
 	line1 := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", pad), right)
 
 	left2 := lipgloss.JoinHorizontal(lipgloss.Top, agent, " · ", model)
-	pad2 := m.root.subwidth - lipgloss.Width(left2) - lipgloss.Width(usageInfo)
-	if pad2 < 1 {
-		pad2 = 1
-	}
+	pad2 := max(1, m.root.subwidth-lipgloss.Width(left2)-lipgloss.Width(usageInfo))
 	line2 := lipgloss.JoinHorizontal(lipgloss.Top, left2, strings.Repeat(" ", pad2), usageInfo)
-	m.chatStatus = lipgloss.JoinVertical(lipgloss.Left, line1, line2)
+	return lipgloss.JoinVertical(lipgloss.Left, line1, line2)
+}
+
+func formatSessionUsage(usage genai.GenerateContentResponseUsageMetadata, ph func(...string) string) string {
+	cacheRead := usage.CachedContentTokenCount
+	unCached := usage.PromptTokenCount - cacheRead
+	rate := 0.0
+	if usage.PromptTokenCount > 0 {
+		rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
+	}
+	return fmt.Sprintf("%s %s (U %s + %s %s) | %s %s | %.1f%% | %s ",
+		iconUp,
+		fmtTokens(usage.PromptTokenCount),
+		fmtTokens(unCached),
+		iconDB,
+		fmtTokens(cacheRead),
+		iconDown,
+		fmtTokens(usage.CandidatesTokenCount),
+		rate,
+		iconCost,
+	) + ph("0.000")
 }
 
 func fmtTokens(n int32) string {
@@ -715,7 +651,7 @@ func (m *chatModel) statusText() string {
 	return strings.Join(parts, " | ")
 }
 
-func (m *chatModel) resizeViewport() {
+func (m *chatModel) resizeViewport(chatStatus string) {
 	height := m.root.subheight - m.textarea.Height()
 	height -= 2 // input border (top and bottom)
 	if status := m.statusText(); status != "" {
@@ -724,16 +660,14 @@ func (m *chatModel) resizeViewport() {
 	if m.root.err != nil {
 		height--
 	}
-	if m.chatStatus != "" {
-		height -= lipgloss.Height(m.chatStatus)
+	if chatStatus != "" {
+		height -= lipgloss.Height(chatStatus)
 	}
 	m.viewport.SetHeight(max(0, height))
 }
 
 func (m *chatModel) updateProcessing() {
 	atBottom := m.viewport.AtBottom()
-	m.updateMessagesFromEvents()
-	m.updateChatStatus()
 	if atBottom {
 		m.viewport.GotoBottom()
 	}
