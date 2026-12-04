@@ -15,8 +15,9 @@ import (
 )
 
 // TODO: should come from config eventually
-// const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
-const VEG_ENVIRONMENT_REGISTRY = "localhost:5000"
+const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
+
+// const VEG_ENVIRONMENT_REGISTRY = "localhost:5000"
 
 // httpOnlyTransport forces local registry requests to use HTTP. crane.Insecure
 // alone still attempts HTTPS before falling back to HTTP.
@@ -150,9 +151,22 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 		return foundEnv, le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
-	// Use the URI from the database if available
+	// Keep using the live container while this process has it. Reconstructing
+	// from the published image would discard execution-time configuration such
+	// as secrets, cache mounts, sockets, and bound services.
+	key := eid + ":" + tag
+	le.mx.RLock()
+	env := le.containers[key]
+	le.mx.RUnlock()
+	if env != nil {
+		return foundEnv, env, nil
+	}
+
+	// Fall back to the published filesystem for environments created by
+	// another process. Restoring their execution-time configuration is handled
+	// separately.
 	cleanUri := strings.TrimPrefix(foundEnv.Uri, "oci://")
-	env := le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true})
+	env = le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true})
 
 	return foundEnv, env, nil
 }
@@ -229,6 +243,9 @@ func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) er
 	if err := le.db.WithContext(ctx).Where("eid = ? AND tag = ?", eid, tag).Delete(&Environ{}).Error; err != nil {
 		return fmt.Errorf("while deleting environment from database(%s:%s): %w", eid, tag, err)
 	}
+	le.mx.Lock()
+	delete(le.containers, eid+":"+tag)
+	le.mx.Unlock()
 	return nil
 }
 
@@ -270,6 +287,13 @@ func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository 
 	if err := le.db.WithContext(ctx).Where("eid = ?", eid).Delete(&Environ{}).Error; err != nil {
 		return fmt.Errorf("while deleting environment from database(%s): %w", eid, err)
 	}
+	le.mx.Lock()
+	for key := range le.containers {
+		if strings.HasPrefix(key, eid+":") {
+			delete(le.containers, key)
+		}
+	}
+	le.mx.Unlock()
 	return nil
 }
 
@@ -315,6 +339,12 @@ func (le *localEnviron) persistEnviron(envUri string, tEnv *Environ, c *dagger.C
 	}
 
 	// fmt.Println("le.persist.database", true)
+
+	// Publishing records the filesystem only. Retain the original Dagger value
+	// so subsequent operations do not lose its execution-time configuration.
+	le.mx.Lock()
+	le.containers[tEnv.Eid+":"+tEnv.Tag] = c
+	le.mx.Unlock()
 
 	return nil
 }

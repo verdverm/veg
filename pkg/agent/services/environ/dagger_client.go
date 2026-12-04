@@ -15,10 +15,11 @@ import (
 )
 
 type localEnviron struct {
-	mx  sync.RWMutex
-	ctx context.Context
-	dag *dagger.Query
-	db  *gorm.DB
+	mx         sync.RWMutex
+	ctx        context.Context
+	dag        *dagger.Query
+	db         *gorm.DB
+	containers map[string]*dagger.Container
 }
 
 var LE *localEnviron
@@ -28,8 +29,9 @@ const DAGGER_HOST = "container://veg-dagger-engine"
 func Initialize(ctx context.Context, db *gorm.DB) (err error) {
 	os.Setenv("_EXPERIMENTAL_DAGGER_RUNNER_HOST", DAGGER_HOST)
 	LE = &localEnviron{
-		ctx: ctx,
-		db:  db,
+		ctx:        ctx,
+		db:         db,
+		containers: make(map[string]*dagger.Container),
 	}
 	err = LE.AutoMigrate()
 	if err != nil {

@@ -41,6 +41,8 @@ secrets: {
 			  User git
 			  IdentityFile ~/.ssh/id_ed25519_veg
 			  IdentitiesOnly yes
+			  StrictHostKeyChecking accept-new
+			  UserKnownHostsFile ~/.ssh/known_hosts
 			"""
 		permissions: 0o600
 	}
