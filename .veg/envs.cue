@@ -13,24 +13,24 @@ _ver: "latest"
 // _ver: "v0.7.0-alpha.2"
 
 environs: {
-  for short in ["dev", "veg"] {
-    (short): {
+	for short in ["dev", "veg"] {
+		(short): {
 			@agentic(environ)
-      name: "veg-\(short)"
-      description: "our veg-\(short) image for self & agents"
-      spec: {
-        from: "\(_reg)/veg-\(short):\(_ver)"
-      }
-    }
-  }
+			name:        "veg-\(short)"
+			description: "our veg-\(short) image for self & agents"
+			spec: {
+				from: "\(_reg)/veg-\(short):\(_ver)"
+			}
+		}
+	}
 
-  agent: {
+	agent: {
 		@agentic(environ)
-    name: "veg-agent"
-    description: "optimized image for working on / with veg"
-    specValue: root.ctr.agent
-  }
-  
+		name:        "veg-agent"
+		description: "optimized image for working on / with veg"
+		specValue:   root.ctr.agent
+	}
+
 }
 
 ctr: {
@@ -76,16 +76,19 @@ ctr: {
 			// env.BindService & {service: lang.node.lsp},
 			// env.BindService & {service: lang.python.lsp},
 
-
 			//
 			// Secrets! (shh.cue)
 			//
 
-			// env.Dir & {path: "/root/.ssh", source: secrets.dotssh},
+			env.Dir & {path: "/root/.ssh", source: secrets.dotssh},
 			// env.Dir & {path: "/root/.kube", source: secrets.kubecfg},
 
+			// git hookup (raw content, no secrets)
+			secrets.gitconfig,
+			secrets.sshconfig,
+
 			env.SecretVars & {
-				GITHUB_TOKEN: secrets.github
+				GH_TOKEN: secrets.github
 			},
 		]
 	}

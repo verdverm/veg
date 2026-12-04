@@ -4,11 +4,11 @@ import (
 	"github.com/verdverm/veg/schemas/env"
 )
 
-
 secrets: {
 	dotssh: env.#HostDir & {
 		@env(shh-dotssh)
-		path: "~/.ssh"
+		path:    "~/.ssh"
+		include: ["id_ed25519_veg*"]
 	}
 	kubecfg: env.#HostDir & {
 		@env(shh-kubecfg)
@@ -19,5 +19,29 @@ secrets: {
 		@env(shh-github)
 		name:   "github-api-key"
 		source: "VERMBOT_GITHUB_TOKEN" // set this to the token you want to use
+	}
+
+	// raw content, no host reads (nothing secret here)
+	gitconfig: env.File & {
+		path: "/root/.gitconfig"
+		content: """
+			[user]
+				name = verdverm
+				email = veg@verdverm.ai
+			[core]
+				sshCommand = ssh -F /root/.ssh/config
+			"""
+	}
+
+	sshconfig: env.File & {
+		path: "/root/.ssh/config"
+		content: """
+			Host github.com
+			  HostName github.com
+			  User git
+			  IdentityFile ~/.ssh/id_ed25519_veg
+			  IdentitiesOnly yes
+			"""
+		permissions: 0o600
 	}
 }
