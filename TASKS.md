@@ -5,6 +5,7 @@ We are working on a large port and refactor, read AGENTS.md and NOTES.md for con
 first:
 - git info in chat session info (branch * file stats * lines changed)
 - get model info from configured providers (limits,thinking,costs)
+- show env snapshot information with chat message completion
 
 after:
 
@@ -36,6 +37,7 @@ Minor side quests:
 - [x] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
 - [x] (tui): contextual help dialog from `?`, components should self register their help section/text so we do not have to maintain lists
 - [ ] (tui): $shell to open shell into currEnv
+- [ ] (tui): @... autocomplete filepaths
 - [ ] (tui): support vim input / mode
 - [ ] (adk/tui): support streaming response (write thinking to chat)
 - [ ] (adk): stream file writes so we get partial if it hangs up in the middle
