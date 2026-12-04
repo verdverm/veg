@@ -1,23 +1,6 @@
 We are working on a large port and refactor, read AGENTS.md and NOTES.md for context.
 
 
-## broken
-
-In the chat TUI, we have been struggling with the mouse state tracking and event handling.
-We know the issue lies within our own code, because these are the shenanigans all terminal TUIs face.
-
-there are several core experiences we need to get working at the same time without ruining performance
-1. click to focus, input or history
-2. scroll regardless of focus, input or history
-3. select or highlight text, anywhere in the entire TUI
-
-There are several constraints or must be as is
-- mouse mode for the charm application - this and the next are tied together through an either-or situation - where more features are harder to implement with other settings, this way it's really just select that is challenging
-- mouse movement and release for selection, need the custom toggle / handling
-
-I believe it comes down how we are managing the mouse and focus state, we just haven't been able to work out the clean logic and workflows yet that get all three pieces working together. It is currently working excellently for scrolling and focus, best it has been so far, especially performance wise. We need to keep this.
-
-
 ## Next
 
 first:
