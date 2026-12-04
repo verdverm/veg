@@ -31,6 +31,9 @@ type chatModel struct {
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
 	activity string
+
+	// in-app drag selection over the history viewport
+	sel viewportSelection
 }
 
 const (
@@ -130,7 +133,7 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 	return stackLayers(layers...)
 }
 
-func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
 	switch id {
 	case chatLayerMessages:
 		switch msg := msg.(type) {
@@ -141,7 +144,25 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
 		case tea.MouseClickMsg:
 			if isLeftClick(msg) {
 				m.textarea.Blur()
+				m.sel.click(&m.viewport, relX, relY, msg.Mod&tea.ModShift != 0)
 			}
+		case tea.MouseMotionMsg:
+			if msg.Button == tea.MouseLeft {
+				m.sel.drag(&m.viewport, relX, relY)
+			}
+		case tea.MouseReleaseMsg:
+			if msg.Button == tea.MouseLeft {
+				m.sel.release(&m.viewport)
+			}
+		}
+
+	case chatLayerStatus, chatLayerError, chatLayerInfo:
+		// Wheel over chrome scrolls history too; scroll works regardless of
+		// focus or which region is under the pointer.
+		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+			var cmd tea.Cmd
+			m.viewport, cmd = m.viewport.Update(wheel)
+			return cmd
 		}
 
 	case chatLayerInput:
@@ -152,6 +173,7 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
 			return cmd
 		case tea.MouseClickMsg:
 			if isLeftClick(msg) {
+				m.sel.clear(&m.viewport)
 				return m.textarea.Focus()
 			}
 		}
@@ -236,6 +258,19 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		// m.root.msg = msg.String()
 		switch {
+		case key.Matches(msg, m.keymap.block) && (m.sel.selecting || m.sel.has()):
+			m.sel.toggleBlock(&m.viewport)
+			return m, nil
+
+		case key.Matches(msg, m.keymap.copy):
+			if m.sel.has() {
+				return m, m.sel.copyCmd(&m.viewport)
+			}
+
+		case key.Matches(msg, m.keymap.back) && m.sel.has():
+			m.sel.clear(&m.viewport)
+			return m, nil
+
 		case key.Matches(msg, m.keymap.interrupt):
 			if m.root.currSid != "" {
 				if err := m.root.AR.InterruptPrompt(m.root.currSid); err != nil {
@@ -490,6 +525,10 @@ func (m *chatModel) HelpText() string {
   pgup/pgdown       page focused component
   home/end          move within focused component
   i          session info
+  drag             select history text
+  shift+drag       extend selection
+  v with selection toggle block selection
+  ctrl+c           copy selection
   ctrl+o     cycle tool output: compact / preview / full
   ctrl+T     cycle thinking and file content: line / preview / full
 
@@ -677,6 +716,9 @@ func (m *chatModel) updateProcessing() {
 }
 
 func (m *chatModel) updateMessagesFromEvents() {
+	// Content changes invalidate any in-progress selection (byte offsets into
+	// the old content); the viewport also clears its highlights on SetContent.
+	m.sel = viewportSelection{}
 	if m.root.session == nil {
 		m.viewport.SetContent("")
 		return

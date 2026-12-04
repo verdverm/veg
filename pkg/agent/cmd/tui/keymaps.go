@@ -26,8 +26,8 @@ var rootKeymapDefaults = rootKeymap{
 		key.WithHelp("n", "new"),
 	),
 	quit: key.NewBinding(
-		key.WithKeys("q", "ctrl+c"),
-		key.WithHelp("q", "quit"),
+		key.WithKeys("q", "ctrl+d"),
+		key.WithHelp("q/ctrl+d", "quit"),
 	),
 }
 
@@ -114,7 +114,7 @@ var sessionsKeymapDefaults = listKeymap{
 }
 
 type infoKeymap struct {
-	prev, next, nav, chat, back key.Binding
+	prev, next, nav, chat, back, copy, block key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
@@ -151,12 +151,20 @@ var infoKeymapDefaults = infoKeymap{
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back"),
 	),
+	copy: key.NewBinding(
+		key.WithKeys("ctrl+c"),
+		key.WithHelp("ctrl+c", "copy selection"),
+	),
+	block: key.NewBinding(
+		key.WithKeys("v"),
+		key.WithHelp("v", "toggle block selection"),
+	),
 }
 
 type chatKeymap struct {
 	back, focus, info, send, interrupt,
 	agent, model, environ, open, verbosity, thoughtVerbosity,
-	pageUp, pageDown, home, end key.Binding
+	pageUp, pageDown, home, end, copy, block key.Binding
 }
 
 // ShortHelp returns keybindings to be shown in the mini help view. It's part
@@ -240,5 +248,13 @@ var chatKeymapDefaults = chatKeymap{
 	thoughtVerbosity: key.NewBinding(
 		key.WithKeys("ctrl+shift+t"),
 		key.WithHelp("ctrl+T", "thinking and file content"),
+	),
+	copy: key.NewBinding(
+		key.WithKeys("ctrl+c"),
+		key.WithHelp("ctrl+c", "copy selection"),
+	),
+	block: key.NewBinding(
+		key.WithKeys("v"),
+		key.WithHelp("v", "toggle block selection"),
 	),
 }

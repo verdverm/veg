@@ -203,7 +203,7 @@ func (m *listModel) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{tab}
 }
 
-func (m *listModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+func (m *listModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
 	switch id {
 	case listLayerTable:
 		// the table has no wheel handler; MoveUp/MoveDown is table navigation

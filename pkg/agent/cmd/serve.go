@@ -1,9 +1,9 @@
 package cmd
 
 import (
+	"github.com/olekukonko/tablewriter"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/yagu"
-	"github.com/olekukonko/tablewriter"
 )
 
 func Serve(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole) error {

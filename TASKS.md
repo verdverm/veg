@@ -1,18 +1,38 @@
 We are working on a large port and refactor, read AGENTS.md and NOTES.md for context.
 
+
+## broken
+
+In the chat TUI, we have been struggling with the mouse state tracking and event handling.
+We know the issue lies within our own code, because these are the shenanigans all terminal TUIs face.
+
+there are several core experiences we need to get working at the same time without ruining performance
+1. click to focus, input or history
+2. scroll regardless of focus, input or history
+3. select or highlight text, anywhere in the entire TUI
+
+There are several constraints or must be as is
+- mouse mode for the charm application - this and the next are tied together through an either-or situation - where more features are harder to implement with other settings, this way it's really just select that is challenging
+- mouse movement and release for selection, need the custom toggle / handling
+
+I believe it comes down how we are managing the mouse and focus state, we just haven't been able to work out the clean logic and workflows yet that get all three pieces working together. It is currently working excellently for scrolling and focus, best it has been so far, especially performance wise. We need to keep this.
+
+
 ## Next
 
 first:
-- git info in chat session info (branch * file stats * lines changed)
-- get model info from configured providers (limits,thinking,costs)
-- show env snapshot information with chat message completion
+- [ ] git info in chat session info (branch * file stats * lines changed)
+- [ ] get model info from configured providers (limits,thinking,costs)
+- [x] show env snapshot information with chat message completion
 
 after:
 
-- [ ] +/- numbers on fs_edit should be green/red
+- [ ] ctrl+[] to jump between messages in the history
+- [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity
 - [ ] generally better tool call presentation
-- [ ] dialog real implementations
+- [ ] dialog real implementations, also use reflow for help text table formatting? we have something that can help here, and dedup the hardcoded help text sections
 - [ ] redo how we populate .extern in teh container
+- [ ] on env creation failure, first user message is lost
 
 ## Tasks
 

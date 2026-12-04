@@ -21,6 +21,9 @@ type infoModel struct {
 	Tabs      []string
 	activeTab int
 	viewport  viewport.Model
+
+	// in-app drag selection over the content viewport
+	sel viewportSelection
 }
 
 const (
@@ -54,6 +57,16 @@ func (m *infoModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderTab()
 	case tea.KeyPressMsg:
 		switch {
+		case key.Matches(msg, m.keymap.block) && (m.sel.selecting || m.sel.has()):
+			m.sel.toggleBlock(&m.viewport)
+			return m, nil
+		case key.Matches(msg, m.keymap.copy):
+			if m.sel.has() {
+				return m, m.sel.copyCmd(&m.viewport)
+			}
+		case key.Matches(msg, m.keymap.back) && m.sel.has():
+			m.sel.clear(&m.viewport)
+			return m, nil
 		case key.Matches(msg, m.keymap.back):
 			m.root.clearSession()
 			m.root.updateCurrName("list")
@@ -104,7 +117,7 @@ func (m *infoModel) Layers() []*lipgloss.Layer {
 	return append(layers, body)
 }
 
-func (m *infoModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
+func (m *infoModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
 	if strings.HasPrefix(id, infoLayerTabPrefix) {
 		if isLeftClick(msg) {
 			if i, err := strconv.Atoi(strings.TrimPrefix(id, infoLayerTabPrefix)); err == nil && i >= 0 && i < len(m.Tabs) && m.activeTab != i {
@@ -115,10 +128,27 @@ func (m *infoModel) HandleMouse(id string, msg tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if id == infoLayerContent {
-		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+		// The content layer is wrapped in windowStyle (border + padding);
+		// subtract its frame to get viewport-relative coordinates.
+		fw, fh := windowStyle.GetFrameSize()
+		x, y := relX-fw/2, relY-fh/2
+		switch msg := msg.(type) {
+		case tea.MouseWheelMsg:
 			var cmd tea.Cmd
-			m.viewport, cmd = m.viewport.Update(wheel)
+			m.viewport, cmd = m.viewport.Update(msg)
 			return cmd
+		case tea.MouseClickMsg:
+			if isLeftClick(msg) {
+				m.sel.click(&m.viewport, x, y, msg.Mod&tea.ModShift != 0)
+			}
+		case tea.MouseMotionMsg:
+			if msg.Button == tea.MouseLeft {
+				m.sel.drag(&m.viewport, x, y)
+			}
+		case tea.MouseReleaseMsg:
+			if msg.Button == tea.MouseLeft {
+				m.sel.release(&m.viewport)
+			}
 		}
 	}
 	return nil
@@ -129,6 +159,10 @@ func (m *infoModel) HelpText() string {
   left/h   previous tab
   right/l  next tab
   c        open chat
+  drag             select text
+  shift+drag       extend selection
+  v with selection toggle block selection
+  ctrl+c           copy selection
   esc      back to sessions`
 }
 
@@ -137,6 +171,7 @@ func (m *infoModel) View() tea.View {
 }
 
 func (m *infoModel) renderTab() {
+	m.sel = viewportSelection{}
 	content := "ipsum lorum"
 	if m.root.session == nil {
 		content = "nil session"

@@ -26,7 +26,7 @@ func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	if err != nil {
 		return err
 	}
-	p := tea.NewProgram(m)
+	p := tea.NewProgram(m, tea.WithFPS(120))
 
 	// wire the program into the model so background goroutines (agent
 	// events) can request redraws via p.Send

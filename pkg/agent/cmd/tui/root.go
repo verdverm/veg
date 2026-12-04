@@ -56,10 +56,6 @@ type Model struct {
 	isDark  bool
 	dialogs dialogManager
 
-	// select-copy related hack for Charm + terminals
-	isSelecting    bool
-	selectingStart time.Time
-
 	// curr view
 	curr      tea.Model
 	currIdx   int
@@ -198,9 +194,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// this is getting message, especially the key handling, which has been resistant to nested handling and passing around control
 	switch msg := msg.(type) {
 	case LayerHitMsg:
-		// Hit-tested events bypass the raw mouse cases below. Keep the root
-		// selection state in sync before routing them to a component.
-		m.updateMouseState(msg.Mouse)
+		// Mouse events are routed by pointer position via the compositor hit
+		// test, never by keyboard focus. RelX/RelY are layer-relative.
 		var cmd tea.Cmd
 		switch {
 		case msg.ID == layerDialog:
@@ -209,10 +204,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// ignore
 		default:
 			if h, ok := m.curr.(mouseHandler); ok {
-				cmd = h.HandleMouse(msg.ID, msg.Mouse)
+				cmd = h.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
 			}
 		}
 		return m, tea.Sequence(cmd, tickCmd)
+
+	case copiedMsg:
+		m.msg = "copied to clipboard"
+		return m, nil
 
 	case closeDialogMsg:
 		m.dialogs.close()
@@ -300,12 +299,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
-		// MouseModeNone stops mouse reporting, so the release that clears
-		// isSelecting may never arrive. Recover on the tick instead of
-		// locking the mouse off forever.
-		if m.isSelecting && time.Since(m.selectingStart) > time.Second {
-			m.isSelecting = false
-		}
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
@@ -323,7 +316,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		if msg.String() == "ctrl+c" {
+		if msg.String() == "ctrl+d" {
 			return m, tea.Quit
 		}
 		if m.dialogs.active != nil {
@@ -374,13 +367,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		_, cmd := m.curr.Update(msg)
 		return m, tea.Sequence(cmd, mainCmd, tickCmd)
 
-	// select-copy related hack for Charm + terminals
-	case tea.MouseClickMsg:
-		m.updateMouseState(msg)
-	case tea.MouseMotionMsg:
-		m.updateMouseState(msg)
-	case tea.MouseReleaseMsg:
-		m.updateMouseState(msg)
+	// Raw mouse messages are also delivered here by Bubble Tea, but routing
+	// happens exclusively through View.OnMouse -> LayerHitMsg. Swallow the
+	// raw duplicates so components are not driven twice.
+	case tea.MouseMsg:
+		return m, nil
 
 	// We handle errors just like any other message
 	case errMsg:
@@ -395,32 +386,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, cmd := m.curr.Update(msg)
 	dialogCmd := m.dialogs.update(msg)
 	return m, tea.Sequence(cmd, dialogCmd, mainCmd, tickCmd)
-}
-
-// updateMouseState owns selection tracking for both raw mouse messages and
-// messages wrapped by layer hit-testing. A new click also recovers from a
-// missed release, while the tick timeout covers terminals that stop all mouse
-// reporting as soon as MouseModeNone takes effect.
-func (m *Model) updateMouseState(msg tea.MouseMsg) {
-	switch msg := msg.(type) {
-	case tea.MouseClickMsg:
-		if msg.Button == tea.MouseLeft {
-			m.isSelecting = false
-			m.selectingStart = time.Time{}
-		}
-	case tea.MouseMotionMsg:
-		if msg.Button == tea.MouseLeft {
-			if !m.isSelecting {
-				m.selectingStart = time.Now()
-			}
-			m.isSelecting = true
-		}
-	case tea.MouseReleaseMsg:
-		if msg.Button == tea.MouseLeft {
-			m.isSelecting = false
-			m.selectingStart = time.Time{}
-		}
-	}
 }
 
 func (m *Model) View() tea.View {
@@ -484,26 +449,26 @@ func (m *Model) View() tea.View {
 
 	comp := lipgloss.NewCompositor(root)
 
-	view := tea.NewView(comp.Render())
+	content := comp.Render()
+	view := tea.NewView(content)
 
 	view.AltScreen = true
-	// select-copy related hack for Charm + terminals
-	if m.isSelecting {
-		view.MouseMode = tea.MouseModeNone
-	} else {
-		view.MouseMode = tea.MouseModeCellMotion
-	}
+	// Mouse capture stays on permanently: selection is rendered in-app by the
+	// component under the pointer (see selection.go), so scroll, click-to-focus,
+	// and drag-select all coexist without toggling terminal mouse reporting.
+	view.MouseMode = tea.MouseModeCellMotion
 
 	view.OnMouse = func(msg tea.MouseMsg) tea.Cmd {
 		return func() tea.Msg {
-			if _, ok := msg.(tea.MouseReleaseMsg); ok && m.isSelecting {
-				return msg
-			}
 			mouse := msg.Mouse()
-			if id := comp.Hit(mouse.X, mouse.Y).ID(); id != "" {
-				return LayerHitMsg{ID: id, Mouse: msg}
+			hit := comp.Hit(mouse.X, mouse.Y)
+			b := hit.Bounds()
+			return LayerHitMsg{
+				ID:    hit.ID(),
+				Mouse: msg,
+				RelX:  mouse.X - b.Min.X,
+				RelY:  mouse.Y - b.Min.Y,
 			}
-			return nil
 		}
 	}
 
@@ -621,7 +586,7 @@ func (m *Model) fullHelpText() string {
 General
   ctrl+?  help
   q       quit
-  ctrl+c  quit`
+  ctrl+d  quit`
 }
 
 func (m *Model) currDims() {

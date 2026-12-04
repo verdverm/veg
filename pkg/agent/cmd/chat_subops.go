@@ -6,11 +6,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/olekukonko/tablewriter"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/yagu"
-	"github.com/olekukonko/tablewriter"
 )
 
 func ChatInfo(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
