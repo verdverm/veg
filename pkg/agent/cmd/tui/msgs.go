@@ -124,7 +124,7 @@ func renderMessages(m *Model) []string {
 		}
 		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
 		if messageInfo != "" {
-			msg += "  " + messageInfo + "\n"
+			msg += "\n  " + messageInfo + "\n\n"
 		}
 		msgs = append(msgs, msg)
 	}
@@ -150,8 +150,15 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		if usage.PromptTokenCount > 0 {
 			rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
 		}
-		info = append(info, fmt.Sprintf("cache %s/%s (%.1f%%)",
-			fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate))
+		info = append(info,
+			fmt.Sprintf("cache %s/%s (%.1f%%)",
+				fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate),
+			fmt.Sprintf("%s %s", iconDown, fmtTokens(usage.CandidatesTokenCount)),
+		)
+	}
+
+	if currEnv := messageEnv(events, index, m.currEnv); currEnv != "" {
+		info = append(info, iconFolder+" "+currEnv)
 	}
 
 	// Cost accounting is not available from provider events yet.
@@ -202,6 +209,16 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 
 // workDelta is the time the event at index spent working: the gap to the
 // previous event of the same invocation.
+func messageEnv(events []*session.Event, index int, current string) string {
+	currEnv := current
+	for i := 0; i <= index && i < len(events); i++ {
+		if env, ok := events[i].Actions.StateDelta["currEnv"].(string); ok {
+			currEnv = env
+		}
+	}
+	return currEnv
+}
+
 func workDelta(events []*session.Event, index int) time.Duration {
 	if index <= 0 || index >= len(events) {
 		return 0

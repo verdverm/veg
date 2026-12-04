@@ -94,11 +94,12 @@ type Model struct {
 	sessionLastEvent    *session.Event
 
 	// preset / options bookkeeping
-	currPreset string
-	currAgent  string
-	currModel  string
-	currEnv    string
-	currDir    string
+	currPreset  string
+	currAgent   string
+	currModel   string
+	currEnvName string
+	currEnv     string
+	currDir     string
 
 	// program is set by the cmd layer before p.Run(), enabling Send from the
 	// session subscription's batching goroutine.
@@ -597,6 +598,7 @@ func (m *Model) clearSession() {
 	m.currPreset = ""
 	m.currAgent = ""
 	m.currModel = ""
+	m.currEnvName = ""
 	m.currEnv = ""
 	m.currDir = ""
 	if m.chat != nil {
@@ -635,7 +637,7 @@ func (m *Model) createSession() error {
 	// hard-require a Dagger environ in state "currEnv", so every session
 	// must have one attached at creation time.
 	srcUri := m.currDir
-	if srcUri == "" && m.currEnv == "" {
+	if srcUri == "" && m.currEnvName == "" {
 		d, err := filepath.Abs(".")
 		if err != nil {
 			m.err = err
@@ -649,7 +651,7 @@ func (m *Model) createSession() error {
 		Title:   m.currTitle,
 		Agent:   m.currAgent,
 		Model:   m.currModel,
-		EnvName: m.currEnv,
+		EnvName: m.currEnvName,
 		Environ: &environ.EnvironCreateOptions{
 			SrcUri: srcUri,
 		},
@@ -746,6 +748,7 @@ func (m *Model) setSession(session session.Session) error {
 	m.currSessTitle = ""
 	m.currAgent = ""
 	m.currModel = ""
+	m.currEnvName = ""
 	m.currEnv = ""
 	m.currDir = ""
 
@@ -759,6 +762,9 @@ func (m *Model) setSession(session session.Session) error {
 		m.currModel = v.(string)
 	}
 	if v, ok := state["envName"]; ok {
+		m.currEnvName = v.(string)
+	}
+	if v, ok := state["currEnv"]; ok {
 		m.currEnv = v.(string)
 	}
 	if v, ok := state["srcUri"].(string); ok {

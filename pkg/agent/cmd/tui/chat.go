@@ -50,6 +50,7 @@ const (
 	iconDown   = ""
 	iconDB     = ""
 	iconCost   = ""
+	iconClock  = ""
 )
 
 const (
@@ -333,11 +334,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.root.setState("model", m.root.currModel)
 						case "env":
 							if len(parts) == 1 {
-								m.root.currEnv = ""
+								m.root.currEnvName = ""
 							} else {
-								m.root.currEnv = parts[1]
+								m.root.currEnvName = parts[1]
 							}
-							m.root.setState("envName", m.root.currEnv)
+							m.root.setState("envName", m.root.currEnvName)
 						case "dir":
 							if len(parts) == 1 {
 								m.root.currDir = ""
@@ -365,6 +366,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							if preset == "clear" {
 								m.root.currAgent = ""
 								m.root.currModel = ""
+								m.root.currEnvName = ""
 								m.root.currEnv = ""
 								m.root.currDir = ""
 							}
@@ -384,10 +386,10 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							v.Decode(&p)
 							m.root.currAgent = p.Agent
 							m.root.currModel = p.Model
-							m.root.currEnv = p.Env
+							m.root.currEnvName = p.Env
 							m.root.setState("agent", m.root.currAgent)
 							m.root.setState("model", m.root.currModel)
-							m.root.setState("envName", m.root.currEnv)
+							m.root.setState("envName", m.root.currEnvName)
 							if strings.HasPrefix(p.Dir, ".") || strings.HasPrefix(p.Dir, "/") {
 								d, err := filepath.Abs(p.Dir)
 								if err != nil {
@@ -582,7 +584,8 @@ func (m *chatModel) renderChatStatus() string {
 	}
 	usageInfo := formatSessionUsage(m.root.sessionTotalUsage, ph)
 
-	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnv)
+	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnvName)
+	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(m.root.currEnv)
 	src = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Render(src)
 	title = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Render(iconTitle + " " + title)
 	model := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(m.root.currModel)
@@ -590,12 +593,12 @@ func (m *chatModel) renderChatStatus() string {
 	gitInfo = ph(iconGit + " " + gitInfo)
 	percentUsed = ph(iconGauge + " " + percentUsed)
 
-	left := lipgloss.JoinHorizontal(lipgloss.Top, envName, " · ", src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
+	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
 	right := lipgloss.JoinHorizontal(lipgloss.Top, percentUsed, " · ", currContext, "/", maxContext)
 	pad := max(1, m.root.subwidth-lipgloss.Width(left)-lipgloss.Width(right))
 	line1 := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", pad), right)
 
-	left2 := lipgloss.JoinHorizontal(lipgloss.Top, agent, " · ", model)
+	left2 := lipgloss.JoinHorizontal(lipgloss.Top, agent, " · ", model, " · ", envName, " · ", currEnv)
 	pad2 := max(1, m.root.subwidth-lipgloss.Width(left2)-lipgloss.Width(usageInfo))
 	line2 := lipgloss.JoinHorizontal(lipgloss.Top, left2, strings.Repeat(" ", pad2), usageInfo)
 	return lipgloss.JoinVertical(lipgloss.Left, line1, line2)
