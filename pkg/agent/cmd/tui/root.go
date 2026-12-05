@@ -211,23 +211,31 @@ func (m *Model) Init() tea.Cmd {
 // via its configured upstream ID and base URL. Returns nil when either the
 // config or the upstream response lacks the model.
 func (m *Model) lookupModelInfo(name string) *models.ModelInfo {
-	if name == "" || m.AR == nil {
+	if m.AR == nil {
 		return nil
 	}
-	id, base := name, ""
 	if agentic := m.AR.GetAgenticConfig(); agentic != nil {
+		if name == "" {
+			// no model chosen for the session: use the configured default
+			name = agentic.Defaults.Model
+		}
+		if name == "" {
+			return nil
+		}
+		id, base := name, ""
 		if mc, ok := agentic.Models[name]; ok {
 			if mc.Id != "" {
 				id = mc.Id
 			}
 			base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
 		}
+		infos, ok := m.AR.GetModelInfos()[base]
+		if !ok {
+			return nil
+		}
+		return infos[id]
 	}
-	infos, ok := m.AR.GetModelInfos()[base]
-	if !ok {
-		return nil
-	}
-	return infos[id]
+	return nil
 }
 
 // usageCost prices one usage record with the current model's fetched rates.
