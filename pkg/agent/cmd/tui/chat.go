@@ -631,6 +631,8 @@ func (m *chatModel) renderChatStatus() string {
 	agent := lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(iconAgent + " " + m.root.currAgent)
 	if gitInfo != "" {
 		gitInfo = ph(m.root.gitIconSlot(m.root.gitStatsPending) + " " + gitInfo)
+	} else if m.root.gitStatsPending {
+		gitInfo = ph(m.root.gitIconSlot(true))
 	}
 	percentUsed = ph(iconGauge + " " + percentUsed)
 
