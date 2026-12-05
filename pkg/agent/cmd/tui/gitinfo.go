@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"google.golang.org/adk/v2/session"
@@ -48,6 +50,14 @@ type envStatsMsg struct {
 type envStatsBatchMsg struct {
 	hits   []envStatsMsg
 	misses []string
+}
+
+// gitStatsMsg is the result of one working-tree GitStats call for an
+// environ. Results are mutable (the working tree changes under a version), so
+// only one is held at a time and it is recomputed rather than cached per pair.
+type gitStatsMsg struct {
+	envUri string
+	stats  *envStats
 }
 
 // envStatsKey normalizes the empty prev to the genesis tag so fetch and
@@ -119,11 +129,13 @@ func (m *Model) backfillEnvStats(pairs [][2]string) tea.Cmd {
 	}
 }
 
-// refreshEnvStats runs on the frame tick: it collects the cumulative session
-// pair plus every completed turn's pair. Unknown pairs are resolved with one
-// batched database query; remaining misses are computed a few per tick.
-// Pairs only change when the environ advances, so this is a cheap map lookup
-// in the steady state.
+// refreshEnvStats runs on the frame tick: it collects every completed turn's
+// version pair. Unknown pairs are resolved with one batched database query;
+// remaining misses are computed a few per tick. Pairs only change when the
+// environ advances, so this is a cheap map lookup in the steady state.
+//
+// Only per-turn pairs are handled here. The session-wide line is git-based
+// and refreshes through refreshGitStats.
 func (m *Model) refreshEnvStats() tea.Cmd {
 	if m.session == nil {
 		return nil
@@ -133,7 +145,7 @@ func (m *Model) refreshEnvStats() tea.Cmd {
 		return nil
 	}
 
-	pairs := [][2]string{{m.currOrigEnv, m.currentEnv(events)}}
+	var pairs [][2]string
 	for _, tr := range completedTurns(m, events) {
 		pairs = append(pairs, [2]string{
 			messageEnv(events, tr.promptIdx, m.currOrigEnv),
@@ -253,42 +265,88 @@ func isPromptEvent(evt *session.Event) bool {
 	return hasText
 }
 
-// gitInfoText returns the cumulative session stats (origEnv -> current) and
-// whether a fetch for that pair is in flight. Text is "" when the pair has
-// not resolved yet.
-func (m *Model) gitInfoText() (text string, pending bool) {
-	if m.session == nil {
-		return "", false
+// sessionGitLine renders the session-wide git line: the working tree inside
+// the current environ relative to git HEAD (see environ.GitStats). It is
+// git-based rather than Dagger-based so a freshly created environ still
+// reports the user's uncommitted work, where Dagger diffs are empty.
+//
+// Text is the last recorded result (gitInfoTextCache), kept on screen while a
+// recompute is in flight with a spinner appended, so the line only changes on
+// real updates.
+func (m *Model) sessionGitLine() string {
+	switch {
+	case m.gitInfoTextCache != "" && m.gitStatsPending:
+		return m.gitInfoTextCache + " " + m.spinner.View()
+	case m.gitInfoTextCache != "":
+		return m.gitInfoTextCache
+	case m.gitStatsPending:
+		return m.spinner.View()
 	}
-	events := m.chatEvents()
-	if len(events) == 0 {
-		return "", false
-	}
-	curr := m.currentEnv(events)
-	if curr == "" {
-		return "", false
-	}
-	key := envStatsKey(m.currOrigEnv, curr)
-	return m.envStatsText(m.currOrigEnv, curr), m.envStatsPending[key]
+	return ""
 }
 
-// sessionGitLine renders the cumulative git line with a sticky last-known
-// text: the cached summary when available, otherwise whatever was last
-// displayed, padded with a spinner while a fetch is in flight. With nothing
-// to show it returns "" so the slot collapses.
-func (m *Model) sessionGitLine() string {
-	text, pending := m.gitInfoText()
-	if text == "" {
-		text = m.gitInfoTextCache
+// gitStatsRefreshInterval bounds how stale the working-tree numbers may get
+// between env version changes. Tool mutations bump the env version and
+// trigger an immediate recompute; this interval catches out-of-band changes.
+const gitStatsRefreshInterval = 5 * time.Minute
+
+// refreshGitStats recomputes the session-wide git stats when the environ
+// version changed or the cached numbers aged past the interval. The WithExec
+// runs as a background cmd; only one may be in flight at a time.
+func (m *Model) refreshGitStats() tea.Cmd {
+	if m.session == nil || m.gitStatsPending {
+		return nil
 	}
-	if text == "" {
-		return ""
+	curr := m.currentEnv(m.chatEvents())
+	if curr == "" {
+		return nil
 	}
-	m.gitInfoTextCache = text
-	if pending {
-		text += " " + m.spinner.View()
+
+	stale := m.gitStatsAt.IsZero() || time.Since(m.gitStatsAt) > gitStatsRefreshInterval
+	if m.gitStatsEnv == curr && !stale {
+		return nil
 	}
-	return text
+
+	m.gitStatsPending = true
+	m.gitStatsEnv = curr
+	return func() tea.Msg {
+		ds, err := environ.Client().GitStats(curr)
+		if err != nil {
+			return gitStatsMsg{envUri: curr, stats: &envStats{err: err}}
+		}
+		return gitStatsMsg{envUri: curr, stats: &envStats{
+			branch:   ds.Branch,
+			addFiles: ds.AddFiles,
+			modFiles: ds.ModFiles,
+			delFiles: ds.DelFiles,
+			addLines: ds.AddLines,
+			delLines: ds.DelLines,
+		}}
+	}
+}
+
+// recordGitStats stores a GitStats result and clears the in-flight flag. A
+// result for a superseded environ is dropped without clearing it, so the
+// newer request still shows its spinner.
+func (m *Model) recordGitStats(msg gitStatsMsg) {
+	if msg.envUri != m.gitStatsEnv {
+		return
+	}
+	m.gitStatsPending = false
+	m.gitStatsAt = time.Now()
+
+	s := msg.stats
+	switch {
+	case s == nil:
+	// A plain (non-git) environ or one without a git binary is the normal
+	// case, not an error: no line.
+	case errors.Is(s.err, environ.ErrNotGitRepo), errors.Is(s.err, environ.ErrNoGit):
+		m.gitInfoTextCache = ""
+	case s.err != nil:
+		m.gitInfoTextCache = fmt.Sprintf("git-info error: %v", s.err)
+	default:
+		m.gitInfoTextCache = s.summary()
+	}
 }
 
 // turnInfoLine renders the per-turn summary for a completed turn with the

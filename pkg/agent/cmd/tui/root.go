@@ -110,6 +110,12 @@ type Model struct {
 	gitInfoTextCache string
 	turnTextCache    map[string]string
 
+	// Session-wide git working-tree stats (environ.GitStats). Mutable, so
+	// recomputed on env version change and after gitStatsRefreshInterval.
+	gitStatsEnv     string
+	gitStatsAt      time.Time
+	gitStatsPending bool
+
 	// program is set by the cmd layer before p.Run(), enabling Send from the
 	// session subscription's batching goroutine.
 	program *tea.Program
@@ -310,6 +316,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case gitStatsMsg:
+		m.recordGitStats(msg)
+		return m, nil
+
 	case queueStateMsg:
 		if msg.sid != m.currSid || msg.revision != m.queueRevision {
 			return m, nil
@@ -332,7 +342,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
-		mainCmd = tea.Batch(mainCmd, m.refreshEnvStats())
+		mainCmd = tea.Batch(mainCmd, m.refreshEnvStats(), m.refreshGitStats())
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
@@ -601,6 +611,9 @@ func (m *Model) clearSession() {
 	m.currEnv = ""
 	m.currOrigEnv = ""
 	m.gitInfoTextCache = ""
+	m.gitStatsEnv = ""
+	m.gitStatsAt = time.Time{}
+	m.gitStatsPending = false
 	m.currDir = ""
 	if m.chat != nil {
 		m.chat.viewport.SetContent("")
@@ -753,6 +766,9 @@ func (m *Model) setSession(session session.Session) error {
 	m.currEnv = ""
 	m.currOrigEnv = ""
 	m.gitInfoTextCache = ""
+	m.gitStatsEnv = ""
+	m.gitStatsAt = time.Time{}
+	m.gitStatsPending = false
 	m.currDir = ""
 
 	if v, ok := state["title"]; ok {
