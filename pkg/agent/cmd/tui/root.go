@@ -208,34 +208,35 @@ func (m *Model) Init() tea.Cmd {
 }
 
 // lookupModelInfo resolves the rich metadata for a configured model name,
-// via its configured upstream ID and base URL. Returns nil when either the
-// config or the upstream response lacks the model.
+// via its configured upstream ID and base URL. The session's model is used
+// when set, otherwise the configured default. Pure memory lookup into the
+// runtime's startup fetch; returns nil when the model is not in the cache.
 func (m *Model) lookupModelInfo(name string) *models.ModelInfo {
 	if m.AR == nil {
 		return nil
 	}
-	if agentic := m.AR.GetAgenticConfig(); agentic != nil {
-		if name == "" {
-			// no model chosen for the session: use the configured default
-			name = agentic.Defaults.Model
-		}
-		if name == "" {
-			return nil
-		}
-		id, base := name, ""
-		if mc, ok := agentic.Models[name]; ok {
-			if mc.Id != "" {
-				id = mc.Id
-			}
-			base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
-		}
-		infos, ok := m.AR.GetModelInfos()[base]
-		if !ok {
-			return nil
-		}
-		return infos[id]
+	agentic := m.AR.GetAgenticConfig()
+	if agentic == nil {
+		return nil
 	}
-	return nil
+	if name == "" {
+		name = agentic.Defaults.Model
+	}
+	if name == "" {
+		return nil
+	}
+	id, base := name, ""
+	if mc, ok := agentic.Models[name]; ok {
+		if mc.Id != "" {
+			id = mc.Id
+		}
+		base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
+	}
+	infos, ok := m.AR.GetModelInfos()[base]
+	if !ok {
+		return nil
+	}
+	return infos[id]
 }
 
 // usageCost prices one usage record with the current model's fetched rates.
