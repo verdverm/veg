@@ -10,7 +10,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/models"
 )
 
-const modelsDialogMaxWidth = 100
+const modelsDialogMaxWidth = 120
 
 // modelEntry is one configured model with its fetched upstream metadata,
 // resolved when the dialog opens. Info may be nil (not fetched / unknown).
