@@ -12,15 +12,15 @@ package config
 tui: {
 	theme: agent: chat: {
 		// first line, left to right
-		src: 57
+		src: 5
 		git: {
 			// counts render as bare numbers, the colors tell them apart.
 			// the +add / -del line numbers reuse the matching files color.
-			branch: 39
+			branch: 28
 			files: {
 				del: 1
 				add: 2
-				mod: 3
+				mod: 178
 			}
 		}
 		title: 13
@@ -31,15 +31,15 @@ tui: {
 		}
 
 		// second line, left to right
-		agent: 171
-		model: 153
-		env:   149
+		agent: 39
+		model: 45
+		env:   48
 
 		// the rest of both lines, plus the summary lines in history
 		duration:  15
 		tokens:    15
 		cacheRate: 15
-		cost:      155
+		cost:      40
 
 		// per-message info line under an agent message
 		msg: {

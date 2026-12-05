@@ -100,21 +100,21 @@ func DefaultTui() Tui {
 // written in .veg/tui.cue, and what renders for any field left unset there.
 func DefaultChatTheme() ChatTheme {
 	t := ChatTheme{
-		Src:       57,
+		Src:       5,
 		Title:     13,
-		Agent:     171,
-		Model:     153,
-		Env:       149,
+		Agent:     39,
+		Model:     45,
+		Env:       48,
 		Duration:  15,
 		Tokens:    15,
 		CacheRate: 15,
-		Cost:      155,
+		Cost:      40,
 	}
 
-	t.Git.Branch = 39
-	t.Git.Files.Del = 1
+	t.Git.Branch = 28
 	t.Git.Files.Add = 2
-	t.Git.Files.Mod = 3
+	t.Git.Files.Del = 1
+	t.Git.Files.Mod = 178
 
 	t.Status.New = 35
 	t.Status.Running = 227

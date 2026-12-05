@@ -3,7 +3,6 @@ package config
 var Veg *VegConfig
 
 type VegConfig struct {
-	// Tui holds the presentation configuration loaded from the CUE `tui` field.
 	Tui Tui
 
 	SysDataDir  string
