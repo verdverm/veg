@@ -33,15 +33,38 @@ type ModelInfo struct {
 	// capabilities.reasoning flag when levels are not listed
 	ThinkingLevels []string
 	Reasoning      bool
-
-	// raw entry, for later use, keyed as the upstream reported it
-	Metadata map[string]any
 }
 
-// upstreamModels is the OpenAI models.list response shape. Gateways add
-// extra fields per entry; those stay in the generic map.
+// upstreamModels is the OpenAI models.list response. The gateway puts the
+// rich fields under a per-entry "metadata" object; plain OpenAI entries
+// have only "id". Missing fields decode to zero values, never an error.
 type upstreamModels struct {
-	Data []map[string]any `json:"data"`
+	Data []upstreamModel `json:"data"`
+}
+
+type upstreamModel struct {
+	ID       string                `json:"id"`
+	Metadata upstreamModelMetadata `json:"metadata"`
+}
+
+type upstreamModelMetadata struct {
+	ContextWindow   int64                     `json:"context_window"`
+	MaxOutputTokens int64                     `json:"max_output_tokens"`
+	Capabilities    upstreamModelCapabilities `json:"capabilities"`
+	Pricing         upstreamModelPricing      `json:"pricing"`
+	// thinking levels, when reported, for later use
+	ThinkingLevels []string `json:"thinking_levels"`
+}
+
+type upstreamModelCapabilities struct {
+	Reasoning bool `json:"reasoning"`
+}
+
+type upstreamModelPricing struct {
+	InputPerMTok       float64 `json:"input_per_mtok"`
+	OutputPerMTok      float64 `json:"output_per_mtok"`
+	CachedInputPerMTok float64 `json:"cached_input_per_mtok"`
+	CacheWritePerMTok  float64 `json:"cache_write_per_mtok"`
 }
 
 var infoClient = &http.Client{Timeout: 10 * time.Second}
@@ -111,127 +134,31 @@ func fetchUpstreamModels(ctx context.Context, baseURL string) (map[string]*Model
 		return nil, fmt.Errorf("upstream %s: %w", baseURL, err)
 	}
 	infos := make(map[string]*ModelInfo, len(parsed.Data))
-	for _, raw := range parsed.Data {
-		info := parseModelInfo(raw)
-		if info == nil || info.ID == "" {
+	for _, m := range parsed.Data {
+		if m.ID == "" {
 			continue
 		}
-		infos[info.ID] = info
+		infos[m.ID] = m.modelInfo()
 	}
 	return infos, nil
 }
 
-// parseModelInfo extracts the fields veg knows how to use, keeping the whole
-// entry in Metadata. The observed gateway shape (vLLM + LiteLLM-style
-// registries) puts the rich fields under a "metadata" object with per-Mtok
-// pricing; plain OpenAI entries have only "id". Unknown keys are not an
-// error, and missing fields stay zero-valued for placeholder display.
-func parseModelInfo(raw map[string]any) *ModelInfo {
-	id, _ := raw["id"].(string)
-	info := &ModelInfo{
-		ID:       id,
-		Metadata: raw,
+// modelInfo converts the decoded entry to ModelInfo, normalizing per-Mtok
+// pricing to per-token.
+func (m upstreamModel) modelInfo() *ModelInfo {
+	meta := m.Metadata
+	p := meta.Pricing
+	return &ModelInfo{
+		ID:                     m.ID,
+		ContextWindow:          meta.ContextWindow,
+		MaxOutputTokens:        meta.MaxOutputTokens,
+		InputCostPerToken:      p.InputPerMTok / 1e6,
+		OutputCostPerToken:     p.OutputPerMTok / 1e6,
+		CacheReadCostPerToken:  p.CachedInputPerMTok / 1e6,
+		CacheWriteCostPerToken: p.CacheWritePerMTok / 1e6,
+		ThinkingLevels:         meta.ThinkingLevels,
+		Reasoning:              meta.Capabilities.Reasoning,
 	}
-
-	meta, _ := raw["metadata"].(map[string]any)
-
-	info.ContextWindow = firstInt64(meta,
-		"context_window", "max_model_tokens", "max_input_tokens", "max_tokens",
-	)
-	info.MaxOutputTokens = firstInt64(meta,
-		"max_output_tokens", "max_completion_tokens", "output_token_limit",
-	)
-
-	// pricing: per-Mtok USD keys under metadata.pricing
-	pricing, _ := meta["pricing"].(map[string]any)
-	info.InputCostPerToken = firstFloat64(pricing, "input_per_mtok", "prompt") / 1e6
-	info.OutputCostPerToken = firstFloat64(pricing, "output_per_mtok", "completion") / 1e6
-	info.CacheReadCostPerToken = firstFloat64(pricing, "cached_input_per_mtok", "input_cache_read") / 1e6
-	info.CacheWriteCostPerToken = firstFloat64(pricing, "cache_write_per_mtok") / 1e6
-
-	// thinking / reasoning support: explicit level lists when reported,
-	// otherwise the capabilities.reasoning flag with no levels.
-	info.ThinkingLevels = firstStrings(meta,
-		"thinking_levels", "supported_reasoning_efforts", "reasoning_efforts", "reasoning_levels",
-	)
-	caps, _ := meta["capabilities"].(map[string]any)
-	if reasoning, ok := caps["reasoning"].(bool); ok {
-		info.Reasoning = reasoning
-	}
-
-	return info
-}
-
-func firstInt64(raw map[string]any, keys ...string) int64 {
-	for _, k := range keys {
-		v, ok := raw[k]
-		if !ok {
-			continue
-		}
-		switch n := v.(type) {
-		case float64:
-			return int64(n)
-		case json.Number:
-			if i, err := n.Int64(); err == nil {
-				return i
-			}
-		case string:
-			var i int64
-			if _, err := fmt.Sscanf(n, "%d", &i); err == nil {
-				return i
-			}
-		}
-	}
-	return 0
-}
-
-func firstFloat64(raw map[string]any, keys ...string) float64 {
-	for _, k := range keys {
-		v, ok := raw[k]
-		if !ok {
-			continue
-		}
-		switch n := v.(type) {
-		case float64:
-			return n
-		case json.Number:
-			if f, err := n.Float64(); err == nil {
-				return f
-			}
-		case string:
-			var f float64
-			if _, err := fmt.Sscanf(n, "%g", &f); err == nil {
-				return f
-			}
-		}
-	}
-	return 0
-}
-
-func firstStrings(raw map[string]any, keys ...string) []string {
-	for _, k := range keys {
-		v, ok := raw[k]
-		if !ok {
-			continue
-		}
-		switch l := v.(type) {
-		case []any:
-			out := make([]string, 0, len(l))
-			for _, e := range l {
-				if s, ok := e.(string); ok && s != "" {
-					out = append(out, s)
-				}
-			}
-			if len(out) > 0 {
-				return out
-			}
-		case string:
-			if l != "" {
-				return []string{l}
-			}
-		}
-	}
-	return nil
 }
 
 func getenv(key string) string { return os.Getenv(key) }
