@@ -148,6 +148,13 @@ func renderMessages(m *Model) []string {
 			continue
 		}
 		line := m.turnInfoLine(events, tr)
+		if cost := m.turnCost(events, tr); cost != "" {
+			if line == "" {
+				line = iconCost + " " + cost
+			} else {
+				line += " · " + iconCost + " " + cost
+			}
+		}
 		if line == "" {
 			continue
 		}
@@ -155,6 +162,26 @@ func renderMessages(m *Model) []string {
 	}
 
 	return msgs
+}
+
+// turnCost prices the token usage of one completed turn with the current
+// model's fetched rates. Returns "" when no pricing is available, so the
+// turn line stays as-is.
+func (m *Model) turnCost(events []*session.Event, tr turnRange) string {
+	var prompt, cacheRead, candidates int32
+	sawUsage := false
+	for i := tr.promptIdx + 1; i <= tr.endIdx && i < len(events); i++ {
+		if usage := events[i].UsageMetadata; usage != nil {
+			sawUsage = true
+			prompt += usage.PromptTokenCount
+			cacheRead += usage.CachedContentTokenCount
+			candidates += usage.CandidatesTokenCount
+		}
+	}
+	if !sawUsage {
+		return ""
+	}
+	return m.usageCost(prompt, cacheRead, candidates)
 }
 
 func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
@@ -186,8 +213,17 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		info = append(info, iconFolder+" "+trimEnvRegistry(currEnv))
 	}
 
-	// Cost accounting is not available from provider events yet.
-	info = append(info, "$0.000")
+	if usage := evt.UsageMetadata; usage != nil {
+		if cost := m.usageCost(usage.PromptTokenCount, usage.CachedContentTokenCount, usage.CandidatesTokenCount); cost != "" {
+			info = append(info, cost)
+		} else {
+			// Cost accounting is not available for this model yet.
+			info = append(info, "$0.000")
+		}
+	} else {
+		// Cost accounting is not available from provider events yet.
+		info = append(info, "$0.000")
+	}
 
 	if !complete && m.sessionProcessing() {
 		elapsed += time.Since(evt.Timestamp)

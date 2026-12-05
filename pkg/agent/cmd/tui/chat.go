@@ -14,7 +14,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/agent/config"
-	"google.golang.org/genai"
 )
 
 type chatModel struct {
@@ -599,6 +598,13 @@ func (m *chatModel) renderChatStatus() string {
 	gitInfo := m.root.sessionGitLine()
 	percentUsed := "?"
 	maxContext := "?"
+	if info := m.root.lookupModelInfo(m.root.currModel); info != nil && info.ContextWindow > 0 {
+		maxContext = fmtTokens64(info.ContextWindow)
+		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
+			pct := float64(usage.TotalTokenCount) / float64(info.ContextWindow) * 100
+			percentUsed = fmt.Sprintf("%.1f%%", pct)
+		}
+	}
 
 	shortStatus := "new"
 	statusMarker := ""
@@ -621,7 +627,7 @@ func (m *chatModel) renderChatStatus() string {
 	if usage := m.root.sessionLatestUsage; usage != nil {
 		currContext = fmtTokens(usage.TotalTokenCount)
 	}
-	usageInfo := formatSessionUsage(m.root.sessionTotalUsage, ph)
+	usageInfo := formatSessionUsage(m.root, ph)
 
 	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnvName)
 	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(trimEnvRegistry(m.root.currEnv))
@@ -647,12 +653,18 @@ func (m *chatModel) renderChatStatus() string {
 	return lipgloss.JoinVertical(lipgloss.Left, line1, line2)
 }
 
-func formatSessionUsage(usage genai.GenerateContentResponseUsageMetadata, ph func(...string) string) string {
+func formatSessionUsage(m *Model, ph func(...string) string) string {
+	usage := m.sessionTotalUsage
 	cacheRead := usage.CachedContentTokenCount
 	unCached := usage.PromptTokenCount - cacheRead
 	rate := 0.0
 	if usage.PromptTokenCount > 0 {
 		rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
+	}
+	cost := m.usageCost(usage.PromptTokenCount, cacheRead, usage.CandidatesTokenCount)
+	if cost == "" {
+		// no pricing reported for the model, keep the placeholder
+		cost = ph("0.000")
 	}
 	return fmt.Sprintf("%s %s (U %s + %s %s) | %s %s | %.1f%% | %s ",
 		iconUp,
@@ -664,10 +676,14 @@ func formatSessionUsage(usage genai.GenerateContentResponseUsageMetadata, ph fun
 		fmtTokens(usage.CandidatesTokenCount),
 		rate,
 		iconCost,
-	) + ph("0.000")
+	) + cost
 }
 
 func fmtTokens(n int32) string {
+	return fmtTokens64(int64(n))
+}
+
+func fmtTokens64(n int64) string {
 	switch {
 	case n >= 1_000_000:
 		return fmt.Sprintf("%.1fM", float64(n)/1e6)

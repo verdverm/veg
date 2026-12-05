@@ -1,10 +1,12 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
+	"github.com/verdverm/veg/pkg/agent/models"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
@@ -26,6 +29,10 @@ import (
 type (
 	errMsg error
 )
+
+// modelInfosMsg carries rich per-model metadata fetched from the configured
+// upstreams' /v1/models. Keyed by upstream base URL, then model ID.
+type modelInfosMsg map[string]map[string]*models.ModelInfo
 
 const rootLayerHeader = "header"
 
@@ -132,6 +139,11 @@ type Model struct {
 	activePromptID string
 	promptSub      *aruntime.PromptSubscription
 	promptSubSid   string
+
+	// rich model metadata from upstream /v1/models, keyed by upstream base
+	// URL then model ID. Fetch failures leave this empty; the TUI keeps its
+	// placeholder display for anything missing.
+	modelInfos map[string]map[string]*models.ModelInfo
 }
 
 // SetProgram wires the running tea.Program into the model. Must be called
@@ -202,7 +214,68 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick, m.fetchModelInfos())
+}
+
+// fetchModelInfos fetches /v1/models for each configured upstream (deduped)
+// in the background. Never fatal: missing info keeps placeholder display.
+func (m *Model) fetchModelInfos() tea.Cmd {
+	return func() tea.Msg {
+		var urls []string
+		seen := make(map[string]bool)
+		if agentic := m.AR.GetAgenticConfig(); agentic != nil {
+			for _, mc := range agentic.Models {
+				u := strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
+				if u == "" || seen[u] {
+					continue
+				}
+				seen[u] = true
+				urls = append(urls, u)
+			}
+		}
+		if len(urls) == 0 {
+			return nil
+		}
+		return modelInfosMsg(models.FetchModelInfos(context.Background(), urls))
+	}
+}
+
+// lookupModelInfo resolves the rich metadata for a configured model name,
+// via its configured upstream ID and base URL. Returns nil when either the
+// config or the upstream response lacks the model.
+func (m *Model) lookupModelInfo(name string) *models.ModelInfo {
+	if name == "" || len(m.modelInfos) == 0 {
+		return nil
+	}
+	id, base := name, ""
+	if agentic := m.AR.GetAgenticConfig(); agentic != nil {
+		if mc, ok := agentic.Models[name]; ok {
+			if mc.Id != "" {
+				id = mc.Id
+			}
+			base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
+		}
+	}
+	infos, ok := m.modelInfos[base]
+	if !ok {
+		return nil
+	}
+	return infos[id]
+}
+
+// usageCost prices one usage record with the current model's fetched rates.
+// Returns "" when pricing is unavailable, so callers keep placeholders.
+func (m *Model) usageCost(prompt, cacheRead, candidates int32) string {
+	info := m.lookupModelInfo(m.currModel)
+	if info == nil ||
+		info.InputCostPerToken == 0 && info.OutputCostPerToken == 0 && info.CacheReadCostPerToken == 0 {
+		return ""
+	}
+	uncached := float64(prompt) - float64(cacheRead)
+	cost := uncached*info.InputCostPerToken +
+		float64(cacheRead)*info.CacheReadCostPerToken +
+		float64(candidates)*info.OutputCostPerToken
+	return fmt.Sprintf("$%.4f", cost)
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -239,6 +312,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case closeDialogMsg:
 		m.dialogs.close()
+		return m, nil
+
+	case modelInfosMsg:
+		m.modelInfos = msg
 		return m, nil
 
 	case sessionUpdatesMsg:
