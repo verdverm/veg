@@ -1,8 +1,13 @@
 package tui
 
 import (
+	"sort"
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+
+	"github.com/verdverm/veg/pkg/agent/models"
 )
 
 type dialogManager struct {
@@ -84,5 +89,39 @@ func (m *Model) openDialog(spec *dialogSpec) {
 		View:   m.currName,
 		IsDark: m.isDark,
 		Help:   m.fullHelpText(),
+		Models: m.modelEntries(),
 	}, restoreFocus)
+}
+
+// modelEntries resolves the configured models with their fetched upstream
+// metadata, sorted by name, for the models dialog.
+func (m *Model) modelEntries() []modelEntry {
+	if m.AR == nil {
+		return nil
+	}
+	agentic := m.AR.GetAgenticConfig()
+	if agentic == nil || len(agentic.Models) == 0 {
+		return nil
+	}
+	infos := m.AR.GetModelInfos()
+	names := make([]string, 0, len(agentic.Models))
+	for name := range agentic.Models {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	entries := make([]modelEntry, 0, len(names))
+	for _, name := range names {
+		mc := agentic.Models[name]
+		id := mc.Id
+		if id == "" {
+			id = name
+		}
+		base := strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
+		var info *models.ModelInfo
+		if upstream, ok := infos[base]; ok {
+			info = upstream[id]
+		}
+		entries = append(entries, modelEntry{name: name, id: mc.Id, info: info})
+	}
+	return entries
 }
