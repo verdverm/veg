@@ -9,6 +9,7 @@ import (
 	"cuelang.org/go/cue"
 	dagger "dagger.io/dagger/core"
 	"github.com/google/uuid"
+	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
@@ -86,7 +87,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			// fmt.Println("from:", from)
 
 			// FROM that image
-			c, err = c.From(from, dagger.ContainerFromOpts{NoLock: true}).Sync(le.ctx)
+			c, err = c.From(daggerRef(from), dagger.ContainerFromOpts{NoLock: true}).Sync(le.ctx)
 			if err != nil {
 				return "", fmt.Errorf("while fetching source image: %w", err)
 			}
@@ -187,7 +188,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	}
 
 	// create a new uri
-	envUri = fmt.Sprintf("%s/%s:%s", VEG_ENVIRONMENT_REGISTRY, uuid.New().String(), "0")
+	envUri = fmt.Sprintf("%s/%s:%s", config.Veg.RegistryHost, uuid.New().String(), "0")
 	tEnv := &Environ{
 		Name:    name,
 		SrcUri:  opts.SrcUri,

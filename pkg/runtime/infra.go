@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/consts"
@@ -30,6 +31,11 @@ func EnsureInfra() error {
 }
 
 func ensureRegistry() error {
+	// Remote registries are not managed by veg.
+	if !config.Veg.RegistryManaged {
+		return nil
+	}
+
 	name := consts.VEG_REGISTRY_DEFAULT_CONTAINER_NAME
 	containers, err := container.GetContainers(name)
 	if err != nil {
@@ -51,10 +57,15 @@ func ensureRegistry() error {
 
 	fmt.Println("Starting veg-registry...")
 
+	port := "5000"
+	if _, p, ok := strings.Cut(config.Veg.RegistryHost, ":"); ok {
+		port = p
+	}
+
 	params := &container.Params{
 		Name:    container.Name(name),
 		Replace: true,
-		Publish: []string{"5000:5000"},
+		Publish: []string{port + ":5000"},
 		Restart: "always",
 		Volume:  []string{fmt.Sprintf("%s:/var/lib/registry", config.Veg.RegistryData)},
 		Env: []string{
@@ -98,7 +109,9 @@ func ensureDagger() error {
 		if err != nil {
 			return err
 		}
-		err = os.WriteFile(enginePath, []byte(consts.VEG_DAGGER_ENGINE_CONFIG_DEFAULT), 0644)
+		engineConfig := fmt.Sprintf(consts.VEG_DAGGER_ENGINE_CONFIG_TEMPLATE,
+			config.Veg.RegistryDaggerHost, config.Veg.RegistryInsecure)
+		err = os.WriteFile(enginePath, []byte(engineConfig), 0644)
 		if err != nil {
 			return err
 		}

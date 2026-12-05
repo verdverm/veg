@@ -7,7 +7,7 @@ import (
 
 let root = self
 
-_reg: "host.docker.internal:5000"
+_reg: root.flags.registry
 _ver: "latest"
 // _reg: "ghcr.io/verdverm"
 // _ver: "v0.7.0-alpha.2"

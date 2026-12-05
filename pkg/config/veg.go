@@ -9,6 +9,10 @@ type VegConfig struct {
 	DatabaseType string
 	DatabaseConn string
 
+	RegistryManaged    bool
+	RegistryInsecure   bool
+	RegistryHost       string
+	RegistryDaggerHost string
 	RegistryData       string
 	DaggerEngineConfig string
 }

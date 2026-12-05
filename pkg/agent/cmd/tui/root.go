@@ -95,7 +95,20 @@ type Model struct {
 	currModel   string
 	currEnvName string
 	currEnv     string
+	currOrigEnv string
 	currDir     string
+
+	// git branch + dagger diff summaries, keyed by environ version pair.
+	// Fetches run in background cmds; results are immutable per pair.
+	envStatsCache   map[string]*envStats
+	envStatsPending map[string]bool
+	envStatsQueried map[string]bool
+
+	// Last displayed text per pair. Text is sticky: a pair keeps showing its
+	// previous text (plus a spinner while fetching) instead of flashing a
+	// loading placeholder, so the status area only changes on real updates.
+	gitInfoTextCache string
+	turnTextCache    map[string]string
 
 	// program is set by the cmd layer before p.Run(), enabling Send from the
 	// session subscription's batching goroutine.
@@ -143,6 +156,11 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 
 		toolVerbosity:    toolVerbosityPreview,
 		thoughtVerbosity: thoughtVerbosityLine,
+
+		envStatsCache:   make(map[string]*envStats),
+		envStatsPending: make(map[string]bool),
+		envStatsQueried: make(map[string]bool),
+		turnTextCache:   make(map[string]string),
 
 		// curr:      sess,
 		currName:  view,
@@ -277,6 +295,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case envStatsMsg:
+		delete(m.envStatsPending, msg.key)
+		m.envStatsCache[msg.key] = msg.stats
+		return m, nil
+
+	case envStatsBatchMsg:
+		for _, hit := range msg.hits {
+			delete(m.envStatsPending, hit.key)
+			m.envStatsCache[hit.key] = hit.stats
+		}
+		for _, key := range msg.misses {
+			delete(m.envStatsPending, key)
+		}
+		return m, nil
+
 	case queueStateMsg:
 		if msg.sid != m.currSid || msg.revision != m.queueRevision {
 			return m, nil
@@ -299,6 +332,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
+		mainCmd = tea.Batch(mainCmd, m.refreshEnvStats())
 
 	case tea.WindowSizeMsg:
 		m.height = msg.Height - 1
@@ -565,6 +599,8 @@ func (m *Model) clearSession() {
 	m.currModel = ""
 	m.currEnvName = ""
 	m.currEnv = ""
+	m.currOrigEnv = ""
+	m.gitInfoTextCache = ""
 	m.currDir = ""
 	if m.chat != nil {
 		m.chat.viewport.SetContent("")
@@ -715,6 +751,8 @@ func (m *Model) setSession(session session.Session) error {
 	m.currModel = ""
 	m.currEnvName = ""
 	m.currEnv = ""
+	m.currOrigEnv = ""
+	m.gitInfoTextCache = ""
 	m.currDir = ""
 
 	if v, ok := state["title"]; ok {
@@ -731,6 +769,9 @@ func (m *Model) setSession(session session.Session) error {
 	}
 	if v, ok := state["currEnv"]; ok {
 		m.currEnv = v.(string)
+	}
+	if v, ok := state["origEnv"].(string); ok {
+		m.currOrigEnv = v
 	}
 	if v, ok := state["srcUri"].(string); ok {
 		m.currDir = v

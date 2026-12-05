@@ -1,6 +1,10 @@
 We are working on a large port and refactor, read AGENTS.md and NOTES.md for context.
 
 
+## broken
+
+(agent/env): consolidate hardcoded and config registry host, we have inside and outside dagger, and with crane the outside sometimes has to be different (one of the hardcoded) - we should probably run crane from within dagger (the same env we use for other interactions with the registry through dagger) - we are getting an error right now
+
 ## Next
 
 first:

@@ -596,7 +596,7 @@ func (m *chatModel) renderChatStatus() string {
 
 	phStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	ph := phStyle.Render
-	gitInfo := ph("<git-info>")
+	gitInfo := m.root.sessionGitLine()
 	percentUsed := "?"
 	maxContext := "?"
 
@@ -624,12 +624,14 @@ func (m *chatModel) renderChatStatus() string {
 	usageInfo := formatSessionUsage(m.root.sessionTotalUsage, ph)
 
 	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnvName)
-	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(m.root.currEnv)
+	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(trimEnvRegistry(m.root.currEnv))
 	src = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Render(src)
 	title = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Render(iconTitle + " " + title)
 	model := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(m.root.currModel)
 	agent := lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(iconAgent + " " + m.root.currAgent)
-	gitInfo = ph(iconGit + " " + gitInfo)
+	if gitInfo != "" {
+		gitInfo = ph(iconGit + " " + gitInfo)
+	}
 	percentUsed = ph(iconGauge + " " + percentUsed)
 
 	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)

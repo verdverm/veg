@@ -20,6 +20,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
+	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/datamodel"
 	"github.com/verdverm/veg/pkg/env"
@@ -121,6 +122,8 @@ func New(entrypoints []string, rflags flags.RootPflagpole) (*Runtime, error) {
 
 	// some more default tag vars
 	extra := make(map[string]string)
+	// REGISTRY (Dagger-side address, used by CUE publish/from refs)
+	extra["reg"] = config.Veg.RegistryDaggerHost
 	// GIT INFO
 	if yagu.InGitRepo() {
 		extra["gitRoot"], _ = yagu.GitRepoRoot()

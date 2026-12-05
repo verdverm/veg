@@ -7,6 +7,7 @@ import (
 
 	dagclient "dagger.io/dagger"
 	dagger "dagger.io/dagger/core"
+	"github.com/verdverm/veg/pkg/config"
 )
 
 func TestPublishedImageExec(t *testing.T) {
@@ -24,7 +25,7 @@ func TestPublishedImageExec(t *testing.T) {
 
 	image := os.Getenv("VEG_TEST_IMAGE")
 	if image == "" {
-		image = VEG_ENVIRONMENT_REGISTRY + "/veg-dev:latest"
+		image = daggerRef(config.Veg.RegistryHost + "/veg-dev:latest")
 	}
 	ctr := dagger.NewQuery(conn).Container().From(image, dagger.ContainerFromOpts{NoLock: true})
 	result, err := ctr.WithExec([]string{"sh", "-c", "#!/bin/sh\nset -euo pipefail\n\nprintf exec-ok"}, dagger.ContainerWithExecOpts{

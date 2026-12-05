@@ -12,12 +12,24 @@ import (
 	dagger "dagger.io/dagger/core"
 	"github.com/google/go-containerregistry/pkg/crane"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/verdverm/veg/pkg/config"
 )
 
-// TODO: should come from config eventually
-const VEG_ENVIRONMENT_REGISTRY = "host.docker.internal:5000"
+// The registry has two addresses: config.Veg.RegistryHost is the client-side
+// address used in canonical environment URIs, database records, and crane
+// calls; config.Veg.RegistryDaggerHost is the address the Dagger engine
+// resolves. They differ for the local setup (localhost vs
+// host.docker.internal) and may differ again when the engine is remote.
 
-// const VEG_ENVIRONMENT_REGISTRY = "localhost:5000"
+// daggerRef rewrites a canonical (client-side) registry ref to the address
+// the Dagger engine resolves. Other refs pass through unchanged.
+func daggerRef(ref string) string {
+	chost, dhost := config.Veg.RegistryHost, config.Veg.RegistryDaggerHost
+	if chost == dhost || !strings.HasPrefix(ref, chost+"/") {
+		return ref
+	}
+	return dhost + strings.TrimPrefix(ref, chost)
+}
 
 // httpOnlyTransport forces local registry requests to use HTTP. crane.Insecure
 // alone still attempts HTTPS before falling back to HTTP.
@@ -30,10 +42,11 @@ func (httpOnlyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func localRegistryOptions(ctx context.Context) []crane.Option {
-	return []crane.Option{
-		crane.WithContext(ctx),
-		crane.WithTransport(httpOnlyTransport{}),
+	opts := []crane.Option{crane.WithContext(ctx)}
+	if config.Veg.RegistryInsecure {
+		opts = append(opts, crane.WithTransport(httpOnlyTransport{}))
 	}
+	return opts
 }
 
 func deleteRegistryManifest(ctx context.Context, repository, digest string) error {
@@ -41,8 +54,12 @@ func deleteRegistryManifest(ctx context.Context, repository, digest string) erro
 	if !ok {
 		return fmt.Errorf("invalid registry repository %q", repository)
 	}
+	scheme := "https"
+	if config.Veg.RegistryInsecure {
+		scheme = "http"
+	}
 	u := url.URL{
-		Scheme: "http",
+		Scheme: scheme,
 		Host:   registry,
 		Path:   fmt.Sprintf("/v2/%s/manifests/%s", repo, digest),
 	}
@@ -84,6 +101,29 @@ func (Environ) TableName() string {
 	return "environs"
 }
 
+// EnvironStats permanently records the git branch and diff summary for an
+// environ version pair. Environ versions are immutable, so a row never goes
+// stale and can be reused across sessions and process restarts.
+type EnvironStats struct {
+	PrevUri string `gorm:"primaryKey"`
+	NextUri string `gorm:"primaryKey"`
+
+	Branch string
+
+	AddFiles int
+	ModFiles int
+	DelFiles int
+
+	AddLines int
+	DelLines int
+
+	CreatedAt time.Time `gorm:"index"`
+}
+
+func (EnvironStats) TableName() string {
+	return "environ_stats"
+}
+
 // AutoMigrate runs the GORM auto-migration tool to ensure the database schema
 // matches the internal storage models (e.g., storageSession, storageEvent).
 //
@@ -91,7 +131,7 @@ func (Environ) TableName() string {
 // implementation. It will return an error if the provided session.Service is
 // a different implementation.
 func (le *localEnviron) AutoMigrate() error {
-	err := le.db.AutoMigrate(&Environ{})
+	err := le.db.AutoMigrate(&Environ{}, &EnvironStats{})
 	if err != nil {
 		return fmt.Errorf("environment auto migrate failed: %w", err)
 	}
@@ -116,9 +156,9 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	// key := fmt.Sprintf("%s%s", e.Host, e.Path)
 
 	// if not in our registry, then it is a generic image, just return container
-	if e.Host != VEG_ENVIRONMENT_REGISTRY {
+	if e.Host != config.Veg.RegistryHost {
 		cleanUri := strings.TrimPrefix(envUri, "oci://")
-		return foundEnv, le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true}), nil
+		return foundEnv, le.dag.Container().From(daggerRef(cleanUri), dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	// extract eid and tag
@@ -126,7 +166,7 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	pathParts := strings.Split(e.Path, "/")
 	if len(pathParts) < 2 {
 		// shouldn't happen for our registry, but just in case
-		return foundEnv, le.dag.Container().From(envUri, dagger.ContainerFromOpts{NoLock: true}), nil
+		return foundEnv, le.dag.Container().From(daggerRef(strings.TrimPrefix(envUri, "oci://")), dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	imgParts := strings.Split(pathParts[1], ":")
@@ -148,7 +188,7 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 		// Actually, if it's in our registry, it *should* be in our database.
 		// But let's be safe and return a container if we can.
 		cleanUri := strings.TrimPrefix(envUri, "oci://")
-		return foundEnv, le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true}), nil
+		return foundEnv, le.dag.Container().From(daggerRef(cleanUri), dagger.ContainerFromOpts{NoLock: true}), nil
 	}
 
 	// Keep using the live container while this process has it. Reconstructing
@@ -166,7 +206,7 @@ func (le *localEnviron) LookupEnviron(envUri string) (Environ, *dagger.Container
 	// another process. Restoring their execution-time configuration is handled
 	// separately.
 	cleanUri := strings.TrimPrefix(foundEnv.Uri, "oci://")
-	env = le.dag.Container().From(cleanUri, dagger.ContainerFromOpts{NoLock: true})
+	env = le.dag.Container().From(daggerRef(cleanUri), dagger.ContainerFromOpts{NoLock: true})
 
 	return foundEnv, env, nil
 }
@@ -184,7 +224,7 @@ func environRepositoryTag(envUri string) (string, string, bool) {
 		envUri = "oci://" + envUri
 	}
 	e, err := url.Parse(envUri)
-	if err != nil || e.Host != VEG_ENVIRONMENT_REGISTRY {
+	if err != nil || e.Host != config.Veg.RegistryHost {
 		return "", "", false
 	}
 
@@ -239,7 +279,7 @@ func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) er
 		}
 	}
 
-	eid := strings.TrimPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/")
+	eid := strings.TrimPrefix(repository, config.Veg.RegistryHost+"/")
 	if err := le.db.WithContext(ctx).Where("eid = ? AND tag = ?", eid, tag).Delete(&Environ{}).Error; err != nil {
 		return fmt.Errorf("while deleting environment from database(%s:%s): %w", eid, tag, err)
 	}
@@ -252,7 +292,7 @@ func (le *localEnviron) DeleteEnvironment(ctx context.Context, envUri string) er
 // DeleteEnvironRepository removes all versions of an environment repository
 // from the registry and all of its database records.
 func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository string) error {
-	if !strings.HasPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/") {
+	if !strings.HasPrefix(repository, config.Veg.RegistryHost+"/") {
 		return fmt.Errorf("repository %q is not in the local registry", repository)
 	}
 
@@ -283,7 +323,7 @@ func (le *localEnviron) DeleteEnvironRepository(ctx context.Context, repository 
 		}
 	}
 
-	eid := strings.TrimPrefix(repository, VEG_ENVIRONMENT_REGISTRY+"/")
+	eid := strings.TrimPrefix(repository, config.Veg.RegistryHost+"/")
 	if err := le.db.WithContext(ctx).Where("eid = ?", eid).Delete(&Environ{}).Error; err != nil {
 		return fmt.Errorf("while deleting environment from database(%s): %w", eid, err)
 	}
@@ -306,7 +346,7 @@ func (le *localEnviron) persistEnviron(envUri string, tEnv *Environ, c *dagger.C
 	// publish to persist
 	cleanUri := envUri
 	cleanUri = strings.TrimPrefix(cleanUri, "oci://")
-	_, err = c.Publish(le.ctx, cleanUri)
+	_, err = c.Publish(le.ctx, daggerRef(cleanUri))
 	if err != nil {
 		return fmt.Errorf("while persisting environment to registry(%s|%s): %w", envUri, cleanUri, err)
 	}

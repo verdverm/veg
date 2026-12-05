@@ -70,6 +70,14 @@ func renderMessages(m *Model) []string {
 	}
 
 	msgs := make([]string, 0, len(events))
+	turns := completedTurns(m, events)
+	turnOfEvent := make(map[int]int)
+	for ti, tr := range turns {
+		for i := tr.promptIdx + 1; i <= tr.endIdx; i++ {
+			turnOfEvent[i] = ti
+		}
+	}
+	lastTurnMsg := make(map[int]int)
 	for i, evt := range events {
 		pos := fmt.Sprintf("[%d]", i)
 		complete := !evt.Partial
@@ -127,6 +135,23 @@ func renderMessages(m *Model) []string {
 			msg += "\n  " + messageInfo + "\n\n"
 		}
 		msgs = append(msgs, msg)
+		// Track the last rendered agent message per turn; the turn summary
+		// attaches there. Events skipped above (empty body) must not anchor it.
+		if ti, ok := turnOfEvent[i]; ok && evt.Author != "user" {
+			lastTurnMsg[ti] = len(msgs) - 1
+		}
+	}
+
+	for ti, tr := range turns {
+		pos, ok := lastTurnMsg[ti]
+		if !ok {
+			continue
+		}
+		line := m.turnInfoLine(events, tr)
+		if line == "" {
+			continue
+		}
+		msgs[pos] = strings.TrimSuffix(msgs[pos], "\n\n") + "\n  " + thoughtStyle.Render(line) + "\n\n"
 	}
 
 	return msgs
@@ -158,7 +183,7 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 	}
 
 	if currEnv := messageEnv(events, index, m.currEnv); currEnv != "" {
-		info = append(info, iconFolder+" "+currEnv)
+		info = append(info, iconFolder+" "+trimEnvRegistry(currEnv))
 	}
 
 	// Cost accounting is not available from provider events yet.
@@ -217,6 +242,16 @@ func messageEnv(events []*session.Event, index int, current string) string {
 		}
 	}
 	return currEnv
+}
+
+// trimEnvRegistry drops the scheme and registry host from an environ URI
+// for display, leaving "uuid:tag" (plus any query params).
+func trimEnvRegistry(uri string) string {
+	uri = strings.TrimPrefix(uri, "oci://")
+	if i := strings.Index(uri, "/"); i >= 0 {
+		return uri[i+1:]
+	}
+	return uri
 }
 
 func workDelta(events []*session.Event, index int) time.Duration {

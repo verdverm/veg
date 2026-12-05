@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/verdverm/veg/pkg/consts"
 )
@@ -42,6 +43,16 @@ func init() {
 	}
 
 	// Registry Settings
+	Veg.RegistryManaged = boolEnv(consts.VEG_REGISTRY_MANAGED_VAR, true)
+	Veg.RegistryInsecure = boolEnv(consts.VEG_REGISTRY_INSECURE_VAR, true)
+	Veg.RegistryHost = os.Getenv(consts.VEG_REGISTRY_HOST_VAR)
+	if Veg.RegistryHost == "" {
+		Veg.RegistryHost = consts.VEG_REGISTRY_HOST_DEFAULT
+	}
+	Veg.RegistryDaggerHost = os.Getenv(consts.VEG_REGISTRY_DAGGER_HOST_VAR)
+	if Veg.RegistryDaggerHost == "" {
+		Veg.RegistryDaggerHost = consts.VEG_REGISTRY_DAGGER_HOST_DEFAULT
+	}
 	Veg.RegistryData = os.Getenv(consts.VEG_REGISTRY_DATA_VAR)
 	if Veg.RegistryData == "" {
 		Veg.RegistryData = filepath.Join(cacheDir, "veg", "data", "registry")
@@ -59,4 +70,15 @@ func init() {
 	os.MkdirAll(Veg.UserDataDir, 0755)
 	os.MkdirAll(Veg.RegistryData, 0755)
 
+}
+
+// boolEnv reads a boolean environment variable, falling back to def when
+// unset or unparseable.
+func boolEnv(name string, def bool) bool {
+	if v := os.Getenv(name); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
 }
