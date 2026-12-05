@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -232,11 +233,45 @@ func (m *Model) lookupModelInfo(name string) *models.ModelInfo {
 		}
 		base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
 	}
-	infos, ok := m.AR.GetModelInfos()[base]
-	if !ok {
+	if info := m.AR.GetModelInfos()[base][id]; info != nil {
+		return info
+	}
+
+	// Nothing resolved from session/config storage: fall back to the
+	// startup fetch itself, matched on the upstream model IDs.
+	return m.fetchedModelInfo(name)
+}
+
+// fetchedModelInfo resolves metadata straight from the startup-fetched
+// upstream model lists, ignoring config. Session state, presets, and agent
+// defaults can all name a model that config does not (or no longer) has:
+// an upstream ID, a provider-prefixed ID, or a key that drifted. Matching
+// the fetched IDs keeps the costs and context gauge consistent with the
+// models dialog instead of falling back to placeholders.
+func (m *Model) fetchedModelInfo(name string) *models.ModelInfo {
+	if name == "" {
 		return nil
 	}
-	return infos[id]
+	// "glm-5.3" also matches a fetched "vendor/glm-5.3"
+	suffix := "/" + name
+
+	var loose *models.ModelInfo
+	for _, infos := range m.AR.GetModelInfos() {
+		if info := infos[name]; info != nil {
+			return info
+		}
+		if loose != nil {
+			continue
+		}
+		// deterministic across map order
+		for _, id := range slices.Sorted(maps.Keys(infos)) {
+			if info := infos[id]; info != nil && strings.HasSuffix(id, suffix) {
+				loose = info
+				break
+			}
+		}
+	}
+	return loose
 }
 
 // usageCost prices one usage record with the current model's fetched rates.
