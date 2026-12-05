@@ -107,8 +107,7 @@ func (d *modelsDialogModel) renderEntries() string {
 			outCost = fmtCostPerMTok(e.info.OutputCostPerToken)
 		}
 
-		detail := fmt.Sprintf("max ctx %s · max out %s · in %s · cache %s · out %s",
-			maxCtx, maxOut, inCost, cacheCost, outCost)
+		detail := maxCtx + "/" + maxOut + " | " + inCost + "/" + cacheCost + "/" + outCost
 		lines = append(lines, nameStyle.Render(name)+" "+detailStyle.Render(detail))
 	}
 	if len(lines) == 0 {
