@@ -20,8 +20,6 @@ import (
 
 	"github.com/google/shlex"
 	"github.com/mattn/go-isatty"
-	"github.com/muesli/reflow/indent"
-	"github.com/muesli/reflow/wordwrap"
 	"github.com/muesli/termenv"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -166,7 +164,7 @@ func init() {
 	cobra.AddTemplateFunc("toUpperBold", toUpperBold)
 	cobra.AddTemplateFunc("sortRequiredFlags", sortRequiredFlags)
 	cobra.AddTemplateFunc("groupFlags", groupFlags)
-	cobra.AddTemplateFunc("indent", indent.String)
+	cobra.AddTemplateFunc("indent", indentLines)
 	rootCmd.SetUsageTemplate(usageTemplate)
 
 	// hide the help flag as it's ubiquitous and thus noisy
@@ -567,6 +565,93 @@ func cmdShortWrapped(c *cobra.Command) string {
 	return wrapCmdDescription(c.Name(), c.Short, c.NamePadding())
 }
 
+// wordwrap wraps text at the given limit, breaking on spaces and hyphens,
+// preserving ANSI escape sequences and existing newlines.
+func wordwrap(s string, limit int) string {
+	// ported from github.com/muesli/reflow/wordwrap.String
+	const keepNewlines = true
+
+	var (
+		buf     strings.Builder
+		space   strings.Builder
+		word    strings.Builder
+		lineLen int
+		ansi    bool
+	)
+
+	addSpace := func() {
+		lineLen += space.Len()
+		buf.WriteString(space.String())
+		space.Reset()
+	}
+
+	for _, c := range s {
+		if c == '\x1B' {
+			ansi = true
+		} else if ansi {
+			word.WriteRune(c)
+			if (c >= 0x40 && c <= 0x5a) || (c >= 0x61 && c <= 0x7a) {
+				// ANSI sequence terminated
+				ansi = false
+			}
+			continue
+		}
+
+		switch {
+		case c == '\n':
+			if lineLen == 0 {
+				if keepNewlines {
+					buf.WriteString(space.String())
+				}
+				space.Reset()
+			} else {
+				space.WriteRune(c)
+				lineLen = 0
+			}
+		case unicode.IsSpace(c):
+			addSpace()
+			lineLen = 0
+			space.WriteRune(c)
+		case c == '-' && word.Len() > 0:
+			// breakpoint
+			addSpace()
+			lineLen += word.Len()
+			buf.WriteString(word.String())
+			word.Reset()
+			buf.WriteRune(c)
+		default:
+			if word.Len()+space.Len()+lineLen >= limit && word.Len() < limit {
+				buf.WriteRune('\n')
+				lineLen = 0
+				space.Reset()
+			}
+			word.WriteRune(c)
+		}
+	}
+
+	addSpace()
+	buf.WriteString(word.String())
+	return buf.String()
+}
+
+// indentLines prefixes every line in s with n spaces.
+// ported from github.com/muesli/reflow/indent.String
+func indentLines(s string, n int) string {
+	var (
+		buf     strings.Builder
+		padding = strings.Repeat(" ", n)
+		start   = true
+	)
+	for _, c := range s {
+		if start && c != '\n' {
+			buf.WriteString(padding)
+		}
+		start = c == '\n'
+		buf.WriteRune(c)
+	}
+	return buf.String()
+}
+
 func wrapCmdDescription(name, short string, padding int) string {
 	width := getViewWidth()
 
@@ -576,8 +661,8 @@ func wrapCmdDescription(name, short string, padding int) string {
 	nameFormat := fmt.Sprintf("  %%-%ds   ", padding)
 	name = fmt.Sprintf(nameFormat, name)
 	if len(name)+len(short) >= width {
-		wrapped := wordwrap.String(short, width-len(name))
-		indented := indent.String(wrapped, uint(len(name)))
+		wrapped := wordwrap(short, width-len(name))
+		indented := indentLines(wrapped, len(name))
 		// first line shouldn't be indented since we're going to prepend the name
 		short = strings.TrimLeftFunc(indented, unicode.IsSpace)
 	}

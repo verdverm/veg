@@ -58,7 +58,6 @@ ctr: {
 			env.Dir & {path: "/work/.extern/charm/bubbletea", source: root.src.extern.charm.bubbletea},
 			env.Dir & {path: "/work/.extern/charm/glamour", source: root.src.extern.charm.glamour},
 			env.Dir & {path: "/work/.extern/charm/lipgloss", source: root.src.extern.charm.lipgloss},
-			env.Dir & {path: "/work/.extern/charm/reflow", source: root.src.extern.charm.reflow},
 			env.Dir & {path: "/work/.extern/charm/x", source: root.src.extern.charm.x},
 
 			// add veg late (not in dev), because it changes frequently

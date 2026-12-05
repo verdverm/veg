@@ -45,7 +45,6 @@ require (
 	github.com/mattn/go-isatty v0.0.24
 	github.com/mattn/go-zglob v0.0.4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
-	github.com/muesli/reflow v0.3.0
 	github.com/muesli/termenv v0.16.0
 	github.com/naoina/toml v0.1.1
 	github.com/olekukonko/tablewriter v0.0.5
