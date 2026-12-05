@@ -18,6 +18,9 @@ type DialogContext struct {
 	View   string
 	IsDark bool
 	Help   string
+	// configured models with their fetched upstream metadata, for the
+	// models dialog
+	Models []modelEntry
 }
 
 type dialogSpec struct {
@@ -43,8 +46,8 @@ var (
 			key.WithKeys("ctrl+m"),
 			key.WithHelp("ctrl+m", "models"),
 		),
-		new: func(DialogContext) Dialog {
-			return newMessageDialog("hello from models")
+		new: func(ctx DialogContext) Dialog {
+			return newModelsDialog(ctx.Models)
 		},
 	}
 	agentsDialog = &dialogSpec{

@@ -50,6 +50,12 @@ type Runtime struct {
 	Models  map[string]model.LLM
 	Agentic *agentconfig.Config
 
+	// rich per-model metadata fetched from the configured upstreams'
+	// /v1/models, keyed by upstream base URL then model ID. Fetched once
+	// at startup in the background; failures leave entries missing and the
+	// TUI falls back to placeholder display.
+	ModelInfos map[string]map[string]*models.ModelInfo
+
 	// veg runtime
 	VegRuntime *vegruntime.Runtime
 
@@ -128,6 +134,46 @@ func (r *Runtime) GetModels() map[string]model.LLM {
 	return r.Models
 }
 
+// GetModelInfos returns the rich per-model metadata fetched at startup,
+// keyed by upstream base URL then model ID. May be empty or still filling
+// in while the startup fetch is in flight.
+func (r *Runtime) GetModelInfos() map[string]map[string]*models.ModelInfo {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ModelInfos
+}
+
+// fetchModelInfos fetches /v1/models for each distinct configured upstream
+// base URL, once, in the background. Never fatal.
+func (r *Runtime) fetchModelInfos() {
+	var urls []string
+	seen := make(map[string]bool)
+	for _, a := range r.Agentics {
+		if a.Veg.Agentic.Kind != "model" {
+			continue
+		}
+		var m agentconfig.Model
+		if err := a.Value.Decode(&m); err != nil {
+			continue
+		}
+		u := strings.TrimRight(strings.TrimSpace(m.BaseURL), "/")
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		urls = append(urls, u)
+	}
+	if len(urls) == 0 {
+		return
+	}
+	go func() {
+		infos := models.FetchModelInfos(r.Ctx, urls)
+		r.mu.Lock()
+		r.ModelInfos = infos
+		r.mu.Unlock()
+	}()
+}
+
 func (r *Runtime) SessionService() session.Service {
 	return r.S
 }
@@ -149,6 +195,11 @@ func (R *Runtime) init() (err error) {
 	if err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
 	}
+
+	// rich per-model metadata (context window, pricing, thinking levels)
+	// from the upstreams' /v1/models. Never fatal: the TUI falls back to
+	// placeholder display for anything missing.
+	R.fetchModelInfos()
 
 	err = R.initServices()
 	if err != nil {
