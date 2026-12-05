@@ -139,6 +139,8 @@ func (m *Model) refreshSessionStats() {
 	m.sessionTotalUsage = genai.GenerateContentResponseUsageMetadata{}
 	m.sessionWorkDuration = 0
 	m.sessionLastEvent = nil
+	m.sessionEvents = len(events)
+	m.sessionTurns = len(completedTurns(m, events))
 	for i, evt := range events {
 		m.sessionWorkDuration += workDelta(events, i)
 		if evt.UsageMetadata != nil {

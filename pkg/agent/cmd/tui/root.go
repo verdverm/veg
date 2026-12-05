@@ -92,6 +92,10 @@ type Model struct {
 	sessionWorkDuration time.Duration
 	sessionLastEvent    *session.Event
 
+	// Session-wide turn/event counts, computed with the session stats.
+	sessionTurns  int
+	sessionEvents int
+
 	// Cost accounting for the current session. These are computed with the
 	// session stats (on session load and on each event batch), never during
 	// rendering: the chat history, the turn summaries, and the session info
