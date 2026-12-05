@@ -337,8 +337,14 @@ func (s *databaseService) List(ctx context.Context, req *session.ListRequest) (*
 
 // SessionSummary contains session-list metadata without loading event records.
 type SessionSummary struct {
-	Session    session.Session
+	Session session.Session
+	// EventCount is every stored event, including state-delta and tool events.
 	EventCount int64
+	// PromptCount is a cheap approximation of the user turns: user-authored
+	// events that carry content. State-delta events (setState, $agent/$model,
+	// environ prep) are authored "user" but store no content, so they are
+	// excluded here without needing to inspect the content JSON.
+	PromptCount int64
 }
 
 // ListSessionSummaries retrieves sessions and their event counts in one query.
@@ -348,12 +354,16 @@ func (s *databaseService) ListSessionSummaries(ctx context.Context, req *session
 		return nil, fmt.Errorf("app_name is required, got app_name: %q", req.AppName)
 	}
 
+	events := "events.app_name = sessions.app_name AND events.user_id = sessions.user_id AND events.session_id = sessions.id"
 	var rows []struct {
-		Storage    storageSession `gorm:"embedded"`
-		EventCount int64
+		Storage     storageSession `gorm:"embedded"`
+		EventCount  int64
+		PromptCount int64
 	}
 	query := s.db.WithContext(ctx).Model(&storageSession{}).
-		Select("sessions.*, (SELECT COUNT(*) FROM events WHERE events.app_name = sessions.app_name AND events.user_id = sessions.user_id AND events.session_id = sessions.id) AS event_count").
+		Select("sessions.*, "+
+			"(SELECT COUNT(*) FROM events WHERE "+events+") AS event_count, "+
+			"(SELECT COUNT(*) FROM events WHERE "+events+" AND events.author = 'user' AND events.content IS NOT NULL) AS prompt_count").
 		Where("sessions.app_name = ?", appName)
 	if userID != "" {
 		query = query.Where("sessions.user_id = ?", userID)
@@ -392,7 +402,7 @@ func (s *databaseService) ListSessionSummaries(ctx context.Context, req *session
 			userState = &storageUserState{AppName: appName, UserID: userID, State: make(map[string]any)}
 		}
 		sess.state = mergeStates(storageApp.State, userState.State, sess.state)
-		summaries = append(summaries, SessionSummary{Session: sess, EventCount: row.EventCount})
+		summaries = append(summaries, SessionSummary{Session: sess, EventCount: row.EventCount, PromptCount: row.PromptCount})
 	}
 	return summaries, nil
 }
