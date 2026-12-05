@@ -80,9 +80,9 @@ var (
 	infoCostStyle lipgloss.Style
 )
 
-// setChatTheme points every info-area style at one theme. It runs at package
-// init with the values in config.Veg.Tui, which hold the baked defaults and any
-// `tui` field the CUE loader has decoded over them.
+// setChatTheme points every info-area style at one theme. It runs from
+// InitialModel, after the core runtime has loaded the CUE config, so
+// `tui.theme` values apply on restart rather than at compile time.
 func setChatTheme(t config.ChatTheme) {
 	chatTheme = t
 
@@ -117,7 +117,8 @@ func setChatTheme(t config.ChatTheme) {
 	infoCostStyle = colorStyle(t.Cost)
 }
 
-func init() {
+// applyConfigTheme builds the info-area styles from the decoded config.
+func applyConfigTheme() {
 	setChatTheme(config.Veg.Tui.Theme.Agent.Chat)
 }
 

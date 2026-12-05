@@ -163,6 +163,9 @@ func (m *Model) SetProgram(p *tea.Program) {
 var views = []string{"list", "chat", "info"}
 
 func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model, error) {
+	// the core runtime has loaded the CUE config, so tui.theme is decoded
+	applyConfigTheme()
+
 	w := 50
 	h := 25
 
