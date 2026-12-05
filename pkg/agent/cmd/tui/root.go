@@ -92,6 +92,23 @@ type Model struct {
 	sessionWorkDuration time.Duration
 	sessionLastEvent    *session.Event
 
+	// Cost accounting for the current session. These are computed with the
+	// session stats (on session load and on each event batch), never during
+	// rendering: the chat history, the turn summaries, and the session info
+	// area all format values that already exist here.
+	costRates  costRates          // rates behind the stored values; zero means unpriced
+	totalCost  float64            // USD across every usage-bearing event
+	eventCosts map[string]float64 // per message, keyed by event ID
+	turnCosts  map[string]float64 // per turn, keyed by the anchor agent event ID
+
+	// Context window reported for the current model, computed with the
+	// costs. Zero means the upstream did not report one.
+	contextWindow int64
+
+	// Set once the runtime's startup /v1/models fetch is visible, so the
+	// costs can be recomputed exactly once when it lands.
+	modelFetchSeen bool
+
 	// preset / options bookkeeping
 	currPreset  string
 	currAgent   string
@@ -274,21 +291,6 @@ func (m *Model) fetchedModelInfo(name string) *models.ModelInfo {
 	return loose
 }
 
-// usageCost prices one usage record with the current model's fetched rates.
-// Returns "" when pricing is unavailable, so callers keep placeholders.
-func (m *Model) usageCost(prompt, cacheRead, candidates int32) string {
-	info := m.lookupModelInfo(m.currModel)
-	if info == nil ||
-		info.InputCostPerToken == 0 && info.OutputCostPerToken == 0 && info.CacheReadCostPerToken == 0 {
-		return ""
-	}
-	uncached := float64(prompt) - float64(cacheRead)
-	cost := uncached*info.InputCostPerToken +
-		float64(cacheRead)*info.CacheReadCostPerToken +
-		float64(candidates)*info.OutputCostPerToken
-	return fmt.Sprintf("$%.4f", cost)
-}
-
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var (
 		mainCmd tea.Cmd
@@ -426,6 +428,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
+		// The startup /v1/models fetch is a background goroutine. Recompute
+		// once when it first becomes visible so an already-loaded session
+		// picks up real costs without waiting for its next event.
+		m.maybeRecomputeAfterModelFetch()
 		mainCmd = tea.Batch(mainCmd, m.refreshEnvStats(), m.refreshGitStats())
 
 	case tea.WindowSizeMsg:
@@ -702,6 +708,8 @@ func (m *Model) clearSession() {
 	if m.chat != nil {
 		m.chat.viewport.SetContent("")
 	}
+	// Costs follow the (now cleared) model, not the previous session's.
+	m.recomputeCosts()
 }
 
 type helpProvider interface {

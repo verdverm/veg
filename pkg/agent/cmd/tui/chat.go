@@ -366,6 +366,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								m.root.currModel = parts[1]
 							}
 							m.root.setState("model", m.root.currModel)
+							// Costs are per model: reprice the session now rather
+							// than leaving amounts computed under the old rates.
+							m.root.recomputeCosts()
 						case "env":
 							if len(parts) == 1 {
 								m.root.currEnvName = ""
@@ -424,6 +427,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.root.setState("agent", m.root.currAgent)
 							m.root.setState("model", m.root.currModel)
 							m.root.setState("envName", m.root.currEnvName)
+							m.root.recomputeCosts()
 							if strings.HasPrefix(p.Dir, ".") || strings.HasPrefix(p.Dir, "/") {
 								d, err := filepath.Abs(p.Dir)
 								if err != nil {
@@ -596,13 +600,15 @@ func (m *chatModel) renderChatStatus() string {
 	phStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	ph := phStyle.Render
 	gitInfo := m.root.sessionGitLine()
+	// Both come from the compute pass: the window is a model property, and
+	// the percent is derived from it plus the latest usage.
 	percentUsed := "?"
 	maxContext := "?"
 	gaugeKnown := false
-	if info := m.root.lookupModelInfo(m.root.currModel); info != nil && info.ContextWindow > 0 {
-		maxContext = fmtTokens64(info.ContextWindow)
+	if m.root.contextWindow > 0 {
+		maxContext = fmtTokens64(m.root.contextWindow)
 		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
-			pct := float64(usage.TotalTokenCount) / float64(info.ContextWindow) * 100
+			pct := float64(usage.TotalTokenCount) / float64(m.root.contextWindow) * 100
 			percentUsed = fmt.Sprintf("%.1f%%", pct)
 			gaugeKnown = true
 		}
@@ -667,8 +673,8 @@ func formatSessionUsage(m *Model, ph func(...string) string) string {
 	if usage.PromptTokenCount > 0 {
 		rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
 	}
-	cost := m.usageCost(usage.PromptTokenCount, cacheRead, usage.CandidatesTokenCount)
-	if cost == "" {
+	cost, hasCost := m.sessionCost()
+	if !hasCost {
 		// no pricing reported for the model, keep the placeholder
 		cost = ph("0.000")
 	}
