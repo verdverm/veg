@@ -453,6 +453,20 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						// modify state
 						case "state":
 
+						case "title":
+							if len(parts) == 1 {
+								// clear, eventually automate
+								m.root.currTitle = ""
+							} else if len(parts) == 2 {
+								m.root.currTitle = parts[1]
+							} else {
+								m.root.err = fmt.Errorf("invalid args for $title")
+								return m, nil
+							}
+
+							m.root.setState("title", m.root.currTitle)
+							return m, nil
+
 						default:
 							// user error
 							m.root.err = fmt.Errorf("unknown command %q on line %d", fpart, l)
