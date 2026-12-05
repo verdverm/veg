@@ -12,7 +12,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
-
 )
 
 var vegLong = `The Higher Order Framework`
@@ -57,7 +56,6 @@ var RootCmd = &cobra.Command{
 
 	PreRun: func(cmd *cobra.Command, args []string) {
 		fmt.Println("root prerun")
-
 
 	},
 
@@ -130,6 +128,7 @@ func RootInit() {
 	RootCmd.AddCommand(ExtensionCmd)
 	RootCmd.AddCommand(AgentCmd)
 	RootCmd.AddCommand(EnvCmd)
+	RootCmd.AddCommand(TuiCmd)
 	RootCmd.AddCommand(FeedbackCmd)
 
 }

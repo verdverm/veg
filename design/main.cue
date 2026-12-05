@@ -46,7 +46,6 @@ CLI: schema.Cli & {
 		cmds.EnvCommand,
 
 		// alpha commands
-		cmds.RunCommand,
 		cmds.TuiCommand,
 
 		// additional commands
@@ -59,7 +58,6 @@ CLI: schema.Cli & {
 	Releases:    CliReleases
 	Updates:     true
 	EnablePProf: true
-	Telemetry:   "G-6CYEVMZL4R"
 }
 
 RootCustomHelp: """

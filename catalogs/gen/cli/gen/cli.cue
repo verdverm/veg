@@ -6,7 +6,6 @@ import (
 	veg "github.com/verdverm/veg/schemas/gen"
 
 	"github.com/verdverm/veg/catalogs/gen/cli/schema"
-	"github.com/verdverm/veg/catalogs/gen/cli/templates"
 )
 
 Generator: veg.Generator & {
@@ -14,7 +13,6 @@ Generator: veg.Generator & {
 	Outdir?: string | *"./"
 
 	OutdirConfig: {
-		CiOutdir:    string | *"ci/\(In.CLI.cliName)"
 		CliOutdir:   string | *"cmd/\(In.CLI.cliName)"
 		CmdOutdir:   string | *"cmd/\(In.CLI.cliName)/cmd"
 		FlagsOutdir: string | *"cmd/\(In.CLI.cliName)/flags"
@@ -27,18 +25,25 @@ Generator: veg.Generator & {
 
 	basedir: "cmd/\(In.CLI.cliName)"
 
-	ModuleName: string | *"github.com/verdverm/veg/catalogs/gen/cli"
+	// NOTE: this generator is vendored in-tree, not a published CUE module.
+	// ModuleName stays empty so template/partial globs resolve from the veg module root.
+	ModuleName: ""
 
 	Templates: [{
-		Globs: ["templates/*"]
-		TrimPrefix: "templates/"
+		Globs: ["catalogs/gen/cli/templates/*"]
+		TrimPrefix: "catalogs/gen/cli/templates/"
 	}, {
-		Globs: ["templates/alt/*"]
-		TrimPrefix: "templates/"
+		Globs: ["catalogs/gen/cli/templates/alt/*"]
+		TrimPrefix: "catalogs/gen/cli/templates/"
 		Delims: {
 			LHS: "{%"
 			RHS: "%}"
 		}
+	}]
+
+	Partials: [{
+		Globs: ["catalogs/gen/cli/partials/**/*"]
+		TrimPrefix: "catalogs/gen/cli/partials/"
 	}]
 
 	Statics: []
@@ -65,9 +70,6 @@ Generator: veg.Generator & {
 		{
 			TemplatePath: "go.mod"
 			Filepath:     "go.mod"
-		}, {
-			TemplatePath: "Makefile"
-			Filepath:     "Makefile"
 		}, {
 			TemplatePath: "main.go"
 			Filepath:     "\(OutdirConfig.CliOutdir)/main.go"
@@ -101,26 +103,6 @@ Generator: veg.Generator & {
 			if In.CLI.Telemetry != _|_ {
 				TemplatePath: "ga.go"
 				Filepath:     "\(OutdirConfig.CliOutdir)/ga/ga.go"
-			}
-		}, {
-			if In.CLI.Releases != _|_ {
-				TemplateContent: templates.DockerfileDebian
-				Filepath:        "\(OutdirConfig.CiOutdir)/docker/Dockerfile.debian"
-			}
-		}, {
-			if In.CLI.Releases != _|_ {
-				TemplateContent: templates.DockerfileAlpine
-				Filepath:        "\(OutdirConfig.CiOutdir)/docker/Dockerfile.alpine"
-			}
-		}, {
-			if In.CLI.Releases != _|_ {
-				TemplateContent: templates.DockerfileScratch
-				Filepath:        "\(OutdirConfig.CiOutdir)/docker/Dockerfile.scratch"
-			}
-		}, {
-			if In.CLI.Releases != _|_ {
-				TemplatePath: "alt/goreleaser.yml"
-				Filepath:     "\(OutdirConfig.CliOutdir)/.goreleaser.yml"
 			}
 		},
 

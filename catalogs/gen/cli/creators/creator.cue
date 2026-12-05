@@ -89,8 +89,8 @@ Creator: gen.Generator & {
 	]
 
 	Templates: [{
-		Globs: ["creators/templates/**/*"]
-		TrimPrefix: "creators/templates/"
+		Globs: ["catalogs/gen/cli/creators/templates/**/*"]
+		TrimPrefix: "catalogs/gen/cli/creators/templates/"
 	}]
 	Statics: []
 	Partials: []
