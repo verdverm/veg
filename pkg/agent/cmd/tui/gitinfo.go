@@ -25,10 +25,11 @@ type envStats struct {
 	err      error
 }
 
-// render returns "branch · del:N, add:N, mod:N files · +N, -N lines" with the
-// per-piece colors applied. With no recorded changes it renders the branch
-// alone, which is the case for a freshly created environ (still at its genesis
-// tag).
+// render returns "branch · del/add/mod +add/-del lines" as bare numbers: the
+// colors already say which is which, and files and lines are each joined with
+// "/" and separated from one another by a space. With no recorded changes it
+// renders the branch alone, which is the case for a freshly created environ
+// (still at its genesis tag).
 func (s *envStats) render() string {
 	branch := s.branch
 	if branch == "" {
@@ -39,13 +40,13 @@ func (s *envStats) render() string {
 		s.addLines == 0 && s.delLines == 0 {
 		return branch
 	}
-	files := fmt.Sprintf("del:%s, add:%s, mod:%s files",
+	files := fmt.Sprintf("%s/%s/%s",
 		infoFilesDelStyle.Render(strconv.Itoa(s.delFiles)),
 		infoFilesAddStyle.Render(strconv.Itoa(s.addFiles)),
 		infoFilesModStyle.Render(strconv.Itoa(s.modFiles)),
 	)
-	lines := fmt.Sprintf("+%d, -%d lines", s.addLines, s.delLines)
-	return branch + " · " + files + " · " + lines
+	lines := fmt.Sprintf("+%d/-%d", s.addLines, s.delLines)
+	return branch + " · " + files + " " + lines
 }
 
 type envStatsMsg struct {
