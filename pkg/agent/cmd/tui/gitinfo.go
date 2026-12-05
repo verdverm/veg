@@ -189,9 +189,9 @@ func (m *Model) currentEnv(events []*session.Event) string {
 }
 
 // envStatsText renders the summary for a version pair, or "" when it is not
-// cached yet. Callers keep displaying the previous text (with a spinner while
-// the fetch is in flight) so the status area only changes when a fetch
-// produces new text, never to announce that it is loading.
+// cached yet. Callers keep displaying the previous text and only swap the
+// leading icon for a spinner (see gitIconSlot), so the status area never
+// flashes a placeholder to announce that it is loading.
 func (m *Model) envStatsText(prev, next string) string {
 	if s := m.envStatsCache[envStatsKey(prev, next)]; s != nil {
 		if s.err != nil {
@@ -270,19 +270,21 @@ func isPromptEvent(evt *session.Event) bool {
 // git-based rather than Dagger-based so a freshly created environ still
 // reports the user's uncommitted work, where Dagger diffs are empty.
 //
-// Text is the last recorded result (gitInfoTextCache), kept on screen while a
-// recompute is in flight with a spinner appended, so the line only changes on
-// real updates.
+// Text is the last recorded result (gitInfoTextCache); it never changes to
+// announce a recompute. While one is in flight, gitIconSlot renders the spinner
+// in place of the git icon, so the text stays exactly as it was.
 func (m *Model) sessionGitLine() string {
-	switch {
-	case m.gitInfoTextCache != "" && m.gitStatsPending:
-		return m.gitInfoTextCache + " " + m.spinner.View()
-	case m.gitInfoTextCache != "":
-		return m.gitInfoTextCache
-	case m.gitStatsPending:
+	return m.gitInfoTextCache
+}
+
+// gitIconSlot renders the icon leading a git-info line: the spinner while a
+// fetch is in flight, the git icon otherwise. Both occupy the same column, so
+// only the icon changes, never the text that follows it.
+func (m *Model) gitIconSlot(pending bool) string {
+	if pending {
 		return m.spinner.View()
 	}
-	return ""
+	return iconGit
 }
 
 // gitStatsRefreshInterval bounds how stale the working-tree numbers may get
@@ -367,8 +369,5 @@ func (m *Model) turnInfoLine(events []*session.Event, tr turnRange) string {
 		return ""
 	}
 	m.turnTextCache[key] = text
-	if m.envStatsPending[key] {
-		text += " " + m.spinner.View()
-	}
-	return iconGit + " " + text
+	return m.gitIconSlot(m.envStatsPending[key]) + " " + text
 }
