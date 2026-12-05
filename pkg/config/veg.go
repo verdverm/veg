@@ -3,6 +3,8 @@ package config
 var Veg *VegConfig
 
 type VegConfig struct {
+	Tui Tui
+
 	SysDataDir  string
 	UserDataDir string
 

@@ -1,27 +1,26 @@
-We are working on a large port and refactor, read AGENTS.md and NOTES.md for context.
+medium-term working task and planning doc
 
+## Current
 
-## broken
-
-(agent/env): consolidate hardcoded and config registry host, we have inside and outside dagger, and with crane the outside sometimes has to be different (one of the hardcoded) - we should probably run crane from within dagger (the same env we use for other interactions with the registry through dagger) - we are getting an error right now
+session info area at bottom
+- add [turns,events] counts between timer and cache percent usage on the first line
 
 ## Next
 
-first:
-- [ ] git info in chat session info (branch * file stats * lines changed)
-- [ ] get model info from configured providers (limits,thinking,costs)
-- [x] show env snapshot information with chat message completion
-
-after:
-
-- [ ] ctrl+[] to jump between messages in the history
-- [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity
+tool call in theme:
+- [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity (should show how many entries are in the edit tool request/response) (style all tool call/resp with theme)
 - [ ] generally better tool call presentation
-- [ ] dialog real implementations, also use reflow for help text table formatting? we have something that can help here, and dedup the hardcoded help text sections
-- [ ] redo how we populate .extern in teh container
-- [ ] on env creation failure, first user message is lost
 
-## Tasks
+chat history interaction
+- [ ] select does not work while model is working, probably the spinners in multiple places, perhaps we pause the spinners while there is highlights in the history
+- [ ] ctrl+[] to jump between messages in the history
+- [ ] show right border only when chat history focused, sliding indicator too?
+
+dialogs:
+- [ ] dialog real implementations, also use reflow for help text table formatting? we have something that can help here, and dedup the hardcoded help text sections
+- [ ] same dialog button should also close the respective dialog
+
+## Backlog
 
 Major porting tasks:
 
@@ -43,6 +42,7 @@ Minor side quests:
 - [x] (tui): `ctrl+p` to open a dialog in chat, just a "hello from menu" - eventually a menu system
 - [x] (tui): `ctrl+t` to open a dialog in chat, that has the session history and can be navigated to select a message or event within a tree
 - [x] (tui): contextual help dialog from `?`, components should self register their help section/text so we do not have to maintain lists
+- [ ] (tui): $env2host and $host2env to copy/sync diffs (dagger when sourcing diff in env, git when sourcing diff from host - any existing diff in env)
 - [ ] (tui): $shell to open shell into currEnv
 - [ ] (tui): @... autocomplete filepaths
 - [ ] (tui): support vim input / mode
@@ -67,6 +67,7 @@ Uncategorized:
 - [ ] host and none env, appropriate tool swaps
 - [ ] ctrl+left/right moves (sub)agents
 - [ ] ctrl(+shirt)+arrows (when dialog open, take over these keymaps) to move/jump nodes under forking / time travel / history
+- [ ] when the user changes verbosity and is at the bottom, we should auto scroll to the bottom, ideally we could maintain position - generally want to know what text belongs to what message, by indexing lines during construction? possible? what about after resize? click to toggle verbosity on a single tool output?
 
 ## Change tools and system prompt construction
 

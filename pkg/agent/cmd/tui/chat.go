@@ -605,23 +605,28 @@ func (m *chatModel) renderChatStatus() string {
 	percentUsed := "?"
 	maxContext := "?"
 	gaugeKnown := false
+	gauge := infoTokensStyle
 	if m.root.contextWindow > 0 {
 		maxContext = fmtTokens64(m.root.contextWindow)
 		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
 			pct := float64(usage.TotalTokenCount) / float64(m.root.contextWindow) * 100
 			percentUsed = fmt.Sprintf("%.1f%%", pct)
 			gaugeKnown = true
+			gauge = gaugeStyle(pct)
 		}
 	}
 
 	shortStatus := "new"
+	statusStyle := infoStatusNewStyle
 	statusMarker := ""
 	if m.root.sessionLastEvent != nil {
 		shortStatus = "done"
+		statusStyle = infoStatusDoneStyle
 		statusMarker = iconCheck
 	}
 	if m.root.sessionProcessing() {
 		shortStatus = "running"
+		statusStyle = infoStatusRunStyle
 		statusMarker = m.root.processingMarker()
 	}
 
@@ -629,33 +634,40 @@ func (m *chatModel) renderChatStatus() string {
 	if last := m.root.sessionLastEvent; last != nil && m.root.sessionProcessing() && !last.Partial {
 		work += time.Since(last.Timestamp)
 	}
-	counter := fmtDuration(work)
+	counter := infoDurationStyle.Render(fmtDuration(work))
 
-	currContext := "0"
+	currContext := infoTokensStyle.Render("0")
+	maxContext = infoTokensStyle.Render(maxContext)
 	if usage := m.root.sessionLatestUsage; usage != nil {
-		currContext = fmtTokens(usage.TotalTokenCount)
+		currContext = infoTokensStyle.Render(fmtTokens(usage.TotalTokenCount))
 	}
 	usageInfo := formatSessionUsage(m.root, ph)
 
-	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnvName)
-	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(trimEnvRegistry(m.root.currEnv))
-	src = lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Render(src)
-	title = lipgloss.NewStyle().Foreground(lipgloss.Color("5")).Render(iconTitle + " " + title)
-	model := lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(m.root.currModel)
-	agent := lipgloss.NewStyle().Foreground(lipgloss.Color("3")).Render(iconAgent + " " + m.root.currAgent)
+	envName := infoEnvStyle.Render(iconFolder + " " + m.root.currEnvName)
+	currEnv := infoEnvStyle.Render(trimEnvRegistry(m.root.currEnv))
+	src = infoSrcStyle.Render(src)
+	title = infoTitleStyle.Render(iconTitle + " " + title)
+	model := infoModelStyle.Render(m.root.currModel)
+	agent := infoAgentStyle.Render(iconAgent + " " + m.root.currAgent)
 	if gitInfo != "" {
-		gitInfo = ph(m.root.gitIconSlot(m.root.gitStatsPending) + " " + gitInfo)
+		gitInfo = infoGitTagStyle.Render(m.root.gitIconSlot(m.root.gitStatsPending)) + " " + gitInfo
 	} else if m.root.gitStatsPending {
-		gitInfo = ph(m.root.gitIconSlot(true))
+		gitInfo = infoGitTagStyle.Render(m.root.gitIconSlot(true))
 	}
 	if gaugeKnown {
-		percentUsed = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(iconGauge + " " + percentUsed)
+		percentUsed = gauge.Render(iconGauge + " " + percentUsed)
 	} else {
 		percentUsed = ph(iconGauge + " " + percentUsed)
 	}
 
-	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
-	right := lipgloss.JoinHorizontal(lipgloss.Top, percentUsed, " · ", currContext, "/", maxContext)
+	// line 1: src, git, title, then a gap and the right-aligned status.
+	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title)
+	status := statusStyle.Render(shortStatus)
+	if statusMarker != "" {
+		status = statusStyle.Render(statusMarker + " " + shortStatus)
+	}
+	right := lipgloss.JoinHorizontal(lipgloss.Top,
+		status, " ", counter, "  ", percentUsed, " · ", currContext, "/", maxContext)
 	pad := max(1, m.root.subwidth-lipgloss.Width(left)-lipgloss.Width(right))
 	line1 := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", pad), right)
 
@@ -678,17 +690,23 @@ func formatSessionUsage(m *Model, ph func(...string) string) string {
 		// no pricing reported for the model, keep the placeholder
 		cost = ph("0.000")
 	}
-	return fmt.Sprintf("%s %s (U %s + %s %s) | %s %s | %.1f%% | %s ",
-		iconUp,
-		fmtTokens(usage.PromptTokenCount),
-		fmtTokens(unCached),
-		iconDB,
-		fmtTokens(cacheRead),
-		iconDown,
-		fmtTokens(usage.CandidatesTokenCount),
-		rate,
-		iconCost,
-	) + cost
+	return lipgloss.JoinHorizontal(lipgloss.Top,
+		iconUp+" ",
+		infoTokensStyle.Render(fmtTokens(usage.PromptTokenCount)),
+		" (",
+		infoTokensStyle.Render(fmtTokens(unCached)),
+		" + ",
+		iconDB+" ",
+		infoTokensStyle.Render(fmtTokens(cacheRead)),
+		") | ",
+		iconDown+" ",
+		infoTokensStyle.Render(fmtTokens(usage.CandidatesTokenCount)),
+		" | ",
+		infoCacheRateStyle.Render(fmt.Sprintf("%.1f%%", rate)),
+		" | ",
+		iconCost+" ",
+		cost,
+	)
 }
 
 func fmtTokens(n int32) string {

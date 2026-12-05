@@ -22,6 +22,7 @@ import (
 
 	// "github.com/kr/pretty"
 
+	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/veg"
 	"github.com/verdverm/veg/pkg/singletons"
@@ -60,6 +61,11 @@ func (R *Runtime) Load() (err error) {
 	}
 
 	R.Nodes, err = veg.FindVegsOrig(R.Value)
+	if err != nil {
+		return err
+	}
+
+	err = config.Decode(R.Value)
 	if err != nil {
 		return err
 	}

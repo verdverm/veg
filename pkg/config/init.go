@@ -12,6 +12,10 @@ import (
 func init() {
 	Veg = new(VegConfig)
 
+	// Theme defaults, so the TUI always has a full tree to read. Anything the
+	// CUE `tui` field sets overwrites these.
+	Veg.Tui = DefaultTui()
+
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		fmt.Println("WARN: unable to find user config dir:", err)
