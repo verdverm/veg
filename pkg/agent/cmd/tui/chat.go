@@ -598,11 +598,13 @@ func (m *chatModel) renderChatStatus() string {
 	gitInfo := m.root.sessionGitLine()
 	percentUsed := "?"
 	maxContext := "?"
+	gaugeKnown := false
 	if info := m.root.lookupModelInfo(m.root.currModel); info != nil && info.ContextWindow > 0 {
 		maxContext = fmtTokens64(info.ContextWindow)
 		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
 			pct := float64(usage.TotalTokenCount) / float64(info.ContextWindow) * 100
 			percentUsed = fmt.Sprintf("%.1f%%", pct)
+			gaugeKnown = true
 		}
 	}
 
@@ -638,7 +640,11 @@ func (m *chatModel) renderChatStatus() string {
 	if gitInfo != "" {
 		gitInfo = ph(iconGit + " " + gitInfo)
 	}
-	percentUsed = ph(iconGauge + " " + percentUsed)
+	if gaugeKnown {
+		percentUsed = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(iconGauge + " " + percentUsed)
+	} else {
+		percentUsed = ph(iconGauge + " " + percentUsed)
+	}
 
 	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
 	right := lipgloss.JoinHorizontal(lipgloss.Top, percentUsed, " · ", currContext, "/", maxContext)
