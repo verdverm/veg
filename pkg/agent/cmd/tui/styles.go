@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"charm.land/lipgloss/v2"
+	"github.com/verdverm/veg/pkg/config"
 )
 
 var (
@@ -40,106 +41,107 @@ var activityErrStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 // Info-area colors (ansi-256)
 //
 // One color number per piece of the session info area and of the per-message /
-// per-turn summary lines. Change a number here to recolor that piece; the same
-// style is shared by every place that piece appears.
-
-// first line, left to right
-const (
-	colorSrc      = 57
-	colorGitTag   = 39
-	colorFilesDel = 1
-	colorFilesAdd = 2
-	colorFilesMod = 3
-	colorTitle    = 13
-
-	colorStatusNew  = 35
-	colorStatusRun  = 227
-	colorStatusDone = 35
-)
-
-// second line, left to right
-const (
-	colorAgent = 171
-	colorModel = 153
-	colorEnv   = 149
-)
-
-// the rest of both lines, and the summary lines in history
-const (
-	colorDuration     = 15
-	colorTokens       = 15
-	colorCacheRate    = 15
-	colorStatusMarker = 15
-	colorMsgMarker    = 15
-	colorMsgCache     = 15
-	colorMsgDown      = 15
-	colorMsgDur       = 15
-	colorTurnStats    = 15
-)
-
-// the amount, on the session info area and on the summary lines alike
-const colorCost = 155
+// per-turn summary lines. Values come from the CUE theme, tui.theme.agent.chat
+// (pkg/config.ChatTheme), and every style below is derived from that tree
+// rather than hardcoded.
 
 func colorStyle(n int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(strconv.Itoa(n)))
 }
 
+// chatTheme is the tree the styles and the gauge were built from.
+var chatTheme config.ChatTheme
+
 var (
-	infoSrcStyle        = colorStyle(colorSrc)
-	infoGitTagStyle     = colorStyle(colorGitTag)
-	infoFilesDelStyle   = colorStyle(colorFilesDel)
-	infoFilesAddStyle   = colorStyle(colorFilesAdd)
-	infoFilesModStyle   = colorStyle(colorFilesMod)
-	infoTitleStyle      = colorStyle(colorTitle)
-	infoStatusNewStyle  = colorStyle(colorStatusNew)
-	infoStatusRunStyle  = colorStyle(colorStatusRun)
-	infoStatusDoneStyle = colorStyle(colorStatusDone)
+	infoSrcStyle        lipgloss.Style
+	infoGitTagStyle     lipgloss.Style
+	infoFilesDelStyle   lipgloss.Style
+	infoFilesAddStyle   lipgloss.Style
+	infoFilesModStyle   lipgloss.Style
+	infoTitleStyle      lipgloss.Style
+	infoStatusNewStyle  lipgloss.Style
+	infoStatusRunStyle  lipgloss.Style
+	infoStatusDoneStyle lipgloss.Style
 
-	infoAgentStyle = colorStyle(colorAgent)
-	infoModelStyle = colorStyle(colorModel)
-	infoEnvStyle   = colorStyle(colorEnv)
+	infoAgentStyle lipgloss.Style
+	infoModelStyle lipgloss.Style
+	infoEnvStyle   lipgloss.Style
 
-	infoDurationStyle  = colorStyle(colorDuration)
-	infoTokensStyle    = colorStyle(colorTokens)
-	infoCacheRateStyle = colorStyle(colorCacheRate)
-	infoMarkerStyle    = colorStyle(colorStatusMarker)
+	infoDurationStyle  lipgloss.Style
+	infoTokensStyle    lipgloss.Style
+	infoCacheRateStyle lipgloss.Style
 
-	infoMsgMarkerStyle = colorStyle(colorMsgMarker)
-	infoMsgCacheStyle  = colorStyle(colorMsgCache)
-	infoMsgDownStyle   = colorStyle(colorMsgDown)
-	infoMsgDurStyle    = colorStyle(colorMsgDur)
-	infoTurnStatsStyle = colorStyle(colorTurnStats)
+	infoMsgMarkerStyle lipgloss.Style
+	infoMsgCacheStyle  lipgloss.Style
+	infoMsgDownStyle   lipgloss.Style
+	infoMsgDurStyle    lipgloss.Style
+	infoTurnStatsStyle lipgloss.Style
 
-	infoCostStyle = colorStyle(colorCost)
+	infoCostStyle lipgloss.Style
 )
 
-// gaugeLevels maps context-window usage (%) to a color. Each entry is the color
-// once its threshold is reached, blending toward the next level as usage climbs.
-var gaugeLevels = []struct {
-	pct   float64
-	color int
-}{
-	{0, 38},
-	{25, 227},
-	{50, 214},
-	{75, 202},
+// setChatTheme points every info-area style at one theme. It runs at package
+// init with the values in config.Veg.Tui, which hold the baked defaults and any
+// `tui` field the CUE loader has decoded over them.
+func setChatTheme(t config.ChatTheme) {
+	chatTheme = t
+
+	src := colorStyle(t.Src)
+	infoSrcStyle = src
+	git := colorStyle(t.Git.Branch)
+	infoGitTagStyle = git
+	filesDel := colorStyle(t.Git.Files.Del)
+	infoFilesDelStyle = filesDel
+	filesAdd := colorStyle(t.Git.Files.Add)
+	infoFilesAddStyle = filesAdd
+	infoFilesModStyle = colorStyle(t.Git.Files.Mod)
+	infoTitleStyle = colorStyle(t.Title)
+	infoStatusNewStyle = colorStyle(t.Status.New)
+	infoStatusRunStyle = colorStyle(t.Status.Running)
+	infoStatusDoneStyle = colorStyle(t.Status.Done)
+
+	infoAgentStyle = colorStyle(t.Agent)
+	infoModelStyle = colorStyle(t.Model)
+	infoEnvStyle = colorStyle(t.Env)
+
+	infoDurationStyle = colorStyle(t.Duration)
+	infoTokensStyle = colorStyle(t.Tokens)
+	infoCacheRateStyle = colorStyle(t.CacheRate)
+
+	infoMsgMarkerStyle = colorStyle(t.Msg.Marker)
+	infoMsgCacheStyle = colorStyle(t.Msg.Cache)
+	infoMsgDownStyle = colorStyle(t.Msg.Down)
+	infoMsgDurStyle = colorStyle(t.Msg.Duration)
+	infoTurnStatsStyle = colorStyle(t.Turn.Stats)
+
+	infoCostStyle = colorStyle(t.Cost)
 }
 
-// gaugeStyle is the color for a context-window usage percentage.
+func init() {
+	setChatTheme(config.Veg.Tui.Theme.Agent.Chat)
+}
+
+// gaugeStyle is the color for a context-window usage percentage. Each level is
+// the color once its threshold is reached, blending toward the next as usage
+// climbs, so the gauge shifts gradually instead of stepping.
 func gaugeStyle(pct float64) lipgloss.Style {
+	levels := chatTheme.Gauge.Levels
+	if len(levels) == 0 {
+		return infoTokensStyle
+	}
 	level := 0
-	for i, l := range gaugeLevels {
-		if pct >= l.pct {
+	for i, l := range levels {
+		if pct >= l.Pct {
 			level = i
 		}
 	}
-	cur := gaugeLevels[level].color
+	cur := levels[level].Color
 	next := level + 1
-	if next < len(gaugeLevels) {
-		span := gaugeLevels[next].pct - gaugeLevels[level].pct
+	if next < len(levels) {
+		span := levels[next].Pct - levels[level].Pct
 		if span > 0 {
-			t := min(1.0, max(0.0, (pct-gaugeLevels[level].pct)/span))
-			return colorStyle(blend256(cur, gaugeLevels[next].color, t))
+			t := min(1.0, max(0.0, (pct-levels[level].Pct)/span))
+			return colorStyle(blend256(cur, levels[next].Color, t))
 		}
 	}
 	return colorStyle(cur)

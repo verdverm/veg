@@ -45,7 +45,10 @@ func (s *envStats) render() string {
 		infoFilesAddStyle.Render(strconv.Itoa(s.addFiles)),
 		infoFilesModStyle.Render(strconv.Itoa(s.modFiles)),
 	)
-	lines := fmt.Sprintf("+%d/-%d", s.addLines, s.delLines)
+	lines := fmt.Sprintf("%s/%s",
+		infoFilesAddStyle.Render(fmt.Sprintf("+%d", s.addLines)),
+		infoFilesDelStyle.Render(fmt.Sprintf("-%d", s.delLines)),
+	)
 	return branch + " · " + files + " " + lines
 }
 
