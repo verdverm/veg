@@ -748,6 +748,11 @@ func (m *Model) setState(key string, val any) {
 }
 
 func (m *Model) setSession(session session.Session) error {
+	// Reloading the same session (after each send and each terminal event)
+	// must not blank the git line, so git-info state is only reset when the
+	// session actually changes.
+	switched := m.currSid != session.ID()
+
 	m.session = session
 	m.currSid = session.ID()
 	m.subscribeSession(session.ID())
@@ -765,11 +770,13 @@ func (m *Model) setSession(session session.Session) error {
 	m.currEnvName = ""
 	m.currEnv = ""
 	m.currOrigEnv = ""
-	m.gitInfoTextCache = ""
-	m.gitStatsEnv = ""
-	m.gitStatsAt = time.Time{}
-	m.gitStatsPending = false
 	m.currDir = ""
+	if switched {
+		m.gitInfoTextCache = ""
+		m.gitStatsEnv = ""
+		m.gitStatsAt = time.Time{}
+		m.gitStatsPending = false
+	}
 
 	if v, ok := state["title"]; ok {
 		m.currSessTitle = v.(string)
