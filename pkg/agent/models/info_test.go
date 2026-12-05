@@ -36,12 +36,11 @@ func TestParseModelInfoGatewayShape(t *testing.T) {
 		t.Fatalf("unmarshal: %v", err)
 	}
 	infos := map[string]*ModelInfo{}
-	for _, raw := range parsed.Data {
-		info := parseModelInfo(raw)
-		if info == nil || info.ID == "" {
+	for _, m := range parsed.Data {
+		if m.ID == "" {
 			continue
 		}
-		infos[info.ID] = info
+		infos[m.ID] = m.modelInfo()
 	}
 
 	glm := infos["opencode_go/glm-5.3"]
