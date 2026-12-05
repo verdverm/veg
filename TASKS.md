@@ -2,10 +2,19 @@ medium-term working task and planning doc
 
 ## Current
 
+getting to search
+- [x] cli regen check/fix
+- [ ] new tui setup
+- [ ] get tui testing setup
+- [ ] create some placeholder layouts
+- [ ] port gmd
+- [ ] move/port agent/tui
+
+
 ## Next
 
 QoL:
-- $title (without arg) and titleModel config to autoset
+- $title (without arg) and titleModel config to auto generate
 
 tool call in theme:
 - [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity (should show how many entries are in the edit tool request/response) (style all tool call/resp with theme)
@@ -69,6 +78,7 @@ Uncategorized:
 - [ ] ctrl+left/right moves (sub)agents
 - [ ] ctrl(+shirt)+arrows (when dialog open, take over these keymaps) to move/jump nodes under forking / time travel / history
 - [ ] when the user changes verbosity and is at the bottom, we should auto scroll to the bottom, ideally we could maintain position - generally want to know what text belongs to what message, by indexing lines during construction? possible? what about after resize? click to toggle verbosity on a single tool output?
+- [ ] is there a way to make the history composed of multiple components (like a message component) and still have scroll? (ok if large sections cannot copy well, would prefer to get the raw markdown anyway, terminal copying loses formatting, like inline/block code)
 
 ## Change tools and system prompt construction
 

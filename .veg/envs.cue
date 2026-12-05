@@ -71,7 +71,7 @@ ctr: {
 			// going to switch to k3d / k3s
 
 			// add the socket for inception
-			// env.UnixSocket & {path: "/var/run/docker.sock", source: root.host.docker.socket},
+			env.UnixSocket & {path: "/var/run/docker.sock", source: root.host.docker.socket},
 
 			// // bind lsp servers, started on demand
 			// env.BindService & {service: lang.go.lsp},
