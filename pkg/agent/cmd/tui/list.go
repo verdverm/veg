@@ -12,6 +12,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/consts"
 	"google.golang.org/adk/v2/session"
 )
@@ -32,13 +33,13 @@ type listModel struct {
 	keymap listKeymap
 
 	// model specific
-	mode        string
-	table       table.Model
-	input       textinput.Model
-	sorts       []string
-	sessions    []session.Session
-	eventCounts map[string]int64
-	info        *infoModel
+	mode      string
+	table     table.Model
+	input     textinput.Model
+	sorts     []string
+	sessions  []session.Session
+	summaries map[string]vegsession.SessionSummary
+	info      *infoModel
 }
 
 func initialSessionsModel(root *Model) *listModel {
@@ -258,7 +259,7 @@ func (m *listModel) updateColumns() {
 	columns := []table.Column{
 		{Title: "Pos", Width: 3},
 		{Title: "Title", Width: cw},
-		{Title: "Events", Width: 6},
+		{Title: "Turns:Events", Width: 11},
 		{Title: "Last Update", Width: cw},
 		{Title: "ID", Width: cw},
 	}
@@ -267,17 +268,18 @@ func (m *listModel) updateColumns() {
 
 func (m *listModel) updateRows() {
 	type datum struct {
-		title  string
-		id     string
-		events int
-		create time.Time
-		update time.Time
+		title   string
+		id      string
+		prompts int64
+		events  int64
+		create  time.Time
+		update  time.Time
 	}
 	data := make([]datum, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		id := s.ID()
 
-		numEvents := m.eventCounts[id]
+		summary := m.summaries[id]
 		tVal, err := s.State().Get("title")
 		title := ""
 		if err == nil {
@@ -285,10 +287,11 @@ func (m *listModel) updateRows() {
 		}
 
 		d := datum{
-			title:  title,
-			id:     id,
-			events: int(numEvents),
-			update: s.LastUpdateTime(),
+			title:   title,
+			id:      id,
+			prompts: summary.PromptCount,
+			events:  summary.EventCount,
+			update:  s.LastUpdateTime(),
 		}
 		data = append(data, d)
 	}
@@ -306,6 +309,10 @@ func (m *listModel) updateRows() {
 				return lhs.id < rhs.id
 			case "-id":
 				return lhs.id < rhs.id
+			case "prompts", "turns":
+				return lhs.prompts < rhs.prompts
+			case "-prompts", "-turns":
+				return lhs.prompts > rhs.prompts
 			case "events":
 				return lhs.events < rhs.events
 			case "-events":
@@ -332,9 +339,9 @@ func (m *listModel) updateRows() {
 		if name == "" {
 			name = s.id
 		}
-		numEvents := fmt.Sprintf("%2d", s.events)
+		counts := formatTurnEventCounts(int(s.prompts), int(s.events))
 		lastTime := s.update.Local().Format("Mon, Jan 2, 2006 15:04")
-		row := []string{fmt.Sprint(i), name, numEvents, lastTime, s.id}
+		row := []string{fmt.Sprint(i), name, counts, lastTime, s.id}
 		rows = append(rows, row)
 	}
 
@@ -348,12 +355,12 @@ func (m *listModel) updateSessions() error {
 		return err
 	}
 	sessions := make([]session.Session, len(summaries))
-	eventCounts := make(map[string]int64, len(summaries))
+	summariesByID := make(map[string]vegsession.SessionSummary, len(summaries))
 	for i, summary := range summaries {
 		sessions[i] = summary.Session
-		eventCounts[summary.Session.ID()] = summary.EventCount
+		summariesByID[summary.Session.ID()] = summary
 	}
 	m.sessions = sessions
-	m.eventCounts = eventCounts
+	m.summaries = summariesByID
 	return nil
 }

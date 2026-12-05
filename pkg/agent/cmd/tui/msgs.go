@@ -217,6 +217,16 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		info = append(info, infoMsgDurStyle.Render(fmtDuration(elapsed)))
 	}
 
+	// Cumulative [turns:events] counters as of this message, the same pair the
+	// session status area reports for the whole session.
+	turns := 0
+	for i := 0; i <= index && i < len(events); i++ {
+		if isPromptEvent(events[i]) {
+			turns++
+		}
+	}
+	info = append(info, formatTurnEventCounts(turns, index+1))
+
 	return strings.Join(info, " · ")
 }
 
