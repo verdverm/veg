@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -24,20 +25,27 @@ type envStats struct {
 	err      error
 }
 
-// summary renders "branch · (a,m,d) files · (+x,-y) lines".
-// With no recorded changes it renders the branch alone, which is the case for
-// a freshly created environ (still at its genesis tag).
-func (s *envStats) summary() string {
+// render returns "branch · del:N, add:N, mod:N files · +N, -N lines" with the
+// per-piece colors applied. With no recorded changes it renders the branch
+// alone, which is the case for a freshly created environ (still at its genesis
+// tag).
+func (s *envStats) render() string {
 	branch := s.branch
 	if branch == "" {
 		branch = "-"
 	}
+	branch = infoGitTagStyle.Render(branch)
 	if s.addFiles == 0 && s.modFiles == 0 && s.delFiles == 0 &&
 		s.addLines == 0 && s.delLines == 0 {
 		return branch
 	}
-	return fmt.Sprintf("%s · (%d,%d,%d) files · (+%d,-%d) lines",
-		branch, s.addFiles, s.modFiles, s.delFiles, s.addLines, s.delLines)
+	files := fmt.Sprintf("del:%s, add:%s, mod:%s files",
+		infoFilesDelStyle.Render(strconv.Itoa(s.delFiles)),
+		infoFilesAddStyle.Render(strconv.Itoa(s.addFiles)),
+		infoFilesModStyle.Render(strconv.Itoa(s.modFiles)),
+	)
+	lines := fmt.Sprintf("+%d, -%d lines", s.addLines, s.delLines)
+	return branch + " · " + files + " · " + lines
 }
 
 type envStatsMsg struct {
@@ -197,7 +205,7 @@ func (m *Model) envStatsText(prev, next string) string {
 		if s.err != nil {
 			return fmt.Sprintf("git-info error: %v", s.err)
 		}
-		return s.summary()
+		return s.render()
 	}
 	return ""
 }
@@ -347,7 +355,7 @@ func (m *Model) recordGitStats(msg gitStatsMsg) {
 	case s.err != nil:
 		m.gitInfoTextCache = fmt.Sprintf("git-info error: %v", s.err)
 	default:
-		m.gitInfoTextCache = s.summary()
+		m.gitInfoTextCache = s.render()
 	}
 }
 

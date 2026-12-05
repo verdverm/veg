@@ -148,18 +148,23 @@ func renderMessages(m *Model) []string {
 			continue
 		}
 		line := m.turnInfoLine(events, tr)
-		// The amount comes from the compute pass, keyed by the anchor event.
+		if line != "" {
+			line = infoTurnStatsStyle.Render(line)
+		}
+		// The cost glyph and amount share the cost color, as they do in the
+		// session info area.
 		if cost, ok := m.turnCost(eventID(events, tr.lastAgentIdx)); ok {
+			costSeg := infoCostStyle.Render(iconCost + " " + cost)
 			if line == "" {
-				line = iconCost + " " + cost
+				line = costSeg
 			} else {
-				line += " · " + iconCost + " " + cost
+				line += " · " + costSeg
 			}
 		}
 		if line == "" {
 			continue
 		}
-		msgs[pos] = strings.TrimSuffix(msgs[pos], "\n\n") + "\n  " + thoughtStyle.Render(line) + "\n\n"
+		msgs[pos] = strings.TrimSuffix(msgs[pos], "\n\n") + "\n  " + line + "\n\n"
 	}
 
 	return msgs
@@ -179,7 +184,7 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 			marker = m.processingMarker()
 		}
 	}
-	info := []string{marker}
+	info := []string{infoMsgMarkerStyle.Render(marker)}
 	if usage := evt.UsageMetadata; usage != nil {
 		cacheRead := usage.CachedContentTokenCount
 		rate := 0.0
@@ -187,32 +192,32 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 			rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
 		}
 		info = append(info,
-			fmt.Sprintf("cache %s/%s (%.1f%%)",
-				fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate),
-			fmt.Sprintf("%s %s", iconDown, fmtTokens(usage.CandidatesTokenCount)),
+			infoMsgCacheStyle.Render(fmt.Sprintf("cache %s/%s (%.1f%%)",
+				fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate)),
+			infoMsgDownStyle.Render(fmt.Sprintf("%s %s", iconDown, fmtTokens(usage.CandidatesTokenCount))),
 		)
 	}
 
 	if currEnv := messageEnv(events, index, m.currEnv); currEnv != "" {
-		info = append(info, iconFolder+" "+trimEnvRegistry(currEnv))
+		info = append(info, infoEnvStyle.Render(iconFolder+" "+trimEnvRegistry(currEnv)))
 	}
 
 	// The amount was priced during the compute pass; an unpriced model or an
 	// event with no usage keeps the placeholder.
 	if cost, ok := m.eventCost(evt.ID); ok {
-		info = append(info, cost)
+		info = append(info, infoCostStyle.Render(cost))
 	} else {
-		info = append(info, "$0.000")
+		info = append(info, infoCostStyle.Render("$0.000"))
 	}
 
 	if !complete && m.sessionProcessing() {
 		elapsed += time.Since(evt.Timestamp)
 	}
 	if elapsed > 0 {
-		info = append(info, fmtDuration(elapsed))
+		info = append(info, infoMsgDurStyle.Render(fmtDuration(elapsed)))
 	}
 
-	return thoughtStyle.Render(strings.Join(info, " · "))
+	return strings.Join(info, " · ")
 }
 
 // // eventTiming returns the timestamp range covered by the event at index: from
