@@ -151,6 +151,9 @@ func (m *Model) refreshSessionStats() {
 	if len(events) > 0 {
 		m.sessionLastEvent = events[len(events)-1]
 	}
+	// Costs and the context window are amounts, not render-time math: they
+	// are recomputed here so every consumer reads settled values.
+	m.computeSessionCosts(events)
 }
 
 func (m *Model) clearStreamEvents() {

@@ -14,7 +14,6 @@ import (
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/agent/config"
-	"google.golang.org/genai"
 )
 
 type chatModel struct {
@@ -367,6 +366,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								m.root.currModel = parts[1]
 							}
 							m.root.setState("model", m.root.currModel)
+							// Costs are per model: reprice the session now rather
+							// than leaving amounts computed under the old rates.
+							m.root.recomputeCosts()
 						case "env":
 							if len(parts) == 1 {
 								m.root.currEnvName = ""
@@ -425,6 +427,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.root.setState("agent", m.root.currAgent)
 							m.root.setState("model", m.root.currModel)
 							m.root.setState("envName", m.root.currEnvName)
+							m.root.recomputeCosts()
 							if strings.HasPrefix(p.Dir, ".") || strings.HasPrefix(p.Dir, "/") {
 								d, err := filepath.Abs(p.Dir)
 								if err != nil {
@@ -597,8 +600,19 @@ func (m *chatModel) renderChatStatus() string {
 	phStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 	ph := phStyle.Render
 	gitInfo := m.root.sessionGitLine()
+	// Both come from the compute pass: the window is a model property, and
+	// the percent is derived from it plus the latest usage.
 	percentUsed := "?"
 	maxContext := "?"
+	gaugeKnown := false
+	if m.root.contextWindow > 0 {
+		maxContext = fmtTokens64(m.root.contextWindow)
+		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
+			pct := float64(usage.TotalTokenCount) / float64(m.root.contextWindow) * 100
+			percentUsed = fmt.Sprintf("%.1f%%", pct)
+			gaugeKnown = true
+		}
+	}
 
 	shortStatus := "new"
 	statusMarker := ""
@@ -621,7 +635,7 @@ func (m *chatModel) renderChatStatus() string {
 	if usage := m.root.sessionLatestUsage; usage != nil {
 		currContext = fmtTokens(usage.TotalTokenCount)
 	}
-	usageInfo := formatSessionUsage(m.root.sessionTotalUsage, ph)
+	usageInfo := formatSessionUsage(m.root, ph)
 
 	envName := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(iconFolder + " " + m.root.currEnvName)
 	currEnv := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(trimEnvRegistry(m.root.currEnv))
@@ -634,7 +648,11 @@ func (m *chatModel) renderChatStatus() string {
 	} else if m.root.gitStatsPending {
 		gitInfo = ph(m.root.gitIconSlot(true))
 	}
-	percentUsed = ph(iconGauge + " " + percentUsed)
+	if gaugeKnown {
+		percentUsed = lipgloss.NewStyle().Foreground(lipgloss.Color("6")).Render(iconGauge + " " + percentUsed)
+	} else {
+		percentUsed = ph(iconGauge + " " + percentUsed)
+	}
 
 	left := lipgloss.JoinHorizontal(lipgloss.Top, src, "  ", gitInfo, "  ", title, "  ", statusMarker+" "+shortStatus, " ", counter)
 	right := lipgloss.JoinHorizontal(lipgloss.Top, percentUsed, " · ", currContext, "/", maxContext)
@@ -647,12 +665,18 @@ func (m *chatModel) renderChatStatus() string {
 	return lipgloss.JoinVertical(lipgloss.Left, line1, line2)
 }
 
-func formatSessionUsage(usage genai.GenerateContentResponseUsageMetadata, ph func(...string) string) string {
+func formatSessionUsage(m *Model, ph func(...string) string) string {
+	usage := m.sessionTotalUsage
 	cacheRead := usage.CachedContentTokenCount
 	unCached := usage.PromptTokenCount - cacheRead
 	rate := 0.0
 	if usage.PromptTokenCount > 0 {
 		rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
+	}
+	cost, hasCost := m.sessionCost()
+	if !hasCost {
+		// no pricing reported for the model, keep the placeholder
+		cost = ph("0.000")
 	}
 	return fmt.Sprintf("%s %s (U %s + %s %s) | %s %s | %.1f%% | %s ",
 		iconUp,
@@ -664,10 +688,14 @@ func formatSessionUsage(usage genai.GenerateContentResponseUsageMetadata, ph fun
 		fmtTokens(usage.CandidatesTokenCount),
 		rate,
 		iconCost,
-	) + ph("0.000")
+	) + cost
 }
 
 func fmtTokens(n int32) string {
+	return fmtTokens64(int64(n))
+}
+
+func fmtTokens64(n int64) string {
 	switch {
 	case n >= 1_000_000:
 		return fmt.Sprintf("%.1fM", float64(n)/1e6)

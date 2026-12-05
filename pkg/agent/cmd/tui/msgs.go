@@ -148,6 +148,14 @@ func renderMessages(m *Model) []string {
 			continue
 		}
 		line := m.turnInfoLine(events, tr)
+		// The amount comes from the compute pass, keyed by the anchor event.
+		if cost, ok := m.turnCost(eventID(events, tr.lastAgentIdx)); ok {
+			if line == "" {
+				line = iconCost + " " + cost
+			} else {
+				line += " · " + iconCost + " " + cost
+			}
+		}
 		if line == "" {
 			continue
 		}
@@ -156,6 +164,9 @@ func renderMessages(m *Model) []string {
 
 	return msgs
 }
+
+// turnCost previously priced a turn during rendering. Turns are priced in
+// computeSessionCosts and read back by anchor event ID.
 
 func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
 	evt := events[index]
@@ -186,8 +197,13 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		info = append(info, iconFolder+" "+trimEnvRegistry(currEnv))
 	}
 
-	// Cost accounting is not available from provider events yet.
-	info = append(info, "$0.000")
+	// The amount was priced during the compute pass; an unpriced model or an
+	// event with no usage keeps the placeholder.
+	if cost, ok := m.eventCost(evt.ID); ok {
+		info = append(info, cost)
+	} else {
+		info = append(info, "$0.000")
+	}
 
 	if !complete && m.sessionProcessing() {
 		elapsed += time.Since(evt.Timestamp)

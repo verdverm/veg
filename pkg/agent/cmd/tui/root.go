@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -15,6 +17,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
+	"github.com/verdverm/veg/pkg/agent/models"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
@@ -88,6 +91,23 @@ type Model struct {
 	sessionTotalUsage   genai.GenerateContentResponseUsageMetadata
 	sessionWorkDuration time.Duration
 	sessionLastEvent    *session.Event
+
+	// Cost accounting for the current session. These are computed with the
+	// session stats (on session load and on each event batch), never during
+	// rendering: the chat history, the turn summaries, and the session info
+	// area all format values that already exist here.
+	costRates  costRates          // rates behind the stored values; zero means unpriced
+	totalCost  float64            // USD across every usage-bearing event
+	eventCosts map[string]float64 // per message, keyed by event ID
+	turnCosts  map[string]float64 // per turn, keyed by the anchor agent event ID
+
+	// Context window reported for the current model, computed with the
+	// costs. Zero means the upstream did not report one.
+	contextWindow int64
+
+	// Set once the runtime's startup /v1/models fetch is visible, so the
+	// costs can be recomputed exactly once when it lands.
+	modelFetchSeen bool
 
 	// preset / options bookkeeping
 	currPreset  string
@@ -203,6 +223,72 @@ func (m *Model) runTick() tea.Cmd {
 
 func (m *Model) Init() tea.Cmd {
 	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+}
+
+// lookupModelInfo resolves the rich metadata for a configured model name,
+// via its configured upstream ID and base URL. The session's model is used
+// when set, otherwise the configured default. Pure memory lookup into the
+// runtime's startup fetch; returns nil when the model is not in the cache.
+func (m *Model) lookupModelInfo(name string) *models.ModelInfo {
+	if m.AR == nil {
+		return nil
+	}
+	agentic := m.AR.GetAgenticConfig()
+	if agentic == nil {
+		return nil
+	}
+	if name == "" {
+		name = agentic.Defaults.Model
+	}
+	if name == "" {
+		return nil
+	}
+	id, base := name, ""
+	if mc, ok := agentic.Models[name]; ok {
+		if mc.Id != "" {
+			id = mc.Id
+		}
+		base = strings.TrimRight(strings.TrimSpace(mc.BaseURL), "/")
+	}
+	if info := m.AR.GetModelInfos()[base][id]; info != nil {
+		return info
+	}
+
+	// Nothing resolved from session/config storage: fall back to the
+	// startup fetch itself, matched on the upstream model IDs.
+	return m.fetchedModelInfo(name)
+}
+
+// fetchedModelInfo resolves metadata straight from the startup-fetched
+// upstream model lists, ignoring config. Session state, presets, and agent
+// defaults can all name a model that config does not (or no longer) has:
+// an upstream ID, a provider-prefixed ID, or a key that drifted. Matching
+// the fetched IDs keeps the costs and context gauge consistent with the
+// models dialog instead of falling back to placeholders.
+func (m *Model) fetchedModelInfo(name string) *models.ModelInfo {
+	if name == "" {
+		return nil
+	}
+	// "glm-5.3" also matches a fetched "vendor/glm-5.3"
+	suffix := "/" + name
+
+	var loose *models.ModelInfo
+	for _, infos := range m.AR.GetModelInfos() {
+		if info := infos[name]; info != nil {
+			return info
+		}
+		if loose != nil {
+			continue
+		}
+		// deterministic across map order
+		for _, id := range slices.Sorted(maps.Keys(infos)) {
+			if info := infos[id]; info != nil && strings.HasSuffix(id, suffix) {
+				loose = info
+				break
+			}
+		}
+	}
+	return loose
 }
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -342,6 +428,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Keep a lightweight frame clock for elapsed-time updates.
 	case TickMsg:
 		tickCmd = m.runTick()
+		// The startup /v1/models fetch is a background goroutine. Recompute
+		// once when it first becomes visible so an already-loaded session
+		// picks up real costs without waiting for its next event.
+		m.maybeRecomputeAfterModelFetch()
 		mainCmd = tea.Batch(mainCmd, m.refreshEnvStats(), m.refreshGitStats())
 
 	case tea.WindowSizeMsg:
@@ -618,6 +708,8 @@ func (m *Model) clearSession() {
 	if m.chat != nil {
 		m.chat.viewport.SetContent("")
 	}
+	// Costs follow the (now cleared) model, not the previous session's.
+	m.recomputeCosts()
 }
 
 type helpProvider interface {
