@@ -339,7 +339,7 @@ func (m *listModel) updateRows() {
 		if name == "" {
 			name = s.id
 		}
-		counts := formatTurnEventCounts(int(s.prompts), int(s.events))
+		counts := formatTurnEventCounts(int(s.prompts), int(s.events), true)
 		lastTime := s.update.Local().Format("Mon, Jan 2, 2006 15:04")
 		row := []string{fmt.Sprint(i), name, counts, lastTime, s.id}
 		rows = append(rows, row)

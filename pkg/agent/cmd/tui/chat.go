@@ -635,7 +635,7 @@ func (m *chatModel) renderChatStatus() string {
 		work += time.Since(last.Timestamp)
 	}
 	counter := infoDurationStyle.Render(fmtDuration(work))
-	turnEvents := formatTurnEventCounts(m.root.sessionTurns, m.root.sessionEvents)
+	turnEvents := formatTurnEventCounts(m.root.sessionTurns, m.root.sessionEvents, false)
 
 	currContext := infoTokensStyle.Render("0")
 	maxContext = infoTokensStyle.Render(maxContext)
@@ -668,7 +668,7 @@ func (m *chatModel) renderChatStatus() string {
 		status = statusStyle.Render(statusMarker + " " + shortStatus)
 	}
 	right := lipgloss.JoinHorizontal(lipgloss.Top,
-		status, " ", counter, " ", turnEvents, "  ", percentUsed, " · ", currContext, "/", maxContext)
+		status, " ", counter, " ", turnEvents, " · ", percentUsed, " ", currContext, "/", maxContext)
 	pad := max(1, m.root.subwidth-lipgloss.Width(left)-lipgloss.Width(right))
 	line1 := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", pad), right)
 
@@ -689,7 +689,7 @@ func formatSessionUsage(m *Model, ph func(...string) string) string {
 	cost, hasCost := m.sessionCost()
 	if !hasCost {
 		// no pricing reported for the model, keep the placeholder
-		cost = ph("0.000")
+		cost = "0.000"
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		iconUp+" ",
@@ -699,20 +699,22 @@ func formatSessionUsage(m *Model, ph func(...string) string) string {
 		" + ",
 		iconDB+" ",
 		infoTokensStyle.Render(fmtTokens(cacheRead)),
-		") | ",
+		") . ",
 		iconDown+" ",
 		infoTokensStyle.Render(fmtTokens(usage.CandidatesTokenCount)),
-		" | ",
+		" . ",
 		infoCacheRateStyle.Render(fmt.Sprintf("%.1f%%", rate)),
 		" | ",
-		iconCost+" ",
-		cost,
+		infoCostStyle.Render("$"+cost),
 	)
 }
 
 // formatTurnEventCounts renders the session-wide [turns:events] counters.
-func formatTurnEventCounts(turns, events int) string {
-	return infoTurnStatsStyle.Render(fmt.Sprintf("[%d:%d]", turns, events))
+func formatTurnEventCounts(turns, events int, padded bool) string {
+	if padded {
+		return infoTurnStatsStyle.Render(fmt.Sprintf("%3d-%d", turns, events))
+	}
+	return infoTurnStatsStyle.Render(fmt.Sprintf("%d-%d", turns, events))
 }
 
 func fmtTokens(n int32) string {

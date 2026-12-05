@@ -2,10 +2,10 @@ medium-term working task and planning doc
 
 ## Current
 
-session info area at bottom
-- add [turns,events] counts between timer and cache percent usage on the first line
-
 ## Next
+
+QoL:
+- $title (without arg) and titleModel config to autoset
 
 tool call in theme:
 - [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity (should show how many entries are in the edit tool request/response) (style all tool call/resp with theme)
@@ -45,6 +45,7 @@ Minor side quests:
 - [ ] (tui): $env2host and $host2env to copy/sync diffs (dagger when sourcing diff in env, git when sourcing diff from host - any existing diff in env)
 - [ ] (tui): $shell to open shell into currEnv
 - [ ] (tui): @... autocomplete filepaths
+- [ ] (tui): input area history
 - [ ] (tui): support vim input / mode
 - [ ] (adk/tui): support streaming response (write thinking to chat)
 - [ ] (adk): stream file writes so we get partial if it hangs up in the middle

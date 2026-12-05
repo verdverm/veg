@@ -225,7 +225,7 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 			turns++
 		}
 	}
-	info = append(info, formatTurnEventCounts(turns, index+1))
+	info = append(info, formatTurnEventCounts(turns, index+1, false))
 
 	return strings.Join(info, " · ")
 }
