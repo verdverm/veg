@@ -24,12 +24,15 @@ type ModelInfo struct {
 	MaxOutputTokens int64
 
 	// per-token pricing, when reported (USD)
-	InputCostPerToken     float64
-	OutputCostPerToken    float64
-	CacheReadCostPerToken float64
+	InputCostPerToken      float64
+	OutputCostPerToken     float64
+	CacheReadCostPerToken  float64
+	CacheWriteCostPerToken float64
 
-	// thinking / reasoning levels, when reported
+	// thinking / reasoning levels, when reported; Reasoning is the
+	// capabilities.reasoning flag when levels are not listed
 	ThinkingLevels []string
+	Reasoning      bool
 
 	// raw entry, for later use, keyed as the upstream reported it
 	Metadata map[string]any
@@ -119,8 +122,10 @@ func fetchUpstreamModels(ctx context.Context, baseURL string) (map[string]*Model
 }
 
 // parseModelInfo extracts the fields veg knows how to use, keeping the whole
-// entry in Metadata. Key aliases cover the common gateways (LiteLLM,
-// OpenRouter, ...); unknown keys are not an error.
+// entry in Metadata. The observed gateway shape (vLLM + LiteLLM-style
+// registries) puts the rich fields under a "metadata" object with per-Mtok
+// pricing; plain OpenAI entries have only "id". Unknown keys are not an
+// error, and missing fields stay zero-valued for placeholder display.
 func parseModelInfo(raw map[string]any) *ModelInfo {
 	id, _ := raw["id"].(string)
 	info := &ModelInfo{
@@ -128,47 +133,31 @@ func parseModelInfo(raw map[string]any) *ModelInfo {
 		Metadata: raw,
 	}
 
-	info.ContextWindow = firstInt64(raw,
+	meta, _ := raw["metadata"].(map[string]any)
+
+	info.ContextWindow = firstInt64(meta,
 		"context_window", "max_model_tokens", "max_input_tokens", "max_tokens",
-		"context_length", "max_context_tokens",
 	)
-	info.MaxOutputTokens = firstInt64(raw,
+	info.MaxOutputTokens = firstInt64(meta,
 		"max_output_tokens", "max_completion_tokens", "output_token_limit",
 	)
 
-	// pricing: flat per-token keys or a nested pricing/cost object
-	info.InputCostPerToken = firstFloat64(raw,
-		"input_cost_per_token", "input_cost_per_token_usd", "cost_per_input_token",
-	)
-	info.OutputCostPerToken = firstFloat64(raw,
-		"output_cost_per_token", "output_cost_per_token_usd", "cost_per_output_token",
-	)
-	info.CacheReadCostPerToken = firstFloat64(raw,
-		"cache_read_input_token_cost", "cache_read_cost_per_token",
-	)
-	if nested, ok := raw["pricing"].(map[string]any); ok {
-		if info.InputCostPerToken == 0 {
-			info.InputCostPerToken = firstFloat64(nested, "prompt", "input_cost_per_token")
-		}
-		if info.OutputCostPerToken == 0 {
-			info.OutputCostPerToken = firstFloat64(nested, "completion", "output_cost_per_token")
-		}
-		if info.CacheReadCostPerToken == 0 {
-			info.CacheReadCostPerToken = firstFloat64(nested, "input_cache_read", "cache_read")
-		}
-	} else if nested, ok := raw["cost"].(map[string]any); ok {
-		if info.InputCostPerToken == 0 {
-			info.InputCostPerToken = firstFloat64(nested, "input")
-		}
-		if info.OutputCostPerToken == 0 {
-			info.OutputCostPerToken = firstFloat64(nested, "output")
-		}
-	}
+	// pricing: per-Mtok USD keys under metadata.pricing
+	pricing, _ := meta["pricing"].(map[string]any)
+	info.InputCostPerToken = firstFloat64(pricing, "input_per_mtok", "prompt") / 1e6
+	info.OutputCostPerToken = firstFloat64(pricing, "output_per_mtok", "completion") / 1e6
+	info.CacheReadCostPerToken = firstFloat64(pricing, "cached_input_per_mtok", "input_cache_read") / 1e6
+	info.CacheWriteCostPerToken = firstFloat64(pricing, "cache_write_per_mtok") / 1e6
 
-	// thinking / reasoning levels
-	info.ThinkingLevels = firstStrings(raw,
+	// thinking / reasoning support: explicit level lists when reported,
+	// otherwise the capabilities.reasoning flag with no levels.
+	info.ThinkingLevels = firstStrings(meta,
 		"thinking_levels", "supported_reasoning_efforts", "reasoning_efforts", "reasoning_levels",
 	)
+	caps, _ := meta["capabilities"].(map[string]any)
+	if reasoning, ok := caps["reasoning"].(bool); ok {
+		info.Reasoning = reasoning
+	}
 
 	return info
 }
