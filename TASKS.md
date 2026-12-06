@@ -5,6 +5,7 @@ medium-term working task and planning doc
 - initial: tui-cmd-and-refactor.md
 - report-a: tui-cmd-and-refactor-report-a.md
 - report-b: tui-cmd-and-refactor-report-b.md
+- report-c: tui-cmd-and-refactor-report-c.md
 
 --- thoughts and notes on report ---
 
