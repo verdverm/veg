@@ -18,10 +18,9 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/google/shlex"
 	"github.com/mattn/go-isatty"
-	"github.com/muesli/reflow/indent"
-	"github.com/muesli/reflow/wordwrap"
 	"github.com/muesli/termenv"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/cobra"
@@ -166,7 +165,7 @@ func init() {
 	cobra.AddTemplateFunc("toUpperBold", toUpperBold)
 	cobra.AddTemplateFunc("sortRequiredFlags", sortRequiredFlags)
 	cobra.AddTemplateFunc("groupFlags", groupFlags)
-	cobra.AddTemplateFunc("indent", indent.String)
+	cobra.AddTemplateFunc("indent", indentLines)
 	rootCmd.SetUsageTemplate(usageTemplate)
 
 	// hide the help flag as it's ubiquitous and thus noisy
@@ -567,6 +566,163 @@ func cmdShortWrapped(c *cobra.Command) string {
 	return wrapCmdDescription(c.Name(), c.Short, c.NamePadding())
 }
 
+// ansiMarker begins an ANSI escape sequence.
+const ansiMarker = '\x1B'
+
+// isANSITerminator reports whether c terminates an ANSI escape sequence.
+func isANSITerminator(c rune) bool {
+	return (c >= 0x40 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A)
+}
+
+// wordwrap wraps text at the given limit, breaking on spaces and hyphens.
+// ANSI escape sequences are preserved and don't count towards the limit.
+// Existing newlines are kept.
+//
+// ported from github.com/muesli/reflow/wordwrap.String
+func wordwrap(s string, limit int) string {
+	if limit == 0 {
+		return s
+	}
+
+	var (
+		buf       strings.Builder
+		space     strings.Builder // whitespace held until it fits on a line
+		word      strings.Builder // characters of the word being accumulated
+		wordWidth int             // cell width of word, excluding ANSI sequences
+		lineLen   int             // cell width of the completed part of the line
+		ansiSeq   bool
+	)
+
+	addSpace := func() {
+		lineLen += space.Len()
+		buf.WriteString(space.String())
+		space.Reset()
+	}
+
+	addWord := func() {
+		if word.Len() == 0 {
+			return
+		}
+		addSpace()
+		lineLen += wordWidth
+		buf.WriteString(word.String())
+		word.Reset()
+		wordWidth = 0
+	}
+
+	addNewLine := func() {
+		buf.WriteRune('\n')
+		lineLen = 0
+		space.Reset()
+	}
+
+	for _, c := range s {
+		switch {
+		case c == ansiMarker:
+			// ANSI escape sequences belong to the current word
+			word.WriteRune(c)
+			ansiSeq = true
+		case ansiSeq:
+			word.WriteRune(c)
+			if isANSITerminator(c) {
+				ansiSeq = false
+			}
+		case c == '\n':
+			// end of current line, see if the space buffer fits on it
+			if word.Len() == 0 {
+				if lineLen+space.Len() > limit {
+					lineLen = 0
+				} else {
+					// preserve whitespace
+					buf.WriteString(space.String())
+				}
+				space.Reset()
+			}
+			addWord()
+			addNewLine()
+		case unicode.IsSpace(c):
+			// end of current word
+			addWord()
+			space.WriteRune(c)
+		case c == '-':
+			// valid breakpoint
+			addSpace()
+			addWord()
+			buf.WriteRune(c)
+		default:
+			word.WriteRune(c)
+			wordWidth += ansi.StringWidth(string(c))
+			// add a line break if the current word would exceed the line's limit
+			if lineLen+space.Len()+wordWidth > limit && wordWidth < limit {
+				addNewLine()
+			}
+		}
+	}
+
+	addWord()
+	return buf.String()
+}
+
+// indentLines prefixes every line in s with n spaces.
+// ANSI sequences are tracked so styling is restored after the padding on each
+// line, and cleared when the previous line ended with a reset.
+//
+// ported from github.com/muesli/reflow/indent.String
+func indentLines(s string, n int) string {
+	var (
+		buf        strings.Builder
+		padding    = strings.Repeat(" ", n)
+		lastSeq    strings.Builder // last SGR sequence applied, for restoring
+		seqChanged bool            // whether a non-reset sequence is active
+		ansiseq    strings.Builder // sequence currently being accumulated
+		skipIndent bool            // whether the current line is already indented
+		ansiSeq    bool
+	)
+
+	for _, c := range s {
+		switch {
+		case c == ansiMarker:
+			ansiSeq = true
+			seqChanged = true
+			ansiseq.WriteRune(c)
+		case ansiSeq:
+			ansiseq.WriteRune(c)
+			if isANSITerminator(c) {
+				ansiSeq = false
+				switch {
+				case strings.HasSuffix(ansiseq.String(), "[0m"):
+					// reset sequence
+					lastSeq.Reset()
+					seqChanged = false
+				case c == 'm':
+					// color code
+					lastSeq.WriteString(ansiseq.String())
+				}
+				buf.WriteString(ansiseq.String())
+				ansiseq.Reset()
+			}
+		default:
+			if !skipIndent {
+				if seqChanged {
+					// reset before the padding so it isn't styled
+					buf.WriteString("\x1b[0m")
+				}
+				buf.WriteString(padding)
+				if lastSeq.Len() > 0 {
+					buf.WriteString(lastSeq.String())
+				}
+				skipIndent = true
+			}
+			if c == '\n' {
+				// end of current line
+				skipIndent = false
+			}
+			buf.WriteRune(c)
+		}
+	}
+	return buf.String()
+}
+
 func wrapCmdDescription(name, short string, padding int) string {
 	width := getViewWidth()
 
@@ -576,8 +732,8 @@ func wrapCmdDescription(name, short string, padding int) string {
 	nameFormat := fmt.Sprintf("  %%-%ds   ", padding)
 	name = fmt.Sprintf(nameFormat, name)
 	if len(name)+len(short) >= width {
-		wrapped := wordwrap.String(short, width-len(name))
-		indented := indent.String(wrapped, uint(len(name)))
+		wrapped := wordwrap(short, width-len(name))
+		indented := indentLines(wrapped, len(name))
 		// first line shouldn't be indented since we're going to prepend the name
 		short = strings.TrimLeftFunc(indented, unicode.IsSpace)
 	}

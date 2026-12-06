@@ -35,7 +35,6 @@ src: {
 			bubbletea: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main"}
 			glamour: env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main"}
 			lipgloss: env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main"}
-			reflow: env.#GitRepo & {url: "https://github.com/muesli/reflow", ref: "master"}
 			x: env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main"}
 		}
 	}
