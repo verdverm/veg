@@ -185,6 +185,12 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		}
 	}
 	info := []string{infoMsgMarkerStyle.Render(marker)}
+
+	if currEnv := messageEnv(events, index, m.currEnv); currEnv != "" {
+		info = append(info, infoEnvStyle.Render(iconEnv+" "+trimEnvRegistry(currEnv)))
+	}
+	info = append(info, "·")
+
 	if usage := evt.UsageMetadata; usage != nil {
 		cacheRead := usage.CachedContentTokenCount
 		rate := 0.0
@@ -192,18 +198,12 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 			rate = float64(cacheRead) / float64(usage.PromptTokenCount) * 100
 		}
 		info = append(info,
-			infoMsgCacheStyle.Render(fmt.Sprintf("cache %s/%s (%.1f%%)",
-				fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount), rate)),
+			infoMsgCacheStyle.Render(fmt.Sprintf("cache %s/%s", fmtTokens(cacheRead), fmtTokens(usage.PromptTokenCount))),
+			fmt.Sprintf("(%.1f%%)", rate),
 			infoMsgDownStyle.Render(fmt.Sprintf("%s %s", iconDown, fmtTokens(usage.CandidatesTokenCount))),
 		)
 	}
-
-	if currEnv := messageEnv(events, index, m.currEnv); currEnv != "" {
-		info = append(info, infoEnvStyle.Render(iconFolder+" "+trimEnvRegistry(currEnv)))
-	}
-
-	cost, _ := m.eventCost(evt.ID)
-	info = append(info, infoCostStyle.Render("$"+cost))
+	info = append(info, "·")
 
 	if !complete && m.sessionProcessing() {
 		elapsed += time.Since(evt.Timestamp)
@@ -222,7 +222,11 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 	}
 	info = append(info, formatTurnEventCounts(turns, index+1, false))
 
-	return strings.Join(info, " · ")
+	info = append(info, "|")
+	cost, _ := m.eventCost(evt.ID)
+	info = append(info, infoCostStyle.Render("$"+cost))
+
+	return strings.Join(info, " ")
 }
 
 // // eventTiming returns the timestamp range covered by the event at index: from
