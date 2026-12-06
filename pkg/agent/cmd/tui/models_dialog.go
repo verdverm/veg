@@ -15,6 +15,17 @@ import (
 
 const modelsDialogMaxWidth = 120
 
+// Dialog chrome, counted in terminal rows/columns.
+const (
+	modelsDialogBorderRows   = 2 // top + bottom rounded border
+	modelsDialogFooterRows   = 1 // "enter select | esc close" line
+	modelsDialogTotalChrome  = modelsDialogBorderRows + modelsDialogFooterRows
+	modelsDialogPaddingCols  = 2 // left + right padding inside the border
+	modelsDialogBorderCols   = 2 // left + right border columns
+	modelsDialogMinWidth     = 4 // border cols + one usable column
+	modelsDialogMinHeight    = 5 // chrome + header + one visible row
+)
+
 // modelEntry is one configured model with its fetched upstream metadata,
 // resolved when the dialog opens. Info may be nil (not fetched / unknown).
 type modelEntry struct {
@@ -127,19 +138,22 @@ func (d *modelsDialogModel) Update(msg tea.Msg) tea.Cmd {
 func (d *modelsDialogModel) SetSize(width, height int) {
 	d.width = max(0, width)
 	d.height = max(0, height)
-	if d.width < 4 || d.height < 5 {
+	if d.width < modelsDialogMinWidth || d.height < modelsDialogMinHeight {
 		return
 	}
 
 	dialogWidth := min(d.width, modelsDialogMaxWidth)
-	innerWidth := max(1, dialogWidth-4)
+	innerWidth := dialogWidth - modelsDialogPaddingCols
 	headerH := lipgloss.Height(d.table.View()) - d.table.Height()
 	d.table.SetWidth(innerWidth)
-	d.table.SetHeight(max(1, min(d.height-4, len(d.entries))-headerH))
+	// show all entries when they fit, otherwise fill the dialog and scroll
+	maxTableHeight := d.height - modelsDialogTotalChrome
+	wantedTableHeight := len(d.entries) + headerH
+	d.table.SetHeight(max(1, min(maxTableHeight, wantedTableHeight)-headerH))
 }
 
 func (d *modelsDialogModel) View() string {
-	if d.width < 4 || d.height < 5 {
+	if d.width < modelsDialogMinWidth || d.height < modelsDialogMinHeight {
 		return ""
 	}
 
@@ -152,14 +166,14 @@ func (d *modelsDialogModel) View() string {
 
 	footer := "enter select | esc close"
 	footer = lipgloss.NewStyle().
-		Width(max(1, dialogWidth-4)).
+		Width(dialogWidth - modelsDialogPaddingCols).
 		Align(lipgloss.Right).
 		Render(footer)
 
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("5")).
-		Width(dialogWidth-2).
+		Width(dialogWidth - modelsDialogBorderCols).
 		Padding(0, 1).
 		Render(body + "\n" + footer)
 }
