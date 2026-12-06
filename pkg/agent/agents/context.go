@@ -24,9 +24,24 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	if sess == nil || sess.Service == nil {
 		return nil
 	}
+	// Callback contexts do not expose the invocation session, so fall back to
+	// re-fetching it from the service. A fresh session also carries the latest
+	// events and a current update time, which AppendEvent requires to pass its
+	// stale-session check.
 	agentSession := ctx.Session()
 	if agentSession == nil {
-		return fmt.Errorf("inject project context: invocation session is nil")
+		resp, err := sess.Service.Get(ctx, &session.GetRequest{
+			AppName:   ctx.AppName(),
+			UserID:    ctx.UserID(),
+			SessionID: ctx.SessionID(),
+		})
+		if err != nil {
+			return fmt.Errorf("inject project context: get session: %w", err)
+		}
+		if resp == nil || resp.Session == nil {
+			return fmt.Errorf("inject project context: invocation session is nil")
+		}
+		agentSession = resp.Session
 	}
 	if sess.InjectedContextFiles == nil {
 		sess.InjectedContextFiles = make(map[string]bool)
