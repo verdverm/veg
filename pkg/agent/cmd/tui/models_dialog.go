@@ -67,23 +67,25 @@ func newModelsDialog(entries []modelEntry, currModel string) *modelsDialogModel 
 		Bold(false)
 	d.table.SetStyles(styles)
 
-	// "name (id)" is the first column; the context/cost details are the
-	// second. Both use per-entry widths so nothing is hand-indented.
-	nameW, detailW := len("name"), len("context/max-out | in/cache/out $/M")
+	// "name (id)" is the first column; context/cost details are the next
+	// two. All use per-entry widths so nothing is hand-indented.
+	nameW, ctxW, costW := len("model"), len("context/max-out"), len("in/cache/out $/M")
 	rows := make([]table.Row, 0, len(entries))
 	for _, e := range entries {
 		name := e.name
 		if e.id != "" && e.id != e.name {
 			name += " (" + e.id + ")"
 		}
+		ctx, costs := d.details(e)
 		nameW = max(nameW, ansi.StringWidth(name))
-		detail := d.detail(e)
-		detailW = max(detailW, ansi.StringWidth(detail))
-		rows = append(rows, table.Row{name, detail})
+		ctxW = max(ctxW, ansi.StringWidth(ctx))
+		costW = max(costW, ansi.StringWidth(costs))
+		rows = append(rows, table.Row{name, ctx, costs})
 	}
 	d.table.SetColumns([]table.Column{
 		{Title: "model", Width: nameW},
-		{Title: "context/max-out | in/cache/out $/M", Width: detailW},
+		{Title: "context/max-out", Width: ctxW},
+		{Title: "in/cache/out $/M", Width: costW},
 	})
 	d.table.SetRows(rows)
 
@@ -98,9 +100,9 @@ func newModelsDialog(entries []modelEntry, currModel string) *modelsDialogModel 
 	return d
 }
 
-// detail renders the context/cost summary for one model. Missing metadata
-// keeps the "?" placeholders instead of failing.
-func (d *modelsDialogModel) detail(e modelEntry) string {
+// details renders the context and cost summaries for one model. Missing
+// metadata keeps the "?" placeholders instead of failing.
+func (d *modelsDialogModel) details(e modelEntry) (string, string) {
 	maxCtx, maxOut := "?", "?"
 	inCost, cacheCost, outCost := "?", "?", "?"
 	if e.info != nil {
@@ -114,7 +116,7 @@ func (d *modelsDialogModel) detail(e modelEntry) string {
 		cacheCost = fmtCostPerMTok(e.info.CacheReadCostPerToken)
 		outCost = fmtCostPerMTok(e.info.OutputCostPerToken)
 	}
-	return maxCtx + "/" + maxOut + " | " + inCost + "/" + cacheCost + "/" + outCost
+	return maxCtx + "/" + maxOut, inCost + "/" + cacheCost + "/" + outCost
 }
 
 func (d *modelsDialogModel) Update(msg tea.Msg) tea.Cmd {
