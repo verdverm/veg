@@ -335,6 +335,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.dialogs.close()
 		return m, nil
 
+	case selectNameMsg:
+		m.applySelectedName(msg.title, msg.name)
+		m.dialogs.close()
+		return m, nil
+
 	case closeDialogMsg:
 		m.dialogs.close()
 		return m, nil

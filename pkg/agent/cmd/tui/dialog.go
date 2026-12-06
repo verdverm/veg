@@ -80,6 +80,24 @@ func (m *Model) applySelectedModel(name string) {
 	m.recomputeCosts()
 }
 
+type selectNameMsg struct {
+	title string // "agent" | "environ", matching the dialog's column title
+	name  string
+}
+
+// applySelectedName sets the agent or environ exactly like the $agent/$env
+// commands.
+func (m *Model) applySelectedName(title, name string) {
+	switch title {
+	case "agent":
+		m.currAgent = name
+		m.setState("agent", m.currAgent)
+	case "environ":
+		m.currEnvName = name
+		m.setState("envName", m.currEnvName)
+	}
+}
+
 type closeDialogMsg struct{}
 
 func closeDialog() tea.Cmd {
@@ -103,7 +121,47 @@ func (m *Model) openDialog(spec *dialogSpec) {
 		Help:      m.fullHelpText(),
 		CurrModel: m.currModel,
 		Models:    m.modelEntries(),
+		CurrAgent: m.currAgent,
+		Agents:    m.agentEntries(),
+		CurrEnvName: m.currEnvName,
+		Environs:    m.environEntries(),
 	}, restoreFocus)
+}
+
+// agentEntries lists the configured agents, sorted by name, for the
+// agents dialog.
+func (m *Model) agentEntries() []string {
+	if m.AR == nil {
+		return nil
+	}
+	agentic := m.AR.GetAgenticConfig()
+	if agentic == nil {
+		return nil
+	}
+	names := make([]string, 0, len(agentic.Agents))
+	for name := range agentic.Agents {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// environEntries lists the configured environs, sorted by name, for the
+// envs dialog.
+func (m *Model) environEntries() []string {
+	if m.AR == nil {
+		return nil
+	}
+	agentic := m.AR.GetAgenticConfig()
+	if agentic == nil {
+		return nil
+	}
+	names := make([]string, 0, len(agentic.Environs))
+	for name := range agentic.Environs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // modelEntries resolves the configured models with their fetched upstream
