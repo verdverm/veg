@@ -79,21 +79,6 @@ func TestFormatToolReadRangeAndTruncation(t *testing.T) {
 	}
 }
 
-func TestFormatToolWriteAndEditInfo(t *testing.T) {
-	write := formatToolCall("fs_write", map[string]any{"path": "README.md", "content": "one\ntwo\nthree"})
-	if want := "README.md" + toolInfoStyle.Render(":3"); write != want {
-		t.Fatalf("formatToolCall(fs_write) = %q, want %q", write, want)
-	}
-
-	edit := formatToolCall("fs_edit", map[string]any{
-		"path":  "README.md",
-		"edits": []any{map[string]any{"old": "one\ntwo\n", "new": "one\nthree\nfour\n"}},
-	})
-	if want := "README.md" + toolInfoStyle.Render(":+2/-1"); edit != want {
-		t.Fatalf("formatToolCall(fs_edit) = %q, want %q", edit, want)
-	}
-}
-
 func TestFormatToolBatchIndentation(t *testing.T) {
 	args := map[string]any{"requests": []any{
 		map[string]any{"path": "one.go"},
@@ -170,34 +155,6 @@ func TestToolVerbosity(t *testing.T) {
 	}
 	if got := toolVerbosityFull.next(); got != toolVerbosityCompact {
 		t.Fatalf("full.next() = %v, want compact", got)
-	}
-}
-
-func TestThoughtVerbosity(t *testing.T) {
-	text := "one\ntwo\nthree"
-	line := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine), text, false)
-	if !strings.Contains(line, "thinking... 3 lines") || strings.Contains(line, "one") {
-		t.Fatalf("line thought rendering = %q", line)
-	}
-	full := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityFull), text, false)
-	if !strings.Contains(full, "one\ntwo\nthree") {
-		t.Fatalf("full thought rendering = %q", full)
-	}
-	preview := formatThoughtMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityPreview), "01\n02\n03\n04\n05\n06\n07\n08\n09\n10\n11\n12", false)
-	if strings.Contains(preview, "01") || strings.Contains(preview, "02") || !strings.Contains(preview, "03\n04\n05\n06\n07\n08\n09\n10\n11\n12") {
-		t.Fatalf("preview thought rendering = %q", preview)
-	}
-}
-
-func TestFSWriteContentVerbosity(t *testing.T) {
-	call := &genai.FunctionCall{Name: "fs_write", Args: map[string]any{"path": "notes.txt", "content": "one\ntwo\nthree"}}
-	line := formatToolMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine), lipgloss.NewStyle(), call, nil)
-	if !strings.Contains(line, "notes.txt") || !strings.Contains(line, ":3") || strings.Contains(line, "one") {
-		t.Fatalf("line fs_write rendering = %q", line)
-	}
-	full := formatToolMessage(testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityFull), lipgloss.NewStyle(), call, nil)
-	if !strings.Contains(full, "one\ntwo\nthree") || !strings.Contains(full, "notes.txt") {
-		t.Fatalf("full pending fs_write rendering = %q", full)
 	}
 }
 

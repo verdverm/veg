@@ -18,9 +18,17 @@ type DialogContext struct {
 	View   string
 	IsDark bool
 	Help   string
+	// currently selected model, so the models dialog can highlight it
+	CurrModel string
 	// configured models with their fetched upstream metadata, for the
 	// models dialog
 	Models []modelEntry
+	// currently selected agent and configured agents, for the agents dialog
+	CurrAgent string
+	Agents    []string
+	// currently selected environ and configured environs, for the envs dialog
+	CurrEnvName string
+	Environs    []string
 }
 
 type dialogSpec struct {
@@ -47,7 +55,7 @@ var (
 			key.WithHelp("ctrl+m", "models"),
 		),
 		new: func(ctx DialogContext) Dialog {
-			return newModelsDialog(ctx.Models)
+			return newModelsDialog(ctx.Models, ctx.CurrModel)
 		},
 	}
 	agentsDialog = &dialogSpec{
@@ -56,8 +64,18 @@ var (
 			key.WithKeys("ctrl+a"),
 			key.WithHelp("ctrl+a", "agents"),
 		),
-		new: func(DialogContext) Dialog {
-			return newMessageDialog("hello from agents")
+		new: func(ctx DialogContext) Dialog {
+			return newAgentsDialog(ctx.Agents, ctx.CurrAgent)
+		},
+	}
+	envsDialog = &dialogSpec{
+		id: "envs",
+		binding: key.NewBinding(
+			key.WithKeys("ctrl+e"),
+			key.WithHelp("ctrl+e", "envs"),
+		),
+		new: func(ctx DialogContext) Dialog {
+			return newEnvsDialog(ctx.Environs, ctx.CurrEnvName)
 		},
 	}
 	historyDialog = &dialogSpec{

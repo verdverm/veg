@@ -533,7 +533,7 @@ func (m *chatModel) View() tea.View {
 }
 
 func (m *chatModel) DialogSpecs() []*dialogSpec {
-	return []*dialogSpec{settingsDialog, modelsDialog, agentsDialog, historyDialog, helpDialog}
+	return []*dialogSpec{settingsDialog, modelsDialog, agentsDialog, envsDialog, historyDialog, helpDialog}
 }
 
 func (m *chatModel) HelpText() string {
