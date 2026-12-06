@@ -68,6 +68,18 @@ func (d *dialogManager) layer(width, height int) *lipgloss.Layer {
 	return lipgloss.NewLayer(content).ID(layerDialog).X(x).Y(y).Z(1)
 }
 
+type selectModelMsg struct {
+	name string
+}
+
+// applySelectedModel sets the model exactly like the $model command and
+// reprices the session.
+func (m *Model) applySelectedModel(name string) {
+	m.currModel = name
+	m.setState("model", m.currModel)
+	m.recomputeCosts()
+}
+
 type closeDialogMsg struct{}
 
 func closeDialog() tea.Cmd {
@@ -86,10 +98,11 @@ func (m *Model) openDialog(spec *dialogSpec) {
 		restoreFocus = view.SuspendFocus()
 	}
 	m.dialogs.open(spec, DialogContext{
-		View:   m.currName,
-		IsDark: m.isDark,
-		Help:   m.fullHelpText(),
-		Models: m.modelEntries(),
+		View:      m.currName,
+		IsDark:    m.isDark,
+		Help:      m.fullHelpText(),
+		CurrModel: m.currModel,
+		Models:    m.modelEntries(),
 	}, restoreFocus)
 }
 

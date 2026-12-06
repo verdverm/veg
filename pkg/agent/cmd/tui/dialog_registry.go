@@ -18,6 +18,8 @@ type DialogContext struct {
 	View   string
 	IsDark bool
 	Help   string
+	// currently selected model, so the models dialog can highlight it
+	CurrModel string
 	// configured models with their fetched upstream metadata, for the
 	// models dialog
 	Models []modelEntry
@@ -47,7 +49,7 @@ var (
 			key.WithHelp("ctrl+m", "models"),
 		),
 		new: func(ctx DialogContext) Dialog {
-			return newModelsDialog(ctx.Models)
+			return newModelsDialog(ctx.Models, ctx.CurrModel)
 		},
 	}
 	agentsDialog = &dialogSpec{

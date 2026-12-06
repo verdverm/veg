@@ -330,6 +330,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.msg = "copied to clipboard"
 		return m, nil
 
+	case selectModelMsg:
+		m.applySelectedModel(msg.name)
+		m.dialogs.close()
+		return m, nil
+
 	case closeDialogMsg:
 		m.dialogs.close()
 		return m, nil
