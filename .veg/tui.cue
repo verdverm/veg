@@ -12,7 +12,7 @@ package config
 tui: {
 	theme: agent: chat: {
 		// first line, left to right
-		src: 5
+		src: 11
 		git: {
 			// counts render as bare numbers, the colors tell them apart.
 			// the +add / -del line numbers reuse the matching files color.
