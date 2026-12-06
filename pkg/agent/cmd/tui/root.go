@@ -753,14 +753,31 @@ func (m *Model) currDims() {
 }
 
 func (m *Model) createSession() error {
+	// TODO: THIS IS EVIDENT OF BOT SLOP AND WILL NEED TO BE REFACTORED ~ SLOPPY BOT
+	// clearSession resets the bookkeeping, but the session-creation
+	// options below must survive the clear: the user picked them via
+	// $agent/$model/$env/$dir or the dialogs for this next session.
+	// these were picked (dialogs / $commands) for this next session
+	agent := m.currAgent
+	model := m.currModel
+	envName := m.currEnvName
+	dir := m.currDir
+	title := m.currTitle
+
 	m.clearSession()
 
 	// default the environment to the current working directory when the
 	// user has not set a dir or a named env. The exec/filesys agent tools
 	// hard-require a Dagger environ in state "currEnv", so every session
 	// must have one attached at creation time.
-	srcUri := m.currDir
-	if srcUri == "" && m.currEnvName == "" {
+	// srcUri defaults to the current working directory when the user has
+	// not set a dir ($dir). Independent of the envName: a named environ
+	// provides the container, srcUri provides the source files attached
+	// into it.
+	// srcUri is independent of envName: the environ provides the container,
+	// srcUri the source files.
+	srcUri := dir
+	if srcUri == "" {
 		d, err := filepath.Abs(".")
 		if err != nil {
 			m.err = err
@@ -771,10 +788,10 @@ func (m *Model) createSession() error {
 
 	session, err := common.SessionCreate(m.R.Ctx, m.AR, common.CreatePayload{
 		User:    consts.VEG_DEFAULT_USER,
-		Title:   m.currTitle,
-		Agent:   m.currAgent,
-		Model:   m.currModel,
-		EnvName: m.currEnvName,
+		Title:   title,
+		Agent:   agent,
+		Model:   model,
+		EnvName: envName,
 		Environ: &environ.EnvironCreateOptions{
 			SrcUri: srcUri,
 		},
