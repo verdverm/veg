@@ -15,9 +15,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-type contextTestSession struct {
-	events []*session.Event
-}
+type contextTestSession struct{}
 
 func (s *contextTestSession) ID() string      { return "session" }
 func (s *contextTestSession) AppName() string { return "app" }
@@ -25,9 +23,13 @@ func (s *contextTestSession) UserID() string  { return "user" }
 func (s *contextTestSession) State() session.State {
 	return contextTestState{}
 }
+
+// Events panics: injection reads history from the assembled request, so it
+// must never traverse a session object.
 func (s *contextTestSession) Events() session.Events {
-	return contextTestEvents(s.events)
+	panic("Events() must not be used for project context injection")
 }
+
 func (s *contextTestSession) LastUpdateTime() time.Time { return time.Time{} }
 
 type contextTestState struct{}
@@ -36,25 +38,6 @@ func (contextTestState) Get(string) (any, error) { return nil, fmt.Errorf("not f
 func (contextTestState) Set(string, any) error   { return nil }
 func (contextTestState) All() iter.Seq2[string, any] {
 	return func(func(string, any) bool) {}
-}
-
-type contextTestEvents []*session.Event
-
-func (e contextTestEvents) All() iter.Seq[*session.Event] {
-	return func(yield func(*session.Event) bool) {
-		for _, event := range e {
-			if !yield(event) {
-				return
-			}
-		}
-	}
-}
-func (e contextTestEvents) Len() int { return len(e) }
-func (e contextTestEvents) At(i int) *session.Event {
-	if i < 0 || i >= len(e) {
-		return nil
-	}
-	return e[i]
 }
 
 type contextTestService struct {
@@ -77,44 +60,52 @@ func (s *contextTestService) AppendEvent(_ context.Context, sess session.Session
 	return nil
 }
 
+// contextTestAgentContext mimics a callback context by embedding ContextMock,
+// whose Session() returns nil, and overriding only the readonly identifiers a
+// callback context does support.
+//
+// It must not override Session(): calling it is unsupported from callbacks.
 type contextTestAgentContext struct {
 	*agent.ContextMock
-	sess session.Session
 }
 
-func (c *contextTestAgentContext) Session() session.Session { return c.sess }
-func (c *contextTestAgentContext) State() session.State {
-	if c.sess == nil {
-		return contextTestState{}
-	}
-	return c.sess.State()
-}
+func (c *contextTestAgentContext) AppName() string      { return "app" }
+func (c *contextTestAgentContext) UserID() string       { return "user" }
+func (c *contextTestAgentContext) SessionID() string    { return "session" }
+func (c *contextTestAgentContext) State() session.State { return contextTestState{} }
 func (c *contextTestAgentContext) AgentName() string    { return "agent" }
 func (c *contextTestAgentContext) InvocationID() string { return "invocation" }
 
-func TestInjectProjectContextUsesInvocationSession(t *testing.T) {
-	current := &contextTestSession{events: []*session.Event{{
-		LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{{
-			FunctionResponse: &genai.FunctionResponse{
-				Name: "fs_read",
-				Response: map[string]any{
-					"results": []any{map[string]any{"path": "docs/guide.md", "status": "ok"}},
-				},
+func toolResponseContent(name, path string) *genai.Content {
+	return &genai.Content{Role: genai.RoleUser, Parts: []*genai.Part{{
+		FunctionResponse: &genai.FunctionResponse{
+			Name: name,
+			Response: map[string]any{
+				"results": []any{map[string]any{"path": path, "status": "ok"}},
 			},
-		}}}},
+		},
 	}}}
-	service := &contextTestService{current: current}
-	ctx := &contextTestAgentContext{ContextMock: &agent.ContextMock{}, sess: current}
-	request := &model.LLMRequest{}
-	agt := config.Agent{Project: config.ProjectConfig{ContextFiles: map[string]config.ContextFile{
+}
+
+func testAgent() config.Agent {
+	return config.Agent{Project: config.ProjectConfig{ContextFiles: map[string]config.ContextFile{
 		"docs/AGENTS.md": {},
 	}}}
+}
 
-	if err := injectProjectContext(ctx, agt, &Session{Service: service}, request); err != nil {
+func TestInjectProjectContextReadsRequestContents(t *testing.T) {
+	service := &contextTestService{current: &contextTestSession{}}
+	ctx := &contextTestAgentContext{ContextMock: &agent.ContextMock{}}
+	request := &model.LLMRequest{Contents: []*genai.Content{
+		{Role: genai.RoleUser, Parts: []*genai.Part{{Text: "hi"}}},
+		toolResponseContent("fs_read", "docs/guide.md"),
+	}}
+
+	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
-	if service.got != 0 {
-		t.Fatalf("service.Get calls = %d, want 0", service.got)
+	if service.got != 1 {
+		t.Fatalf("service.Get calls = %d, want 1", service.got)
 	}
 	if len(service.events) != 2 {
 		t.Fatalf("appended event count = %d, want 2", len(service.events))
@@ -124,41 +115,28 @@ func TestInjectProjectContextUsesInvocationSession(t *testing.T) {
 			t.Fatal("project-context event has zero timestamp")
 		}
 	}
-	if len(request.Contents) != 2 {
-		t.Fatalf("request content count = %d, want 2", len(request.Contents))
+	if len(request.Contents) != 4 {
+		t.Fatalf("request content count = %d, want 4", len(request.Contents))
 	}
 }
 
-// A before-model callback receives a callback context whose Session() is nil,
-// so injectProjectContext must re-fetch the session from the service.
-func TestInjectProjectContextFetchesSessionForCallbackContext(t *testing.T) {
-	current := &contextTestSession{events: []*session.Event{{
-		LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{{
-			FunctionResponse: &genai.FunctionResponse{
-				Name: "fs_read",
-				Response: map[string]any{
-					"results": []any{map[string]any{"path": "docs/guide.md", "status": "ok"}},
-				},
-			},
-		}}}},
-	}}}
-	service := &contextTestService{current: current}
+func TestInjectProjectContextSkipsServiceWithoutSelection(t *testing.T) {
+	service := &contextTestService{current: &contextTestSession{}}
 	ctx := &contextTestAgentContext{ContextMock: &agent.ContextMock{}}
-	request := &model.LLMRequest{}
-	agt := config.Agent{Project: config.ProjectConfig{ContextFiles: map[string]config.ContextFile{
-		"docs/AGENTS.md": {},
-	}}}
+	request := &model.LLMRequest{Contents: []*genai.Content{
+		toolResponseContent("fs_read", "src/main.go"),
+	}}
 
-	if err := injectProjectContext(ctx, agt, &Session{Service: service}, request); err != nil {
+	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
-	if service.got != 1 {
-		t.Fatalf("service.Get calls = %d, want 1", service.got)
+	if service.got != 0 {
+		t.Fatalf("service.Get calls = %d, want 0", service.got)
 	}
-	if len(service.events) != 2 {
-		t.Fatalf("appended event count = %d, want 2", len(service.events))
+	if len(service.events) != 0 {
+		t.Fatalf("appended event count = %d, want 0", len(service.events))
 	}
-	if len(request.Contents) != 2 {
-		t.Fatalf("request content count = %d, want 2", len(request.Contents))
+	if len(request.Contents) != 1 {
+		t.Fatalf("request content count = %d, want 1", len(request.Contents))
 	}
 }

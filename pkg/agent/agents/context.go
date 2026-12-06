@@ -21,33 +21,17 @@ import (
 // injectProjectContext handles file paths touched by the latest tool response.
 // Document contents are returned in tool history, not session key-value state.
 func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, req *model.LLMRequest) error {
-	if sess == nil || sess.Service == nil {
+	if sess == nil || sess.Service == nil || req == nil {
 		return nil
-	}
-	// Callback contexts do not expose the invocation session, so fall back to
-	// re-fetching it from the service. A fresh session also carries the latest
-	// events and a current update time, which AppendEvent requires to pass its
-	// stale-session check.
-	agentSession := ctx.Session()
-	if agentSession == nil {
-		resp, err := sess.Service.Get(ctx, &session.GetRequest{
-			AppName:   ctx.AppName(),
-			UserID:    ctx.UserID(),
-			SessionID: ctx.SessionID(),
-		})
-		if err != nil {
-			return fmt.Errorf("inject project context: get session: %w", err)
-		}
-		if resp == nil || resp.Session == nil {
-			return fmt.Errorf("inject project context: invocation session is nil")
-		}
-		agentSession = resp.Session
 	}
 	if sess.InjectedContextFiles == nil {
 		sess.InjectedContextFiles = make(map[string]bool)
 	}
 
-	touched, globMatches := latestToolPaths(agentSession)
+	// The assembled request is the live tool history: it is exactly what the
+	// model is about to see. Callback contexts carry no session, and reading
+	// history does not need one.
+	touched, globMatches := latestToolPaths(req.Contents)
 	selected := make(map[string]struct{})
 	for _, name := range touched {
 		selectNestedInstructions(agt, name, selected)
@@ -97,6 +81,23 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 		}}},
 	}
 
+	// Persisting injected files is the only reason this callback touches the
+	// session service, and it is rare. A callback context carries no session,
+	// so fetch a fresh one: it also carries the current update time that
+	// AppendEvent's stale-session check compares against.
+	resp, err := sess.Service.Get(ctx, &session.GetRequest{
+		AppName:   ctx.AppName(),
+		UserID:    ctx.UserID(),
+		SessionID: ctx.SessionID(),
+	})
+	if err != nil {
+		return fmt.Errorf("while fetching session for project context: %w", err)
+	}
+	if resp == nil || resp.Session == nil {
+		return fmt.Errorf("while fetching session for project context: session not found")
+	}
+	agentSession := resp.Session
+
 	callEvent := &session.Event{
 		ID:           uuid.NewString(),
 		InvocationID: ctx.InvocationID(),
@@ -129,16 +130,17 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	return nil
 }
 
-func latestToolPaths(sess session.Session) (touched, globMatches []string) {
-	events := sess.Events()
-	if events.Len() == 0 {
+// latestToolPaths inspects the final content of the assembled request, which
+// carries the most recent tool responses when the model is called mid-turn.
+func latestToolPaths(contents []*genai.Content) (touched, globMatches []string) {
+	if len(contents) == 0 {
 		return nil, nil
 	}
-	event := events.At(events.Len() - 1)
-	if event == nil || event.Content == nil {
+	content := contents[len(contents)-1]
+	if content == nil {
 		return nil, nil
 	}
-	for _, part := range event.Content.Parts {
+	for _, part := range content.Parts {
 		response := part.FunctionResponse
 		if response == nil {
 			continue
