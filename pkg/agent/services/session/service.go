@@ -673,6 +673,14 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 	// from downtime wants the most recent state it can get, and the final
 	// event finalizes the stored records.
 
+	// Events constructed as struct literals do not pass through session.NewEvent
+	// and may arrive without a timestamp. Assign one before using it as the
+	// session's next freshness marker; a zero timestamp would regress the
+	// session and make the following append fail the stale-session check.
+	if event.Timestamp.IsZero() {
+		event.Timestamp = time.Now().UTC()
+	}
+
 	// Truncate timestamp to microsecond precision to match database precision and prevent rounding errors.
 	event.Timestamp = time.UnixMicro(event.Timestamp.UnixMicro()).UTC()
 

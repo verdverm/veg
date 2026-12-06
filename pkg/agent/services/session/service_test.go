@@ -808,6 +808,44 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 	}
 }
 
+func Test_databaseService_AppendEvent_AssignsZeroTimestamp(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	first := &session.Event{ID: "first", Author: "agent"}
+	if err := s.AppendEvent(t.Context(), created.Session, first); err != nil {
+		t.Fatalf("AppendEvent with zero timestamp failed: %v", err)
+	}
+	if first.Timestamp.IsZero() {
+		t.Fatal("AppendEvent did not assign a timestamp")
+	}
+
+	// A normal event after the generated timestamp must not encounter a
+	// session freshness marker that regressed to Go's zero time.
+	second := &session.Event{ID: "second", Author: "agent", Timestamp: time.Now().UTC()}
+	if err := s.AppendEvent(t.Context(), created.Session, second); err != nil {
+		t.Fatalf("AppendEvent after zero timestamp failed: %v", err)
+	}
+
+	stored, err := s.Get(t.Context(), &session.GetRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+	if got := stored.Session.Events().At(0).Timestamp; !got.Equal(first.Timestamp) {
+		t.Fatalf("stored timestamp = %s, want %s", got, first.Timestamp)
+	}
+	if got := stored.Session.LastUpdateTime(); !got.Equal(second.Timestamp) {
+		t.Fatalf("session update time = %s, want %s", got, second.Timestamp)
+	}
+}
+
 func Test_databaseService_StateManagement(t *testing.T) {
 	ctx := t.Context()
 	appName := "my_app"
