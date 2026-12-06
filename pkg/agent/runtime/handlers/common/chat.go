@@ -105,39 +105,52 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 	}
 
 	state := maps.Collect(sess.State().All())
-	if _, hasEnv := state["currEnv"]; !hasEnv && s.PendingEnv != nil {
-		pending := s.PendingEnv
-		envName, err := sessionString(sess, "envName")
-		if err != nil {
-			return nil, fmt.Errorf("prepare chat environ: %w", err)
-		}
-		if p.Environ != "" {
-			envName = p.Environ
-		}
-		if envName != "" {
-			pending.Name = envName
-		}
-		s.ActivityChan = make(chan agents.Activity, 16)
-		emit := func(stage, msg string, done bool, err error) {
-			activity := agents.Activity{Stage: stage, Message: msg, Done: done, Err: err}
-			s.Emit(activity)
-			if p.OnActivity != nil {
-				p.OnActivity(activity)
+	if _, hasEnv := state["currEnv"]; !hasEnv {
+		if s.PendingEnv == nil {
+			// Reloaded sessions carry no PendingEnv: sessions created before
+			// this process existed, or after a restart. Rebuild one from the
+			// configured environ so envName remains switchable and the
+			// tools' currEnv requirement is satisfiable.
+			if envName, err := sessionString(sess, "envName"); err == nil && envName != "" {
+				if _, ok := cfg.Environs[envName]; ok {
+					s.PendingEnv = &environ.EnvironCreateOptions{Name: envName}
+				}
 			}
 		}
-		envURI, newPrompt, err := ensureEnviron(ctx, cfg, sess, pending, emit)
-		if err != nil {
-			emit("environ", "environ setup failed", true, err)
-			return nil, err
+		pending := s.PendingEnv
+		if pending != nil {
+			envName, err := sessionString(sess, "envName")
+			if err != nil {
+				return nil, fmt.Errorf("prepare chat environ: %w", err)
+			}
+			if p.Environ != "" {
+				envName = p.Environ
+			}
+			if envName != "" {
+				pending.Name = envName
+			}
+			s.ActivityChan = make(chan agents.Activity, 16)
+			emit := func(stage, msg string, done bool, err error) {
+				activity := agents.Activity{Stage: stage, Message: msg, Done: done, Err: err}
+				s.Emit(activity)
+				if p.OnActivity != nil {
+					p.OnActivity(activity)
+				}
+			}
+			envURI, newPrompt, err := ensureEnviron(ctx, cfg, sess, pending, emit)
+			if err != nil {
+				emit("environ", "environ setup failed", true, err)
+				return nil, err
+			}
+			systemPrompt = newPrompt
+			if err := cr.GetSessionService().AppendEvent(ctx, sess, &session.Event{
+				Author: "user", ID: uuid.NewString(), InvocationID: uuid.NewString(), Timestamp: time.Now().UTC(),
+				Actions: session.EventActions{StateDelta: map[string]any{"origEnv": envURI, "currEnv": envURI, "systemPrompt": systemPrompt}},
+			}); err != nil {
+				return nil, fmt.Errorf("prepare chat environment state: %w", err)
+			}
+			s.PendingEnv = nil
 		}
-		systemPrompt = newPrompt
-		if err := cr.GetSessionService().AppendEvent(ctx, sess, &session.Event{
-			Author: "user", ID: uuid.NewString(), InvocationID: uuid.NewString(), Timestamp: time.Now().UTC(),
-			Actions: session.EventActions{StateDelta: map[string]any{"origEnv": envURI, "currEnv": envURI, "systemPrompt": systemPrompt}},
-		}); err != nil {
-			return nil, fmt.Errorf("prepare chat environment state: %w", err)
-		}
-		s.PendingEnv = nil
 	}
 
 	return &PreparedPrompt{Session: s, Config: cfg, AgentName: agentName, ModelName: modelName, SystemPrompt: systemPrompt}, nil
