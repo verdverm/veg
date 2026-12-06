@@ -359,28 +359,44 @@ func (r *Runtime) BackfillAgentic() error {
 			if err != nil {
 				return err
 			}
-			cfg.Agents[a.Veg.Agentic.Name] = m
+			name := m.Name
+			if name == "" {
+				name = a.Veg.Agentic.Name
+			}
+			cfg.Agents[name] = m
 		case "model":
 			var m agentconfig.Model
 			err := a.Value.Decode(&m)
 			if err != nil {
 				return err
 			}
-			cfg.Models[a.Veg.Agentic.Name] = m
+			name := m.Name
+			if name == "" {
+				name = a.Veg.Agentic.Name
+			}
+			cfg.Models[name] = m
 		case "tool":
 			var m agentconfig.Tool
 			err := a.Value.Decode(&m)
 			if err != nil {
 				return err
 			}
-			cfg.Tools[a.Veg.Agentic.Name] = m
+			name := m.Name
+			if name == "" {
+				name = a.Veg.Agentic.Name
+			}
+			cfg.Tools[name] = m
 		case "environ":
 			var m agentconfig.Environ
 			err := a.Value.Decode(&m)
 			if err != nil {
 				return err
 			}
-			cfg.Environs[a.Veg.Agentic.Name] = m
+			name := m.Name
+			if name == "" {
+				name = a.Veg.Agentic.Name
+			}
+			cfg.Environs[name] = m
 
 		case "defaults":
 			var d agentconfig.SessionDefaults

@@ -149,7 +149,7 @@ func (d *modelsDialogModel) SetSize(width, height int) {
 	// show all entries when they fit, otherwise fill the dialog and scroll
 	maxTableHeight := d.height - modelsDialogTotalChrome
 	wantedTableHeight := len(d.entries) + headerH
-	d.table.SetHeight(max(1, min(maxTableHeight, wantedTableHeight)-headerH))
+	d.table.SetHeight(max(1, min(maxTableHeight, wantedTableHeight)))
 }
 
 func (d *modelsDialogModel) View() string {
