@@ -1,4 +1,4 @@
-# TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
+# A - TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
 
 Companion to `tui-cmd-and-refactor.md` (the task list). Sources inspected directly:
 `.extern/charm/{bubbletea,bubbles,lipgloss,x,glamour}` (pinned checkouts matching
@@ -255,6 +255,11 @@ fetches), git working-tree stats (5-minute staleness, sticky text + spinner
 icon slot), cost recompute — all tea.Cmd-based with revision/immutability
 discipline. This is the "background work must survive navigation" machinery;
 it lives on the root, which is why pages retain state today.
+
+<!--
+No, the background work is being able to start an agent session and switch over to another session.
+Or go do a search, or go check in on workflows, or go deal with the kanban / issue comments (none exist yet)
+ -->
 
 ### 2.7 Known structural gaps (the refactor's targets)
 

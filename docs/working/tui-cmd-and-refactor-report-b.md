@@ -1,4 +1,4 @@
-# Modern Charm v2 and the veg TUI refactor
+# B - TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
 
 Answers four questions for `docs/working/tui-cmd-and-refactor.md`:
 
