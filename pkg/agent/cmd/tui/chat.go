@@ -788,6 +788,9 @@ func (m *chatModel) resizeViewport(chatStatus string) {
 
 func (m *chatModel) updateProcessing() {
 	atBottom := m.viewport.AtBottom()
+	if !m.sel.selecting && !m.sel.has() {
+		m.updateMessagesFromEvents()
+	}
 	if atBottom {
 		m.viewport.GotoBottom()
 	}
