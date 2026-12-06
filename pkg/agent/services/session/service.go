@@ -673,12 +673,8 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 	// from downtime wants the most recent state it can get, and the final
 	// event finalizes the stored records.
 
-	// Events constructed as struct literals do not pass through session.NewEvent
-	// and may arrive without a timestamp. Assign one before using it as the
-	// session's next freshness marker; a zero timestamp would regress the
-	// session and make the following append fail the stale-session check.
 	if event.Timestamp.IsZero() {
-		event.Timestamp = time.Now().UTC()
+		return fmt.Errorf("event timestamp is required")
 	}
 
 	// Truncate timestamp to microsecond precision to match database precision and prevent rounding errors.
@@ -733,8 +729,8 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 		if storageUpdateTime > sessionUpdateTime {
 			return fmt.Errorf(
 				"stale session error: last update time from request (%s) is older than in database (%s)",
-				time.Unix(0, sessionUpdateTime).UTC().Format(time.RFC3339Nano),
-				time.Unix(0, storageUpdateTime).UTC().Format(time.RFC3339Nano),
+				time.UnixMicro(sessionUpdateTime).UTC().Format(time.RFC3339Nano),
+				time.UnixMicro(storageUpdateTime).UTC().Format(time.RFC3339Nano),
 			)
 		}
 

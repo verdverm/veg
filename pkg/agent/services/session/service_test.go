@@ -15,6 +15,7 @@
 package session
 
 import (
+	"fmt"
 	"maps"
 	"strconv"
 	"testing"
@@ -178,8 +179,9 @@ func Test_databaseService_Get(t *testing.T) {
 		session1.Session.(*localSession).updatedAt = time.Now().UTC()
 
 		err = s.AppendEvent(t.Context(), session1.Session.(*localSession), &session.Event{
-			ID:     "event_for_user1",
-			Author: "user",
+			ID:        "event_for_user1",
+			Author:    "user",
+			Timestamp: time.Now().UTC(),
 			LLMResponse: model.LLMResponse{
 				Partial: false,
 			},
@@ -535,7 +537,8 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 				sessionID: "session2",
 				events: []*session.Event{
 					{
-						ID: "existing_event1",
+						ID:        "existing_event1",
+						Timestamp: time.Now().UTC(),
 						LLMResponse: model.LLMResponse{
 							Partial: false,
 						},
@@ -766,6 +769,7 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 			s := tt.setup(t)
 
 			tt.session.updatedAt = time.Now().UTC() // set updatedAt value to pass stale validation
+			tt.event.Timestamp = time.Now().UTC()
 			err := s.AppendEvent(ctx, tt.session, tt.event)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("databaseService.AppendEvent() error = %v, wantErr %v", err, tt.wantErr)
@@ -808,7 +812,7 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 	}
 }
 
-func Test_databaseService_AppendEvent_AssignsZeroTimestamp(t *testing.T) {
+func Test_databaseService_AppendEvent_RejectsZeroTimestamp(t *testing.T) {
 	s := emptyService(t)
 	created, err := s.Create(t.Context(), &session.CreateRequest{
 		AppName: "app", UserID: "user", SessionID: "s1",
@@ -817,19 +821,12 @@ func Test_databaseService_AppendEvent_AssignsZeroTimestamp(t *testing.T) {
 		t.Fatalf("Create failed: %v", err)
 	}
 
-	first := &session.Event{ID: "first", Author: "agent"}
-	if err := s.AppendEvent(t.Context(), created.Session, first); err != nil {
-		t.Fatalf("AppendEvent with zero timestamp failed: %v", err)
+	event := &session.Event{ID: "event", Author: "agent"}
+	if err := s.AppendEvent(t.Context(), created.Session, event); err == nil {
+		t.Fatal("AppendEvent with zero timestamp succeeded, want error")
 	}
-	if first.Timestamp.IsZero() {
-		t.Fatal("AppendEvent did not assign a timestamp")
-	}
-
-	// A normal event after the generated timestamp must not encounter a
-	// session freshness marker that regressed to Go's zero time.
-	second := &session.Event{ID: "second", Author: "agent", Timestamp: time.Now().UTC()}
-	if err := s.AppendEvent(t.Context(), created.Session, second); err != nil {
-		t.Fatalf("AppendEvent after zero timestamp failed: %v", err)
+	if !event.Timestamp.IsZero() {
+		t.Fatalf("AppendEvent modified invalid timestamp to %s", event.Timestamp)
 	}
 
 	stored, err := s.Get(t.Context(), &session.GetRequest{
@@ -838,11 +835,46 @@ func Test_databaseService_AppendEvent_AssignsZeroTimestamp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
-	if got := stored.Session.Events().At(0).Timestamp; !got.Equal(first.Timestamp) {
-		t.Fatalf("stored timestamp = %s, want %s", got, first.Timestamp)
+	if got := stored.Session.Events().Len(); got != 0 {
+		t.Fatalf("stored event count = %d, want 0", got)
 	}
-	if got := stored.Session.LastUpdateTime(); !got.Equal(second.Timestamp) {
-		t.Fatalf("session update time = %s, want %s", got, second.Timestamp)
+}
+
+func Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+	stale := created.Session
+	current, err := s.Get(t.Context(), &session.GetRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatalf("Get failed: %v", err)
+	}
+
+	databaseTime := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
+	if err := s.AppendEvent(t.Context(), current.Session, &session.Event{
+		ID: "current", Author: "agent", Timestamp: databaseTime,
+	}); err != nil {
+		t.Fatalf("AppendEvent failed: %v", err)
+	}
+
+	err = s.AppendEvent(t.Context(), stale, &session.Event{
+		ID: "stale", Author: "agent", Timestamp: databaseTime.Add(time.Second),
+	})
+	if err == nil {
+		t.Fatal("AppendEvent with stale session succeeded, want error")
+	}
+	want := fmt.Sprintf(
+		"stale session error: last update time from request (%s) is older than in database (%s)",
+		stale.LastUpdateTime().Truncate(time.Microsecond).Format(time.RFC3339Nano), databaseTime.Format(time.RFC3339Nano),
+	)
+	if err.Error() != want {
+		t.Fatalf("stale error = %q, want %q", err, want)
 	}
 }
 
@@ -856,6 +888,7 @@ func Test_databaseService_StateManagement(t *testing.T) {
 		s1.Session.(*localSession).updatedAt = time.Now().UTC()
 		err := s.AppendEvent(ctx, s1.Session.(*localSession), &session.Event{
 			ID:          "event1",
+			Timestamp:   time.Now().UTC(),
 			Actions:     session.EventActions{StateDelta: map[string]any{"app:k2": "v2"}},
 			LLMResponse: model.LLMResponse{},
 		})
@@ -881,6 +914,7 @@ func Test_databaseService_StateManagement(t *testing.T) {
 		s1.Session.(*localSession).updatedAt = time.Now().UTC()
 		err := s.AppendEvent(ctx, s1.Session.(*localSession), &session.Event{
 			ID:          "event1",
+			Timestamp:   time.Now().UTC(),
 			Actions:     session.EventActions{StateDelta: map[string]any{"user:k2": "v2"}},
 			LLMResponse: model.LLMResponse{},
 		})
@@ -908,6 +942,7 @@ func Test_databaseService_StateManagement(t *testing.T) {
 		s1.Session.(*localSession).updatedAt = time.Now().UTC()
 		err := s.AppendEvent(ctx, s1.Session.(*localSession), &session.Event{
 			ID:          "event1",
+			Timestamp:   time.Now().UTC(),
 			Actions:     session.EventActions{StateDelta: map[string]any{"sk2": "v2"}},
 			LLMResponse: model.LLMResponse{},
 		})
@@ -935,6 +970,7 @@ func Test_databaseService_StateManagement(t *testing.T) {
 		s1.Session.(*localSession).updatedAt = time.Now().UTC()
 		event := &session.Event{
 			ID:          "event1",
+			Timestamp:   time.Now().UTC(),
 			Actions:     session.EventActions{StateDelta: map[string]any{"temp:k1": "v1", "sk": "v2"}},
 			LLMResponse: model.LLMResponse{},
 		}
@@ -1052,7 +1088,8 @@ func serviceDbWithData(t *testing.T) *databaseService {
 			},
 			events: []*session.Event{
 				{
-					ID: "existing_event1",
+					ID:        "existing_event1",
+					Timestamp: time.Now().UTC(),
 					LLMResponse: model.LLMResponse{
 						Partial: false,
 					},

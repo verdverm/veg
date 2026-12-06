@@ -27,8 +27,6 @@ type Session struct {
 	PendingEnv           *environ.EnvironCreateOptions
 	InjectedContextFiles map[string]bool
 
-	Session *session.Session
-
 	// Runtime-owned prompt execution state. These fields are guarded by the        runtime session mutex.
 	LastPrompt    *vegsession.Prompt
 	PromptRunning bool

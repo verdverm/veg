@@ -21,10 +21,13 @@ import (
 // injectProjectContext handles file paths touched by the latest tool response.
 // Document contents are returned in tool history, not session key-value state.
 func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, req *model.LLMRequest) error {
-	if sess == nil || sess.Service == nil || sess.Session == nil {
+	if sess == nil || sess.Service == nil {
 		return nil
 	}
-	agentSession := *sess.Session
+	agentSession := ctx.Session()
+	if agentSession == nil {
+		return fmt.Errorf("inject project context: invocation session is nil")
+	}
 	if sess.InjectedContextFiles == nil {
 		sess.InjectedContextFiles = make(map[string]bool)
 	}

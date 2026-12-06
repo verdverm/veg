@@ -102,7 +102,6 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 		Service:              ar.GetSessionService(),
 		PendingEnv:           pe,
 		InjectedContextFiles: make(map[string]bool),
-		Session:              &resp.Session,
 	})
 	return resp.Session, nil
 }
