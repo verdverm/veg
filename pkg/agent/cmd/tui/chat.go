@@ -51,7 +51,6 @@ const (
 	iconUp     = ""
 	iconDown   = ""
 	iconDB     = ""
-	iconCost   = ""
 	iconClock  = ""
 )
 
@@ -454,13 +453,15 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						case "state":
 
 						case "title":
+							arg := strings.Join(parts[1:], " ")
+							m.root.msg = "setting title with: " + arg
 							if len(parts) == 1 {
 								// clear, eventually automate
 								m.root.currTitle = ""
 							} else if len(parts) == 2 {
-								m.root.currTitle = parts[1]
+								m.root.currTitle = arg
 							} else {
-								m.root.err = fmt.Errorf("invalid args for $title")
+								m.root.err = fmt.Errorf("invalid args for $title %q", arg)
 								return m, nil
 							}
 
@@ -703,7 +704,7 @@ func formatSessionUsage(m *Model, ph func(...string) string) string {
 	cost, hasCost := m.sessionCost()
 	if !hasCost {
 		// no pricing reported for the model, keep the placeholder
-		cost = "0.000"
+		cost = "-.---"
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		iconUp+" ",
