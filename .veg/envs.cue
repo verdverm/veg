@@ -13,20 +13,9 @@ _ver: "latest"
 // _ver: "v0.7.0-alpha.2"
 
 environs: {
-	for short in ["dev", "veg"] {
-		(short): {
-			@agentic(environ)
-			name:        "veg-\(short)"
-			description: "our veg-\(short) image for self & agents"
-			spec: {
-				from: "\(_reg)/veg-\(short):\(_ver)"
-			}
-		}
-	}
-
 	agent: {
 		@agentic(environ)
-		name:        "veg-agent"
+		name:        "agent"
 		description: "optimized image for working on / with veg"
 		specValue:   root.ctr.agent
 	}

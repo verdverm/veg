@@ -17,13 +17,13 @@ const modelsDialogMaxWidth = 120
 
 // Dialog chrome, counted in terminal rows/columns.
 const (
-	modelsDialogBorderRows   = 2 // top + bottom rounded border
-	modelsDialogFooterRows   = 1 // "enter select | esc close" line
-	modelsDialogTotalChrome  = modelsDialogBorderRows + modelsDialogFooterRows
-	modelsDialogPaddingCols  = 2 // left + right padding inside the border
-	modelsDialogBorderCols   = 2 // left + right border columns
-	modelsDialogMinWidth     = 4 // border cols + one usable column
-	modelsDialogMinHeight    = 5 // chrome + header + one visible row
+	modelsDialogBorderRows  = 2 // top + bottom rounded border
+	modelsDialogFooterRows  = 1 // "enter select | esc close" line
+	modelsDialogTotalChrome = modelsDialogBorderRows + modelsDialogFooterRows
+	modelsDialogPaddingCols = 2 // left + right padding inside the border
+	modelsDialogBorderCols  = 2 // left + right border columns
+	modelsDialogMinWidth    = 4 // border cols + one usable column
+	modelsDialogMinHeight   = 5 // chrome + header + one visible row
 )
 
 // modelEntry is one configured model with its fetched upstream metadata,
@@ -175,7 +175,7 @@ func (d *modelsDialogModel) View() string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("5")).
-		Width(dialogWidth - modelsDialogBorderCols).
+		Width(dialogWidth-modelsDialogBorderCols).
 		Padding(0, 1).
 		Render(body + "\n" + footer)
 }
@@ -186,5 +186,5 @@ func fmtCostPerMTok(perToken float64) string {
 	if perToken == 0 {
 		return "?"
 	}
-	return fmt.Sprintf("$%.2f/M", perToken*1e6)
+	return fmt.Sprintf("$%.2f", perToken*1e6)
 }
