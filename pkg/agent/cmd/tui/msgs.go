@@ -154,7 +154,7 @@ func renderMessages(m *Model) []string {
 		// The cost glyph and amount share the cost color, as they do in the
 		// session info area.
 		if cost, ok := m.turnCost(eventID(events, tr.lastAgentIdx)); ok {
-			costSeg := infoCostStyle.Render(iconCost + " " + cost)
+			costSeg := infoCostStyle.Render("$" + cost)
 			if line == "" {
 				line = costSeg
 			} else {
@@ -202,13 +202,8 @@ func formatAgentMessageInfo(m *Model, events []*session.Event, index int, comple
 		info = append(info, infoEnvStyle.Render(iconFolder+" "+trimEnvRegistry(currEnv)))
 	}
 
-	// The amount was priced during the compute pass; an unpriced model or an
-	// event with no usage keeps the placeholder.
-	if cost, ok := m.eventCost(evt.ID); ok {
-		info = append(info, infoCostStyle.Render(cost))
-	} else {
-		info = append(info, infoCostStyle.Render("$0.000"))
-	}
+	cost, _ := m.eventCost(evt.ID)
+	info = append(info, infoCostStyle.Render("$"+cost))
 
 	if !complete && m.sessionProcessing() {
 		elapsed += time.Since(evt.Timestamp)

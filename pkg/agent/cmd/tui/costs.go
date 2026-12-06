@@ -104,26 +104,26 @@ func (m *Model) computeSessionCosts(events []*session.Event) {
 func (m *Model) eventCost(id string) (string, bool) {
 	cost, ok := m.eventCosts[id]
 	if !ok || !m.costRates.priced() {
-		return "", false
+		return "-.---", false
 	}
-	return fmt.Sprintf("$%.4f", cost), true
+	return fmt.Sprintf("%.3f", cost), true
 }
 
 // turnCost formats the computed cost of a completed turn.
 func (m *Model) turnCost(anchorID string) (string, bool) {
 	cost, ok := m.turnCosts[anchorID]
 	if !ok || !m.costRates.priced() {
-		return "", false
+		return "-.---", false
 	}
-	return fmt.Sprintf("$%.4f", cost), true
+	return fmt.Sprintf("%.3f", cost), true
 }
 
 // sessionCost formats the session-wide total.
 func (m *Model) sessionCost() (string, bool) {
 	if !m.costRates.priced() {
-		return "", false
+		return "-.---", false
 	}
-	return fmt.Sprintf("$%.4f", m.totalCost), true
+	return fmt.Sprintf("%.3f", m.totalCost), true
 }
 
 // recomputeCosts repoints the cost state at the current events and model.
