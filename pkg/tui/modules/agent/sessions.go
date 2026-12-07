@@ -1,0 +1,242 @@
+package agent
+
+import (
+	"strconv"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/table"
+
+	"github.com/verdverm/veg/pkg/tui/core"
+)
+
+// Layer IDs for the sessions page. Every hittable layer needs an ID: empty-ID
+// layers are invisible to Compositor.Hit.
+const (
+	layerSessionsTable = "page.agent.sessions.table"
+	layerSessionsHint  = "page.agent.sessions.hint"
+)
+
+// sessionsPage is the mock session table: lipgloss/table for rendering, a
+// viewport for the clip, and NavigateMsg for leaving. Loading happens in Init as
+// a command, never in the factory.
+type sessionsPage struct {
+	theme core.Theme
+	state *State
+
+	viewport viewport.Model
+	cursor   int
+	rows     []SessionSummary
+
+	width, height int
+}
+
+func newSessionsPage(ctx core.PageCtx, st *State) core.Page {
+	return &sessionsPage{
+		theme:    ctx.Theme,
+		state:    st,
+		viewport: viewport.New(),
+	}
+}
+
+func (p *sessionsPage) Route() string { return RouteSessions }
+func (p *sessionsPage) Title() string { return "sessions" }
+func (p *sessionsPage) Init() tea.Cmd { return p.reload() }
+
+// reload returns a command rather than loading inline, so the async path (and,
+// later, staleness guarding) is the one being exercised.
+func (p *sessionsPage) reload() tea.Cmd {
+	return func() tea.Msg {
+		sessions, err := p.state.Service().ListSessions()
+		if err != nil {
+			return core.ErrMsg{Err: err}
+		}
+		return sessionsLoadedMsg{sessions: sessions}
+	}
+}
+
+type sessionsLoadedMsg struct{ sessions []SessionSummary }
+
+type sessionsDeletedMsg struct{ deleted SessionID }
+
+func (p *sessionsPage) KeyBindings() []key.Binding {
+	return append(navBindings, keyInfo)
+}
+
+func (p *sessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		p.width = msg.Width
+		p.height = msg.Height
+		p.relayout()
+		return p, nil
+
+	case sessionsLoadedMsg:
+		p.rows = msg.sessions
+		p.clampCursor()
+		p.relayout()
+		return p, nil
+
+	case sessionsDeletedMsg:
+		for i, s := range p.rows {
+			if s.ID == msg.deleted {
+				rows := make([]SessionSummary, 0, len(p.rows)-1)
+				rows = append(rows, p.rows[:i]...)
+				rows = append(rows, p.rows[i+1:]...)
+				p.rows = rows
+				break
+			}
+		}
+		p.clampCursor()
+		p.relayout()
+		return p, core.SetStatus("deleted " + string(msg.deleted))
+
+	case tea.KeyPressMsg:
+		switch {
+		case key.Matches(msg, keyDown):
+			p.cursor = min(p.maxCursor(), p.cursor+1)
+			p.relayout()
+			return p, nil
+		case key.Matches(msg, keyUp):
+			p.cursor = max(0, p.cursor-1)
+			p.relayout()
+			return p, nil
+		case key.Matches(msg, keyEnter):
+			return p, p.openRoute(RouteChat)
+		case key.Matches(msg, keyInfo):
+			return p, p.openRoute(RouteInfo)
+		case key.Matches(msg, keyRefresh):
+			return p, p.reload()
+		case key.Matches(msg, keyDelete):
+			return p, p.deleteCurrent()
+		}
+	}
+
+	var cmd tea.Cmd
+	p.viewport, cmd = p.viewport.Update(msg)
+	return p, cmd
+}
+
+func (p *sessionsPage) maxCursor() int { return max(0, len(p.rows)-1) }
+
+func (p *sessionsPage) clampCursor() {
+	if p.cursor > p.maxCursor() {
+		p.cursor = p.maxCursor()
+	}
+}
+
+func (p *sessionsPage) current() (SessionSummary, bool) {
+	if p.cursor >= len(p.rows) {
+		return SessionSummary{}, false
+	}
+	return p.rows[p.cursor], true
+}
+
+func (p *sessionsPage) openRoute(pattern string) tea.Cmd {
+	sess, ok := p.current()
+	if !ok {
+		return core.SetStatus("no session selected")
+	}
+	return core.GoTo(pattern, map[string]string{"sid": string(sess.ID)})
+}
+
+func (p *sessionsPage) deleteCurrent() tea.Cmd {
+	sess, ok := p.current()
+	if !ok {
+		return core.SetStatus("no session selected")
+	}
+	return func() tea.Msg {
+		if err := p.state.Service().DeleteSession(sess.ID); err != nil {
+			return core.ErrMsg{Err: err}
+		}
+		return sessionsDeletedMsg{deleted: sess.ID}
+	}
+}
+
+// Selected is exposed for tests: the cursor position is the page's own state.
+func (p *sessionsPage) Selected() SessionID {
+	sess, _ := p.current()
+	return sess.ID
+}
+
+// relayout sizes the viewport and re-renders. The cursor is part of the rendered
+// content, so any cursor move re-renders.
+func (p *sessionsPage) relayout() {
+	hintH := 1
+	bodyH := max(1, p.height-hintH)
+
+	p.viewport.SetWidth(p.width)
+	p.viewport.SetHeight(bodyH)
+	p.viewport.SetContent(p.renderTable(max(1, p.width)))
+}
+
+func (p *sessionsPage) renderTable(width int) string {
+	cursor := p.cursor + 1 // +1: row 0 is the header in lipgloss/table
+
+	t := table.New().
+		Headers("ID", "Title", "Agent", "Model", "Env", "Msgs", "Updated").
+		Width(width).
+		StyleFunc(func(row, col int) lipgloss.Style {
+			switch row {
+			case table.HeaderRow:
+				return p.theme.Heading()
+			case cursor:
+				return p.theme.Selected()
+			default:
+				return p.theme.Text()
+			}
+		})
+
+	for _, s := range p.rows {
+		t.Row(
+			string(s.ID), s.Title, s.Agent, s.Model, s.EnvName,
+			strconv.Itoa(s.Messages), s.UpdatedAt,
+		)
+	}
+	return t.Render()
+}
+
+func (p *sessionsPage) hintLine() string {
+	if len(p.rows) == 0 {
+		return p.theme.Dim().Render("no sessions · r refreshes from the mock store")
+	}
+	return p.theme.Dim().Render("enter chat · i info · j/k move · D delete · r refresh")
+}
+
+func (p *sessionsPage) Layers() []*lipgloss.Layer {
+	return []*lipgloss.Layer{
+		lipgloss.NewLayer(p.viewport.View()).ID(layerSessionsTable),
+		lipgloss.NewLayer(p.hintLine()).ID(layerSessionsHint),
+	}
+}
+
+func (p *sessionsPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
+	if id != layerSessionsTable {
+		return nil
+	}
+	switch msg.Mouse().Button {
+	case tea.MouseWheelUp:
+		p.cursor = max(0, p.cursor-1)
+		p.relayout()
+	case tea.MouseWheelDown:
+		p.cursor = min(p.maxCursor(), p.cursor+1)
+		p.relayout()
+	case tea.MouseLeft:
+		if core.IsLeftClick(msg) {
+			// This table renders one row per line, so the layer-relative row is
+			// the row index; a wrapping table would need its measured row heights.
+			p.cursor = min(p.maxCursor(), p.viewport.YOffset()+relY)
+			p.relayout()
+		}
+	}
+	return nil
+}
+
+func (p *sessionsPage) View() tea.View {
+	p.relayout()
+	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left,
+		p.viewport.View(), p.hintLine(),
+	))
+}
