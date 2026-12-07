@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 
 	"github.com/verdverm/veg/pkg/tui/core"
 )
@@ -14,13 +13,13 @@ import (
 // SessionsPage is the mock session table (lorem data).
 type SessionsPage struct {
 	theme    core.Theme
-	sessions core.SessionsService
+	sessions []core.SessionSummary
 	sel      int
-	count    int
 }
 
 func NewSessionsPage(theme core.Theme, svc core.SessionsService) *SessionsPage {
-	return &SessionsPage{theme: theme, sessions: svc}
+	sessions, _ := svc.List(context.Background())
+	return &SessionsPage{theme: theme, sessions: sessions}
 }
 
 func (p *SessionsPage) Route() string { return "agent.sessions" }
@@ -30,13 +29,10 @@ func (p *SessionsPage) Init() tea.Cmd { return nil }
 
 func (p *SessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		sessions, _ := p.sessions.List(context.Background())
-		p.count = len(sessions)
 	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "down", "j":
-			if p.sel < p.count-1 {
+			if p.sel < len(p.sessions)-1 {
 				p.sel++
 			}
 		case "up", "k":
@@ -44,10 +40,9 @@ func (p *SessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				p.sel--
 			}
 		case "enter":
-			sessions, _ := p.sessions.List(context.Background())
-			if p.sel < len(sessions) {
+			if p.sel < len(p.sessions) {
 				return p, func() tea.Msg {
-					return core.NavigateMsg{Path: fmt.Sprintf("agent/sessions/%s/chat", sessions[p.sel].ID)}
+					return core.NavigateMsg{Path: fmt.Sprintf("agent/sessions/%s/chat", p.sessions[p.sel].ID)}
 				}
 			}
 		}
@@ -56,11 +51,10 @@ func (p *SessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p *SessionsPage) View() tea.View {
-	sessions, _ := p.sessions.List(context.Background())
 	t := p.theme
 	var b strings.Builder
 	b.WriteString(t.Accent().Bold(true).Render("Sessions") + "\n\n")
-	for i, s := range sessions {
+	for i, s := range p.sessions {
 		row := fmt.Sprintf("%-8s %-28s %-12s $%.2f %3d turns", s.ID, s.Title, s.Model, s.Cost, s.Turns)
 		if i == p.sel {
 			row = t.Selected().Width(64).Render(row)
@@ -165,5 +159,3 @@ func (p *InfoPage) View() tea.View {
 	b.WriteString("\n\n" + t.Muted().Render(core.Lorem()))
 	return tea.NewView(b.String())
 }
-
-var _ = lipgloss.Height

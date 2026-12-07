@@ -79,16 +79,30 @@ func (s *Shell) DialogSpecs() []DialogSpec { return s.dialogs }
 
 // OpenDialog opens the dialog with the given ID, closing any open one.
 func (s *Shell) OpenDialog(id string) {
+	if s.openDialog != nil {
+		s.closeDialog()
+	}
 	for _, spec := range s.dialogs {
 		if spec.ID == id {
+			if focuser, ok := s.active.(focusSuspender); ok {
+				s.restoreFocus = focuser.SuspendFocus()
+			}
 			s.openDialog = spec.Factory(s)
 			return
 		}
 	}
 }
 
-// CloseDialog closes the open dialog, if any.
-func (s *Shell) CloseDialog() { s.openDialog = nil }
+// CloseDialog closes the open dialog and restores page focus, if any.
+func (s *Shell) CloseDialog() { s.closeDialog() }
+
+func (s *Shell) closeDialog() {
+	s.openDialog = nil
+	if s.restoreFocus != nil {
+		s.restoreFocus()
+		s.restoreFocus = nil
+	}
+}
 
 // OpenDialogID returns the open dialog's ID or "" (test convenience).
 func (s *Shell) OpenDialogID() string {

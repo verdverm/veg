@@ -48,24 +48,33 @@ func runHeadless(t *testing.T, s *Shell, opts headlessOptions, inject func(p *te
 		go inject(p)
 	}
 
-	_, err := p.Run()
+	finalModel, err := p.Run()
 	if err != nil {
 		t.Fatalf("program run: %v", err)
 	}
-	return s, &out
+	final, ok := finalModel.(*Shell)
+	if !ok {
+		t.Fatalf("final model = %T, want *Shell", finalModel)
+	}
+	return final, &out
 }
 
-// sendSequence builds an inject function delivering ordered key presses then
-// quitting. Keys are semantic KeyPressMsgs; the message injector goroutine
-// sends them one at a time (the loop processes one message per Send).
+// sendSequence builds an injector delivering ordered key presses. It waits
+// for navigation to complete before quitting so async commands cannot race
+// the terminal shutdown.
 func sendSequence(keys ...tea.KeyPressMsg) func(*tea.Program) {
 	return func(p *tea.Program) {
 		for _, k := range keys {
 			p.Send(k)
+			if k.String() == "enter" {
+				p.Send(afterNavigationMsg{})
+			}
 		}
 		p.Send(tea.Quit())
 	}
 }
+
+type afterNavigationMsg struct{}
 
 // stripView normalizes a captured View().Content for golden comparison:
 // strip ANSI, normalize CRLF.

@@ -15,6 +15,8 @@ type mousePage struct {
 	cursorLayer string
 }
 
+func (m *mousePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) { return m, nil }
+
 func (m *mousePage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
 	m.hits = append(m.hits, id)
 	m.relX, m.relY = relX, relY

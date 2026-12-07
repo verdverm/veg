@@ -44,6 +44,11 @@ type LayerHitMsg struct {
 	RelY  int
 }
 
+// focusSuspender lets a modal dialog temporarily suspend page focus.
+type focusSuspender interface {
+	SuspendFocus() (restore func())
+}
+
 // helpContributor lets a page contribute help sections.
 type helpContributor interface {
 	HelpSections() []HelpSection

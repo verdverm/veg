@@ -89,8 +89,13 @@ type stubPage struct {
 	params map[string]string
 }
 
-func (s *stubPage) Init() tea.Cmd                         { return nil }
-func (s *stubPage) Update(_ tea.Msg) (tea.Model, tea.Cmd) { return s, nil }
-func (s *stubPage) Route() string                         { return s.route }
-func (s *stubPage) Title() string                         { return s.route }
-func (s *stubPage) View() tea.View                        { return tea.NewView("stub page content") }
+func (s *stubPage) Init() tea.Cmd { return nil }
+func (s *stubPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "x" {
+		return s, func() tea.Msg { return nil }
+	}
+	return s, nil
+}
+func (s *stubPage) Route() string  { return s.route }
+func (s *stubPage) Title() string  { return s.route }
+func (s *stubPage) View() tea.View { return tea.NewView("stub page content") }
