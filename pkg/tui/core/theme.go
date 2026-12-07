@@ -45,12 +45,10 @@ func NewTheme(dark bool) Theme {
 
 		header: lipgloss.NewStyle().
 			Foreground(ld(col("#f1f1f1"), col("#333333"))).
-			Background(ld(col("#1e1e2e"), col("#e8e8e8"))).
-			Padding(0, 1),
+			Background(ld(col("#1e1e2e"), col("#e8e8e8"))),
 		status: lipgloss.NewStyle().
 			Foreground(ld(col("#8b8b8b"), col("#767676"))).
-			Background(ld(col("#181825"), col("#f2f2f2"))).
-			Padding(0, 1),
+			Background(ld(col("#181825"), col("#f2f2f2"))),
 	}
 }
 

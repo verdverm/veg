@@ -43,6 +43,7 @@ func NewShell(theme Theme, modules []Module, initialPath string) (*Shell, error)
 		pages:  map[string]Page{},
 		clock:  "12:04",
 	}
+	r.SetNotFound(func(params map[string]string) Page { return NewNotFound(params) })
 
 	if err := s.navigate(initialPath); err != nil {
 		return nil, err
@@ -87,6 +88,13 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BackgroundColorMsg:
 		s.theme = NewTheme(msg.IsDark())
+
+	case LayerHitMsg:
+		// Route by layer ID to the active page's mouse capability. Dialog-open
+		// suppression (consume-all) is added with the dialog system in step 4.
+		if mh, ok := s.active.(mouseHandler); ok {
+			return s, mh.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
+		}
 
 	case NavigateMsg:
 		if err := s.navigate(msg.Path); err != nil {
@@ -162,7 +170,7 @@ func (s *Shell) View() tea.View {
 			ID("page." + s.path + ".main").Y(headerH)
 	}
 
-	root := lipgloss.NewLayer("").ID("root")
+	root := lipgloss.NewLayer(strings.Repeat(" ", width)).ID("root")
 	root.AddLayers(
 		lipgloss.NewLayer(header).ID("chrome.header"),
 		pageLayer,
@@ -174,8 +182,57 @@ func (s *Shell) View() tea.View {
 	v.AltScreen = true
 	v.MouseMode = tea.MouseModeCellMotion
 	v.WindowTitle = "veg tui"
+	v.OnMouse = s.onMouseFunc(comp)
+	v.Cursor = s.resolveCursor(comp)
 	v.SetContent(comp.Render())
 	return v
+}
+
+// onMouseFunc returns the View.OnMouse closure: compositor hit test,
+// converted to an addressed LayerHitMsg with layer-relative coordinates.
+func (s *Shell) onMouseFunc(comp *lipgloss.Compositor) func(tea.MouseMsg) tea.Cmd {
+	return func(msg tea.MouseMsg) tea.Cmd {
+		return func() tea.Msg {
+			m := msg.Mouse()
+			hit := comp.Hit(m.X, m.Y)
+			if hit.Empty() {
+				return nil
+			}
+			b := hit.Bounds()
+			return LayerHitMsg{
+				ID:    hit.ID(),
+				Mouse: msg,
+				RelX:  m.X - b.Min.X,
+				RelY:  m.Y - b.Min.Y,
+			}
+		}
+	}
+}
+
+// resolveCursor implements the cursor convention: a page declares
+// (layerID, cursor); the shell resolves the position by finding the named
+// layer in the compositor and adding the page-declared offset to the layer's
+// origin.
+func (s *Shell) resolveCursor(comp *lipgloss.Compositor) *tea.Cursor {
+	cp, ok := s.active.(cursorProvider)
+	if !ok {
+		return nil
+	}
+	layerID, cur := cp.Cursor()
+	if cur == nil || layerID == "" {
+		return nil
+	}
+	layer := comp.GetLayer(layerID)
+	if layer == nil {
+		return nil
+	}
+	// The layer's X/Y are parent-relative but the shell places the default
+	// page layer with Y(headerH), so the declared Y already encodes the chrome
+	// offset. Page-provided layers must declare their own Y in Layers().
+	// Absolute cursor position = layer origin + page-declared offset.
+	cur.X += layer.GetX()
+	cur.Y += layer.GetY()
+	return cur
 }
 
 // renderHeader builds the chrome.header content for the current width.
