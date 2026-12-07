@@ -48,6 +48,7 @@ type fakePage struct {
 	cursorID string
 
 	width     int
+	height    int
 	initCount int
 	keysSeen  []string
 
@@ -72,6 +73,7 @@ func (p *fakePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		p.width = msg.Width
+		p.height = msg.Height
 	case tea.KeyPressMsg:
 		p.keysSeen = append(p.keysSeen, msg.String())
 	}
@@ -87,6 +89,7 @@ func (p *fakePage) HasFocusedEditor() bool { return p.editorSet && p.editor }
 // SuspendFocus blurs and returns the restore closure, mirroring the chat page.
 func (p *fakePage) SuspendFocus() func() {
 	focused := p.editor
+	p.editor = false
 	return func() { p.editor = focused }
 }
 
@@ -173,6 +176,7 @@ type fakeDialog struct {
 	width    int
 	height   int
 	keysSeen []string
+	cursor   *tea.Cursor
 }
 
 func (d *fakeDialog) Update(msg tea.Msg) tea.Cmd {
@@ -196,6 +200,10 @@ func (d *fakeDialog) View() string {
 }
 
 func (d *fakeDialog) SetSize(width, height int) { d.width, d.height = width, height }
+
+// DialogCursor reports a position relative to the dialog's own content, which
+// the manager turns into a screen position by adding the centered offset.
+func (d *fakeDialog) DialogCursor() *tea.Cursor { return d.cursor }
 
 // --- helpers ---
 
@@ -480,7 +488,9 @@ func TestParamsArePageIdentity(t *testing.T) {
 	}
 
 	send(t, app, core.BackMsg{})
-	if mod.page(t, patternRecordsP) != first {
+	// The double only tracks the most recently built page, so the retained
+	// instance is asserted through the shell rather than back through the map.
+	if app.ActivePage() != core.Page(first) {
 		t.Error("back did not restore the first instance")
 	}
 }
@@ -579,7 +589,6 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 				p.editor = true
 			})
 			app := newTestApp(t, patternHome, mod)
-			page := mod.page(t, patternHome)
 
 			if got := updateQuit(t, app, tc.key(t)); got != tc.want {
 				t.Fatalf("quit = %v, want %v", got, tc.want)
@@ -1005,7 +1014,8 @@ func TestUnknownCursorLayerIsIgnored(t *testing.T) {
 // An open dialog owns the cursor: it sits at the centered overlay, not at the
 // page's declared position.
 func TestDialogCursorWinsOverPageCursor(t *testing.T) {
-	spec, _ := dialogSpec("pick", "p", nil)
+	spec, dlg := dialogSpec("pick", "p", nil)
+	dlg.cursor = tea.NewCursor(2, 1)
 	mod := (&fakeModule{name: "m"}).
 		addPage(patternHome, "home", func(p *fakePage) {
 			p.cursorID = "page." + patternHome
@@ -1121,5 +1131,34 @@ func TestPageSizeForwardedOnResize(t *testing.T) {
 	send(t, app, tea.WindowSizeMsg{Width: 120, Height: 40})
 	if page.width != 120 {
 		t.Errorf("page width = %d, want 120", page.width)
+	}
+
+	// A page is nested inside chrome, so it must receive the page area rather
+	// than the window: forwarding the full height makes every page exactly
+	// chrome-height too tall, and the frame then overflows.
+	if page.height >= 40 {
+		t.Errorf("page height = %d, want less than the window height of 40", page.height)
+	}
+	if page.height < 1 {
+		t.Errorf("page height = %d, want at least 1", page.height)
+	}
+}
+
+// The frame is the contract: chrome plus the page has to fit the window, which
+// is what every page's own layer heights depend on.
+func TestFrameNeverExceedsWindow(t *testing.T) {
+	for _, size := range []tea.WindowSizeMsg{
+		{Width: 60, Height: 24}, {Width: 120, Height: 40}, {Width: 20, Height: 6},
+	} {
+		mod := (&fakeModule{name: "m"}).
+			addPage(patternHome, patternTitle, nil).
+			addStatus(core.StatusItem{ID: "s", Render: func(core.Theme) string { return "status text" }})
+		app := newTestApp(t, patternHome, mod)
+
+		send(t, app, size)
+		if got := len(strings.Split(app.View().Content, "\n")); got > size.Height {
+			t.Errorf("frame is %d lines at %dx%d, want at most %d",
+				got, size.Width, size.Height, size.Height)
+		}
 	}
 }
