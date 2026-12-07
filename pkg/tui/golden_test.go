@@ -20,6 +20,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/verdverm/veg/pkg/tui/internal/cmdtest"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 	"github.com/verdverm/veg/pkg/tui/shell"
 )
@@ -45,41 +46,20 @@ var goldenSizes = []struct{ w, h int }{
 	{120, 24},
 }
 
-// send drives Update and resolves the returned command chain, the same shape
-// the shell's own tests use: navigation and sizing both nest a command
-// (relayout emits the page-area size) that has to run before View is honest.
-func send(tb testing.TB, app *shell.App, msgs ...tea.Msg) {
-	tb.Helper()
-
-	for _, msg := range msgs {
-		_, cmd := app.Update(msg)
-		sendCmd(tb, app, cmd, 0)
-	}
-}
-
-// sendCmd resolves a command chain. tea.Batch returns a []tea.Msg and tea.Sequence
-// returns them one at a time, so both shapes have to be walked: handing a slice
-// to Update matches no case and silently drops the whole batch.
-func sendCmd(tb testing.TB, app *shell.App, cmd tea.Cmd, depth int) {
-	tb.Helper()
-	if cmd == nil || depth > 8 {
-		return
-	}
-	out := cmd()
-	if out == nil {
-		return
-	}
-
-	if batch, ok := out.([]tea.Msg); ok {
-		for _, msg := range batch {
-			_, next := app.Update(msg)
-			sendCmd(tb, app, next, depth+1)
-		}
-		return
-	}
-
-	_, next := app.Update(out)
-	sendCmd(tb, app, next, depth+1)
+// goldenContains is the fixture assertion for each path. A golden only proves
+// that output stopped changing: an empty table recorded as the expected
+// baseline passes forever, which is exactly how an un-expanded BatchMsg hid.
+// Every path therefore has to render something only its own fixture contains
+// before the golden is allowed to matter.
+var goldenContains = map[string][]string{
+	"home":           {"mock runtime"},
+	"info":           {"tracer bullet"},
+	"search_history": {"recent routes"},
+	"search_query":   {"mock"},
+	"agent_sessions": {"mock-1", "review stream merge", "03:04"},
+	"agent_chat":     {"mock-1", "reading the tracer bullet plan"},
+	"agent_info":     {"mock-1", "port the tracer bullet"},
+	"notfound":       {"no route matches", "bogus"},
 }
 
 // settle runs Init and drains the resulting command chain, so a golden captures
@@ -88,9 +68,12 @@ func sendCmd(tb testing.TB, app *shell.App, cmd tea.Cmd, depth int) {
 // binds — so skipping it renders an empty table and freezes that as the
 // expected output. RequestBackgroundColor is a pure command: it returns a msg and
 // performs no I/O, which is what keeps this a pure-model test.
+//
+// cmdtest is what makes this honest: Init returns a tea.Batch, and a BatchMsg
+// handed to Update matches nothing and is dropped.
 func settle(tb testing.TB, app *shell.App) {
 	tb.Helper()
-	sendCmd(tb, app, app.Init(), 0)
+	cmdtest.InitRun(tb, app)
 }
 
 func TestPageGoldens(t *testing.T) {
@@ -105,10 +88,18 @@ func TestPageGoldens(t *testing.T) {
 				// The size a page lays out against is forwarded by the shell as a
 				// command, so it must be resolved: discarding it captures an
 				// unsized page, which is exactly the state the overflow was found in.
-				send(t, app, tea.WindowSizeMsg{Width: size.w, Height: size.h})
+				cmdtest.Run(t, app, tea.WindowSizeMsg{Width: size.w, Height: size.h})
 				settle(t, app)
 
 				content := goldentest.Normalize(app.View().Content)
+
+				for _, want := range goldenContains[route.name] {
+					if !strings.Contains(content, want) {
+						t.Errorf("%s at %dx%d is missing %q — the fixture never loaded:\n%s",
+							route.name, size.w, size.h, want, content)
+					}
+				}
+
 				// Guard the frame height here, so a frame that silently grew past
 				// the terminal fails instead of recording the overflow.
 				if lines := len(strings.Split(content, "\n")); lines > size.h {

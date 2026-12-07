@@ -52,6 +52,10 @@ func (p *historyPage) Route() string { return RouteHistory }
 func (p *historyPage) Title() string { return "history" }
 func (p *historyPage) Init() tea.Cmd { return nil }
 
+// SetTheme implements core.ThemeReceiver. Content is derived in View, so
+// swapping the value is the whole update.
+func (p *historyPage) SetTheme(t core.Theme) { p.theme = t }
+
 func (p *historyPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		p.width = size.Width
@@ -85,6 +89,10 @@ type queryPage struct {
 func (p *queryPage) Route() string { return RouteQuery }
 func (p *queryPage) Title() string { return "query" }
 func (p *queryPage) Init() tea.Cmd { return nil }
+
+// SetTheme implements core.ThemeReceiver. Content is derived in View, so
+// swapping the value is the whole update.
+func (p *queryPage) SetTheme(t core.Theme) { p.theme = t }
 
 func (p *queryPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
