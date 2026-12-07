@@ -53,6 +53,10 @@ func (p *page) Route() string { return Route }
 func (p *page) Title() string { return "welcome" }
 func (p *page) Init() tea.Cmd { return nil }
 
+// SetTheme implements core.ThemeReceiver. Content is derived in View, so
+// swapping the value is the whole update.
+func (p *page) SetTheme(t core.Theme) { p.theme = t }
+
 func (p *page) KeyBindings() []key.Binding {
 	return []key.Binding{refreshBinding}
 }
