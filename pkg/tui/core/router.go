@@ -39,12 +39,15 @@ func (r *Router) Navigate(path string, params map[string]string) (Page, error) {
 	}
 
 	full := route.Path()
-	if len(r.paths) > 0 && r.paths[r.cursor] == full {
+	if r.cursor < len(r.paths) && r.paths[r.cursor] == full {
 		r.current = route
 		return r.page(route), nil
 	}
 
-	r.paths = append(r.paths[:r.cursor+1], full)
+	// Truncating forward history then branching. cursor+1 is clamped to len:
+	// the first navigation has an empty history with the cursor already at 0,
+	// and slicing to 1 on a zero-length slice is a panic.
+	r.paths = append(r.paths[:min(r.cursor+1, len(r.paths))], full)
 	r.cursor = len(r.paths) - 1
 	r.current = route
 	return r.page(route), nil
