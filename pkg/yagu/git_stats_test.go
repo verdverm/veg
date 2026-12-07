@@ -82,6 +82,24 @@ func TestParseGitNumstatZ(t *testing.T) {
 			[]GitNumstat{{Path: "img.png", Binary: true}}},
 		{"path containing tabs", z("1\t2\tweird	path.go"),
 			[]GitNumstat{{Added: 1, Deleted: 2, Path: "weird	path.go"}}},
+		// Renames/copies emit the counts record with an empty path, then the
+		// source and destination paths as separate NUL fields. Reproduced from
+		// `git diff --numstat -z` on a staged rename of a committed file.
+		{"rename", z("0\t0\t", "old.md", "docs/new.md"),
+			[]GitNumstat{{Added: 0, Deleted: 0, Path: "docs/new.md"}}},
+		{"rename after normal entries", z("10\t2\ta.go", "3\t0\t", "src/old.go", "src/renamed.go"),
+			[]GitNumstat{
+				{Added: 10, Deleted: 2, Path: "a.go"},
+				{Added: 3, Deleted: 0, Path: "src/renamed.go"},
+			}},
+		{"binary rename", z("-\t-\t", "a.png", "b.png"),
+			[]GitNumstat{{Path: "b.png", Binary: true}}},
+	}
+
+	// Truncated rename: counts record with empty path but no path fields
+	// after it.
+	if _, err := ParseGitNumstatZ(z("1\t2\t")); err == nil {
+		t.Error("expected error for rename record missing path fields")
 	}
 
 	for _, tt := range tests {
