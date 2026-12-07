@@ -3,23 +3,36 @@ package cmd
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/tui"
 )
 
 var tuiLong = `a terminal interface to Veg and CUE`
 
+// RouteFromArgs joins CLI args into a TUI route. Empty args means the default
+// route. Leading and trailing slashes are tolerated.
+func RouteFromArgs(args []string) string {
+	segs := make([]string, 0, len(args))
+	for _, a := range args {
+		for _, s := range strings.Split(strings.Trim(a, "/"), "/") {
+			if s != "" {
+				segs = append(segs, s)
+			}
+		}
+	}
+	return strings.Join(segs, "/")
+}
+
 func TuiRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return tui.Run(RouteFromArgs(args))
 }
 
 var TuiCmd = &cobra.Command{
 
-	Use: "tui",
+	Use: "tui [...route]",
 
 	Short: "a terminal interface to Veg and CUE",
 
