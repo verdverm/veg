@@ -7,7 +7,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/modules/agent"
 	"github.com/verdverm/veg/pkg/tui/modules/home"
+	"github.com/verdverm/veg/pkg/tui/modules/info"
+	"github.com/verdverm/veg/pkg/tui/modules/search"
 )
 
 var tuiLong = `a terminal interface to Veg and CUE`
@@ -21,6 +24,9 @@ func TuiRun(args []string) (err error) {
 	theme := core.NewTheme(true)
 	modules := []core.Module{
 		home.NewModule(theme),
+		agent.NewModule(theme, core.MockSessions{}),
+		search.NewModule(theme),
+		info.NewModule(theme),
 	}
 	return core.Run(modules, initialPath)
 }

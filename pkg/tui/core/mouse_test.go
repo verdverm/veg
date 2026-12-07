@@ -134,7 +134,7 @@ func TestNotFoundPage(t *testing.T) {
 	if s.ActivePage().Route() != "not-found" {
 		t.Errorf("route = %q", s.ActivePage().Route())
 	}
-	// esc returns home from not-found
+	// esc walks history back from not-found (initial entry -> home)
 	_, _ = s.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
 	if s.Path() != "home" {
 		t.Errorf("esc from not-found: path = %q", s.Path())

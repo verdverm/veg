@@ -285,8 +285,8 @@ revision tags.
 | 4 | ✅ dialog system (DialogSpec/manager from existing patterns) + help dialog with aggregated sections | open/close/toggle, Esc, focus restore, consume-all |
 | 5 | ✅ scoped key dispatch (§3.5 rules) | global-vs-editor conflict table (esp. textarea `ctrl+a/e/k/p/t/m`), `ctrl+space` always |
 | 6 | ✅ palette component (fuzzy over routes + mock commands) → NavigateMsg | palette filter/accept emits navigate; headless end-to-end nav |
-| 7 | modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide |
-| 8 | back/forward + status-bar contributions + status items | router history, status fold |
+| 7 | ✅ modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide (golden files land with step 9 harness) |
+| 8 | ✅ back/forward + status-bar contributions + status items | router history, status fold |
 | 9 | headless program harness (per `tui-testing.md` §5 helper shape) + a few terminal-byte goldens | nav workflow, dialog workflow, race runs |
 | 10 | import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
 

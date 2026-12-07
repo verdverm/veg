@@ -29,6 +29,10 @@ type Shell struct {
 
 	dialogKeyID     map[string]string // toggle key -> dialog ID
 	pendingNavigate *PaletteItem      // set by the palette on accept
+
+	history    []string
+	future     []string
+	navigating bool // set while navigate() is replaying history
 }
 
 // NewShell builds the shell from registered modules and the initial route.
@@ -80,7 +84,8 @@ func (s *Shell) ActivePage() Page { return s.active }
 func (s *Shell) Path() string { return s.path }
 
 // navigate resolves a path and makes its page active, retaining the old
-// instance so its state survives navigation.
+// instance so its state survives navigation. History entries are pushed for
+// user-initiated navigation only.
 func (s *Shell) navigate(path string) error {
 	page, _, err := s.router.Resolve(path)
 	if err != nil {
@@ -93,7 +98,39 @@ func (s *Shell) navigate(path string) error {
 	s.pages[path] = page
 	s.active = page
 	s.path = path
+	if !s.navigating {
+		s.history = append(s.history, path)
+		s.future = nil
+	}
 	return nil
+}
+
+// Back goes one entry back in the history stack.
+func (s *Shell) Back() bool {
+	if len(s.history) < 2 {
+		return false
+	}
+	cur := s.history[len(s.history)-1]
+	prev := s.history[len(s.history)-2]
+	s.history = s.history[:len(s.history)-1]
+	s.future = append(s.future, cur)
+	s.navigating = true
+	err := s.navigate(prev)
+	s.navigating = false
+	return err == nil
+}
+
+// Forward goes one entry forward in the future stack.
+func (s *Shell) Forward() bool {
+	if len(s.future) == 0 {
+		return false
+	}
+	next := s.future[len(s.future)-1]
+	s.future = s.future[:len(s.future)-1]
+	s.navigating = true
+	err := s.navigate(next)
+	s.navigating = false
+	return err == nil
 }
 
 func (s *Shell) Init() tea.Cmd {
@@ -158,7 +195,12 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case scopeQuit:
 			return s, tea.Quit
 		case scopeBack:
-			_ = s.navigate("home")
+			if !s.Back() {
+				// no history: fall back to home
+				_ = s.navigate("home")
+			}
+		case scopeForward:
+			_ = s.Forward()
 		case scopeOpenDialog:
 			s.OpenDialog(s.dialogKeyID[msg.String()])
 			s.suspendFocus()
@@ -190,6 +232,7 @@ const (
 	scopeNone keyScopeKind = iota
 	scopeQuit
 	scopeBack
+	scopeForward
 	scopeOpenDialog
 	scopeCloseDialog
 )
@@ -249,6 +292,10 @@ func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
 		if !s.hasFocusedEditor() {
 			return scopeQuit
 		}
+	case "alt+left":
+		return scopeBack
+	case "alt+right":
+		return scopeForward
 	case "esc":
 		if s.path != "home" {
 			return scopeBack
