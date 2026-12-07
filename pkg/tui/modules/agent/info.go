@@ -45,6 +45,13 @@ func (p *infoPage) Route() string { return RouteInfo }
 func (p *infoPage) Title() string { return "info " + string(p.sid) }
 func (p *infoPage) Init() tea.Cmd { return p.load() }
 
+// SetTheme implements core.ThemeReceiver. The tab body lives in the viewport as
+// rendered content, so it has to be re-rendered rather than just restyled.
+func (p *infoPage) SetTheme(t core.Theme) {
+	p.theme = t
+	p.relayout()
+}
+
 func (p *infoPage) load() tea.Cmd {
 	sid := p.sid
 	return func() tea.Msg {

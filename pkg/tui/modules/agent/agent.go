@@ -70,6 +70,11 @@ func Module(svc Service) core.Module {
 		return newInfoPage(ctx, st, SessionID(params["sid"]))
 	})
 
+	// The picker handlers below are the Select callbacks of their dialogs, and
+	// the shell invokes them from its own Update. Assigning st.selected here is
+	// therefore inside the ordered update loop, which is the entire reason this
+	// shape exists: the earlier version assigned from inside a tea.Cmd, i.e.
+	// from a goroutine-shaped callback outside that loop.
 	m.AddDialog(dialogs.ListSpec(DialogAgents, "agents",
 		key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "agents")),
 		svc.Agents, func(name string) tea.Cmd {
