@@ -14,6 +14,128 @@ Status: plan. Incrementally checked off as the tracer bullet lands.
 
 ---
 
+## 0. STATUS REPORT (session end, for the next agent)
+
+Read this first. Everything below (§1–§8) is the original plan text; the
+implementation has substantially advanced beyond it. This section is the
+source of truth for where things stand.
+
+### Where we are
+
+Steps **1–9 of §5 are implemented, tested, and committed** on branch
+`tui-refactor-a-1` (last commit `6fc0acf`, pushed to origin). `veg tui` runs
+for real: shell + chrome + routing + dialogs + palette + history + mock
+modules. `veg agent` / `pkg/agent` untouched throughout.
+
+Branch commit history (one commit per step):
+
+| Commit | Steps | Contents |
+|---|---|---|
+| `a2a36b1` | 1, 3 | core shell, routing, theme, home module, cmd wiring |
+| `b8bd397` | 2 | mouse routing, cursor convention, not-found page |
+| `2a8951f` | 4 | dialog system + aggregated help (ctrl+?) |
+| `c386955` | 5, 6 | scoped key dispatch + command palette (ctrl+space) |
+| `b53b2f5` | 7, 8 | agent/search/info mock modules, router history, status items |
+| `6fc0acf` | 9 | headless program harness, content goldens, go.mod deps |
+
+### What actually exists (pkg/tui/)
+
+```
+core/
+  theme.go     immutable Theme (LightDark), semantic styles incl. chrome bars
+  route.go     NavigateMsg, :param patterns, Router + Patterns(), not-found
+  page.go      Page contract + capability interfaces (layerContributor,
+               mouseHandler, cursorProvider, helpContributor) + LayerHitMsg
+  module.go    Module contract (Routes/HelpSections/StatusItems)
+  keymap.go    EditorKeys table (bubbles textarea v2), focusedEditor capability
+  app.go       the Shell: frame, chrome, overlays, key scopes, history
+  dialog.go    Dialog/DialogSpec/HelpDialog (ctrl+?) + registry on Shell
+  palette.go   PaletteDialog (ctrl+space), fuzzy filter, pendingNavigate
+  notfound.go  shell-owned fallback page
+  mock.go      SessionsService seam + lorem fixtures + ActivityEvent (unused)
+  run.go       composition-root entrypoint (tea.NewProgram + Run)
+modules/
+  home/        /home lorem page
+  agent/       sessions table, chat (non-submitting draft), info tabs
+  search/      history/search placeholders
+  info/        re-exports agent info detail page
+cmd/veg/cmd/tui.go  args -> initial route, registers all 4 modules
+```
+
+Key design facts the next agent must respect (learned the hard way):
+
+- `Page.View()` returns `tea.View` in v2; simple pages expose `StringView()`
+  and the shell wraps `.Content` in a layer.
+- Zero-content layers have zero-size bounds and are unhittable — pages must
+  render content or a sized block. The shell's root layer is a full-width
+  blank line for this reason.
+- The default page layer is placed at `Y(headerH)`, so the layer's own Y
+  already encodes the chrome offset — do not add headerH again in cursor
+  resolution.
+- Chrome bars have no horizontal padding (it caused wrapping); spacing is
+  done in the render strings.
+- Synthetic `KeyPressMsg` has empty `Text` (real terminals populate it); the
+  palette accepts both. Also: real runtime sends enter as `\r`, not the
+  string `"enter"` — the headless tests caught this; palette matches both.
+- v2 `lipgloss.Color` is a function, not a type; styles are values and not
+  comparable — `StatusItem.Style` is `*lipgloss.Style` (nil = theme default).
+- `enter`/`backspace`/`up` etc. need real key-code construction in tests:
+  use the `keyFor` helper in `pkg/tui/core/keymap_test.go`.
+
+### Test state (all green: go test ./pkg/tui/..., -race, -count=20)
+
+- Pure model tests: route tables, shell nav/key scopes, dialog lifecycle,
+  consume-all, focus restore, mouse hit coords/RelX/RelY, cursor resolution,
+  palette, editor conflict table (13 ctrl keys), history incl. branch,
+  status fold, module page behaviors.
+- Headless program tests (real tea.Program): navigation workflow, dialog
+  workflow, palette navigate workflow; content goldens for home + help
+  frames (testdata/*.golden, refresh with `go test -update`).
+- **Deliberately deferred**: terminal-byte goldens (renderer-brittle, low
+  value until the look is settled), and step 10 (import-direction lint).
+
+### Step 10 — what it is (the only remaining work in this phase)
+
+A small test in `pkg/tui/core` that parses the Go imports of every file in
+`pkg/tui/core` (and later `components/`) and fails if any file imports a
+domain package (`github.com/verdverm/veg/pkg/agent`, CUE, Dagger, ADK —
+anything beyond Charm + stdlib + the veg tui packages themselves). The
+convention currently holds only by discipline; the test makes it permanent.
+Rough shape: filepath.Walk the package dir, go/parser each file, walk the
+File.Imports, check `strings.Contains(path, "pkg/agent")` (and friends),
+t.Error if found. ~30 lines + a happy-path assertion. Also worth adding:
+a `components/` dir doesn't exist yet; the lint should tolerate its absence.
+
+### Known gaps / next after step 10
+
+- End of phase: update §7 acceptance criteria (all but terminal-byte
+  goldens are satisfiable today), then the phase-2 conversation (real
+  services, `$` commands, porting pkg/agent/cmd/tui per report C).
+- `ActivityEvent` / mock-event producer in core/mock.go is defined but not
+  wired (no producer, no revision-tag race test). The plan's §3.7 describes
+  the intent.
+- A stray untracked `veg` binary exists at repo root from `go install`; do
+  not commit it (consider adding to .gitignore).
+- `components/` directory from the plan's layout is unimplemented (chrome/
+  dialogs/palette live in core for now); acceptable, note it if splitting.
+- Visual verification (does it *look* right) has never happened — needs a
+  human running `veg tui` in a real terminal.
+
+### How to get going
+
+```sh
+cd ~/verdverm/veg
+git checkout tui-refactor-a-1
+git pull
+go build ./cmd/veg && go test ./pkg/tui/...   # expect green
+# then implement step 10 above, commit as 'tui: step 10 — import-direction lint'
+```
+
+Reference docs: docs/refs/charm/*.md (bubbletea/lipgloss/testing APIs are
+verified against .extern/charm sources — trust those over memory).
+
+---
+
 ## 1. What the tracer bullet proves
 
 By the end of this plan, these things are true and demonstrated end to end:
