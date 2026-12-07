@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/verdverm/veg/pkg/tui/core"
 )
@@ -50,7 +51,9 @@ type Model struct {
 	theme    core.Theme
 
 	cursor int
-	maxFit int
+	// maxRows caps how many entries are visible at once, however tall the frame
+	// is: a palette that spans the screen stops being a palette.
+	maxRows int
 
 	keymap paletteKeymap
 
@@ -85,21 +88,21 @@ func New(commands []core.Command, t core.Theme) *Model {
 	filter.Prompt = "> "
 	filter.Focus()
 
-	m := &Model{
+	return &Model{
 		all:      commands,
 		views:    sortedCommands(commands),
 		filter:   filter,
 		viewport: viewport.New(),
 		theme:    t,
-		maxFit:   12,
+		maxRows:  12,
 		keymap:   defaultKeymap(),
 	}
-	return m
 }
 
 func (m *Model) Filter() string          { return m.filter.Value() }
 func (m *Model) Visible() []core.Command { return m.views }
 func (m *Model) CursorIndex() int        { return m.cursor }
+func (m *Model) YOffset() int            { return m.viewport.YOffset() }
 
 // KeyBindings claims the palette's own navigation keys, so the shell's aliases
 // cannot fire while the user is filtering.
@@ -108,16 +111,14 @@ func (m *Model) KeyBindings() []key.Binding {
 }
 
 // Update consumes the palette's keys, then the filter, and re-filters on any
-// keystroke so the list tracks the query.
+// other keystroke so the list tracks the query.
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if keypress, ok := msg.(tea.KeyPressMsg); ok {
 		switch {
 		case key.Matches(keypress, m.keymap.down):
-			m.cursor = min(max(0, len(m.views)-1), m.cursor+1)
-			return nil
+			return m.move(1)
 		case key.Matches(keypress, m.keymap.up):
-			m.cursor = max(0, m.cursor-1)
-			return nil
+			return m.move(-1)
 		case key.Matches(keypress, m.keymap.accept):
 			return m.accept()
 		}
@@ -131,9 +132,39 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+// move clamps the cursor and scrolls the viewport with it. Before this, moving
+// past the visible rows advanced an index nothing rendered: the selection was
+// off-screen and Enter ran an entry the user could not see.
+func (m *Model) move(delta int) tea.Cmd {
+	next := max(0, min(max(0, len(m.views)-1), m.cursor+delta))
+	if next == m.cursor {
+		return nil
+	}
+	m.cursor = next
+	m.ensureVisible()
+	return nil
+}
+
+func (m *Model) ensureVisible() {
+	// One row per entry: renderItems emits exactly one line each, so an entry
+	// index is a line index.
+	m.viewport.EnsureVisible(m.cursor, 0, m.viewport.Width())
+}
+
+// selectedID is the entry the marker belongs to, resolved by ID rather than by
+// index. Two contributed commands may share a title, and a duplicate at the
+// wrong index would mark the wrong row.
+func (m *Model) selectedID() string {
+	if m.cursor >= len(m.views) {
+		return ""
+	}
+	return m.views[m.cursor].ID
+}
+
 func (m *Model) refilter() {
 	m.views = filtered(m.all, m.filter.Value())
 	m.cursor = 0
+	m.relayout()
 }
 
 // accept runs the selected entry and closes. Enter after typing a filter is
@@ -186,56 +217,78 @@ func sortedCommands(in []core.Command) []core.Command {
 	return out
 }
 
+// SetTheme re-derives the styles and rebuilds content, so a palette open across
+// a light/dark flip does not keep the theme it was built with.
+func (m *Model) SetTheme(t core.Theme) {
+	m.theme = t
+	m.relayout()
+}
+
 func (m *Model) SetSize(width, height int) {
 	m.width = max(0, width)
 	m.height = max(0, height)
+	m.relayout()
+}
+
+func (m *Model) relayout() {
+	if m.width <= 0 {
+		return
+	}
 
 	dlgW := min(max(1, m.width), dialogMaxWidth)
 	inner := max(1, dlgW-6)
 
 	m.filter.SetWidth(inner)
 
-	fit := max(1, m.height-10)
-	if m.maxFit > 0 {
-		fit = min(fit, m.maxFit)
+	rows := max(1, m.height-10)
+	if m.maxRows > 0 {
+		rows = min(rows, m.maxRows)
 	}
 
 	m.viewport.SetWidth(inner)
-	m.viewport.SetHeight(fit)
-	m.viewport.SetContent(m.renderItems(fit))
+	m.viewport.SetHeight(rows)
+	m.viewport.SetContent(m.renderItems())
+	m.ensureVisible()
 }
 
-// renderItems draws at most visible rows. The cap is a parameter rather than
-// read back from state set by SetSize, so a tall frame after a short one can
-// grow the list again instead of being stuck at the smallest height so far.
-func (m *Model) renderItems(visible int) string {
-	lines := make([]string, 0, min(len(m.views), visible))
-	for i, c := range m.views {
-		if i >= visible {
-			break
-		}
+// renderItems draws every matching entry and lets the viewport scroll them: a
+// cap here would clip the list the offset is trying to reach. Width is clamped
+// per line, so a long title is truncated rather than wrapped onto a second row —
+// which is what keeps an entry index and a line index the same number.
+func (m *Model) renderItems() string {
+	inner := max(1, m.viewport.Width())
+	selected := m.selectedID()
+
+	lines := make([]string, 0, len(m.views))
+	for _, c := range m.views {
 		title := c.Title
 		if title == "" {
 			title = c.ID
 		}
+
 		group := ""
 		if c.Group != "" {
-			group = "  " + m.theme.Dim().Render(c.Group)
+			group = "  " + c.Group
 		}
-		if i == m.cursor {
-			lines = append(lines, m.theme.Selected().Render("❯ "+title)+group)
+		// Two cells of gutter, then the group column. The group is decoration
+		// and the title is what is being chosen, so the title gives up width
+		// first and the group is dropped second.
+		budget := max(0, inner-2)
+		title = ansi.Truncate(title, max(1, budget-lipgloss.Width(group)), "…")
+		group = ansi.Truncate(group, max(0, budget-lipgloss.Width(title)), "")
+
+		// The marker is part of the selected run, so every row keeps the same
+		// two-cell gutter and the titles stay in one column.
+		if c.ID == selected {
+			lines = append(lines, m.theme.Selected().Render("❯ "+title)+m.theme.Dim().Render(group))
 			continue
 		}
-		lines = append(lines, "  "+m.theme.Text().Render(title)+group)
+		lines = append(lines, "  "+m.theme.Text().Render(title)+m.theme.Dim().Render(group))
 	}
 	if len(lines) == 0 {
 		lines = append(lines, m.theme.Dim().Render("  no matching commands"))
 	}
-	return lipgloss.NewStyle().
-		Width(m.viewport.Width()).
-		MaxWidth(m.viewport.Width()).
-		MaxHeight(m.viewport.Height()).
-		Render(lipgloss.JoinVertical(lipgloss.Left, lines...))
+	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 func (m *Model) View() string {

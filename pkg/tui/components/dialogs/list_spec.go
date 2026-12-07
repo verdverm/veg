@@ -8,25 +8,25 @@ import (
 )
 
 // ListSpec registers a single-select list dialog. items is a provider rather
-// than a slice so the dialog always shows the current list, and choose returns
-// the command run when an item is picked.
+// than a slice so the dialog always shows the current list.
+//
+// selectFor is the owner's handler for a chosen item, and it is called from the
+// shell's Update — not from a command. A module that assigned its own state from
+// the closure a tea.Cmd wraps would be writing outside the ordered update loop,
+// which is exactly what an Elm-shaped shell is not supposed to do.
 func ListSpec(
 	id string,
 	title string,
 	binding key.Binding,
 	items func() []string,
-	choose func(item string) tea.Cmd,
+	selectFor func(item string) tea.Cmd,
 ) core.DialogSpec {
 	return core.DialogSpec{
 		ID:      id,
 		Binding: binding,
 		New: func(t core.Theme) core.Dialog {
-			return NewList(title, items(), func(item string) tea.Msg {
-				if choose == nil {
-					return core.CloseDialogMsg{}
-				}
-				return choose(item)
-			}, t)
+			return NewList(id, title, items(), t)
 		},
+		Select: selectFor,
 	}
 }

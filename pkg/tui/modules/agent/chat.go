@@ -56,6 +56,13 @@ func (p *chatPage) Route() string { return RouteChat }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 
+// SetTheme implements core.ThemeReceiver. The transcript lives in the viewport
+// as rendered content, so it has to be re-rendered rather than just restyled.
+func (p *chatPage) SetTheme(t core.Theme) {
+	p.theme = t
+	p.relayout()
+}
+
 func (p *chatPage) load() tea.Cmd {
 	sid := p.sid
 	return func() tea.Msg {
@@ -179,6 +186,16 @@ func (p *chatPage) renderInput() string {
 
 // Cursor declares the textarea's cursor relative to the input layer; the shell
 // adds that layer's absolute position.
+//
+// Both bubbles editors default to a virtual cursor, and Cursor() returns nil in
+// that mode: the caret is drawn into the content rather than positioned as a
+// hardware cursor. That is a deliberate Charm approach and the current contract
+// of this page — nothing here asks the shell for a hardware cursor. If a later
+// phase calls SetVirtualCursor(false), these positions are also wrong as they
+// stand: the offset returned here is relative to the layer content, and would
+// have to add the border and padding of renderInput on top of the borderless
+// textarea position. TestChatVirtualCursorIsTheContract pins which of the two
+// this is.
 func (p *chatPage) Cursor() (string, *tea.Cursor) {
 	if !p.textarea.Focused() {
 		return "", nil

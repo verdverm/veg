@@ -116,6 +116,18 @@ func (r *Router) page(route Route) Page {
 	return p
 }
 
+// Pages returns every retained page instance, which is how the shell reaches a
+// page that is built but not on screen. Retention is what makes this list
+// longer than one: a theme flip has to reach those too, because a retained page
+// renders the instant navigation lands on it.
+func (r *Router) Pages() []Page {
+	out := make([]Page, 0, len(r.pages))
+	for _, p := range r.pages {
+		out = append(out, p)
+	}
+	return out
+}
+
 // CurrentPath is the path the header shows.
 func (r *Router) CurrentPath() string {
 	if r.current.Pattern == "" {
@@ -185,6 +197,10 @@ func NotFoundPage() PageFactory {
 func (p *notFoundPage) Route() string { return NotFound }
 func (p *notFoundPage) Title() string { return "not found" }
 func (p *notFoundPage) Init() tea.Cmd { return nil }
+
+// SetTheme implements ThemeReceiver. Rendered content is derived at View time,
+// so swapping the value is the whole update.
+func (p *notFoundPage) SetTheme(t Theme) { p.t = t }
 
 func (p *notFoundPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
