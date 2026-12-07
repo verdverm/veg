@@ -40,6 +40,9 @@ func (r *Router) Navigate(path string, params map[string]string) (Page, error) {
 
 	full := route.Path()
 	if r.cursor < len(r.paths) && r.paths[r.cursor] == full {
+		// Already here: never grow history, but a navigation from the middle of
+		// it still discards the forward entries, as a browser does.
+		r.paths = r.paths[:min(r.cursor+1, len(r.paths))]
 		r.current = route
 		return r.page(route), nil
 	}
