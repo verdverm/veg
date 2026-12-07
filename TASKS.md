@@ -1,20 +1,53 @@
 medium-term working task and planning doc
 
-## Current
+## Current: tui refactor
 
-getting to search
+- initial: tui-cmd-and-refactor.md
+- report-a: tui-cmd-and-refactor-report-a.md
+- report-b: tui-cmd-and-refactor-report-b.md
+- report-c: tui-cmd-and-refactor-report-c.md
+
+--- thoughts and notes on report ---
+
+Let's go with Option 2 from A / B, they are very similar, I like B's directory layout just before it presents options. Keep in mind, eventually we will have React/Web and VS Code versions of these things too. The system should be designed in a way that these various frontends look very similar, and the core business logic lives in the Go code and server (thought the CLI / TUI gets to bypass the API, eventually this will be refactored, hence the current handler common/abstraction/<implementations>)
+
+Random thoughts while reading:
+- what else from below might get easier, or can we mock as we build out overall arch and flow (generally too)
+- can layouts be nested like React? What about context providers?
+- I suspect there is a lot of business logic that does not belong in ./pkg/tui (currently in  ./pkg/agent/cmd/tui)
+- the $<cmd> in the chat input is bad arch, those concepts should be decoupled more I suspect, at least the parsing and handling ought to be in a separate function all together
+- I'm definitely ok with not using Charm/bubble's builtin help system if we don't need it. What we have seems to work well enough
+- what does redoing chat history look like with multiple components? What does click/focus registering look like when a message component lives under a scrollable view component?
+- how do we do optimistic updates? what about auto-complete?
+
+Specifics from reading:
+
+
+
+
+
+
+
+
+
+
+
+
+## Selected
+
+getting to search and wiki:
+
 - [x] cli regen check/fix
-- [ ] new tui setup
-- [ ] get tui testing setup
-- [ ] create some placeholder layouts
-- [ ] port gmd
+- [@] new tui setup
 - [ ] move/port agent/tui
+- [ ] port gmd
 
 
 ## Next
 
 QoL:
 - $title (without arg) and titleModel config to auto generate
+- `exec` or dagger calls seem to block some of the UI, the spinners and timers are frozen, though they do continue in the session info below the input box
 
 tool call in theme:
 - [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity (should show how many entries are in the edit tool request/response) (style all tool call/resp with theme)
