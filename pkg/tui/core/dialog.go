@@ -133,9 +133,12 @@ func (d *DialogManager) Cursor() *tea.Cursor {
 	if cursor == nil {
 		return nil
 	}
-	cursor.X += d.overlayX
-	cursor.Y += d.overlayY
-	return cursor
+	// Copy, for the same reason as the page cursor: the dialog owns the value
+	// it reports and the offset is frame geometry, not dialog state.
+	frame := *cursor
+	frame.X += d.overlayX
+	frame.Y += d.overlayY
+	return &frame
 }
 
 // DialogCursor is an optional dialog capability: a cursor positioned relative
