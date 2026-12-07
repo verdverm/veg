@@ -1,0 +1,24 @@
+veg ▸ home                                                                                                       welcome
+veg tui
+a shell with no runtime, no database, no container engine
+
+  • ctrl+space   command palette, anywhere
+  • ctrl+?       aggregated help from every module
+  • alt+left     back, alt+right forward
+  • q / ctrl+c   quit
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+mock runtime                                                                      ctrl+space/ctrl+?/alt+left/alt+right/q
