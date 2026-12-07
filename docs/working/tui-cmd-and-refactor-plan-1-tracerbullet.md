@@ -372,45 +372,103 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 
 ## 9. STATUS (read first)
 
-Branch `tui-refactor-b-1` @ `874f578`. Steps 1–8 landed: `pkg/tui/{core,shell,
-components,modules,app.go}` + `cmd/veg/cmd/tui.go` (~4k LoC). `go build ./...`
-and `go vet ./pkg/tui/...` clean. `pkg/agent/cmd/tui` untouched.
+Branch `tui-refactor-b-1`. Steps 1-10 have all been reached: `pkg/tui/{core,shell,
+components,modules,app.go}` + `cmd/veg/cmd/tui.go`, plus four test files and
+`testdata/`. `go build ./...`, `go vet ./pkg/tui/...`, `go test ./pkg/tui/...`,
+`-count=20` and `-race` are all clean. `pkg/agent/cmd/tui` is still untouched.
 
-**Left: steps 9–10 — zero tests exist** (no `_test.go`, no `testdata`). No §7
-criterion is verified. §3 drifted from the code; these notes win.
+§3 drifted from the code; these notes win.
 
 Divergences (deliberate, don't revert):
-- Shell is its own package. `core` ← `components` ← `shell` ← `tuiapp`; modules
-  → core+components. Shell-in-core was an import cycle, and "core = charm +
-  stdlib only" is now literally true — that's what step 10's lint should assert.
+- Shell is its own package. `core` <- `components` <- `shell` <- `tuiapp`; modules
+  -> core+components. Shell-in-core was an import cycle, and "core = charm +
+  stdlib only" is now literally true and asserted by `deps_test.go`, which also
+  guards that modules never import each other.
 - No cursor tree-walk: `lipgloss.Layer` has no child list and `GetX/GetY` are
   parent-relative. `core.Offsets` records absolute positions during frame
   assembly instead. Never read geometry back off the compositor.
 - Two cursor interfaces: pages `CursorProvider`, dialogs `DialogCursor` (the
-  manager knows the centered offset). Open dialog wins.
+  manager knows the centered offset). An open dialog wins.
 - `Command.Run` is a `tea.Cmd`. `chrome.Header/StatusBar` take a `width`.
   Back/forward are alt-arrows only (bare arrows belong to pages).
 - Goldens: local `pkg/tui/internal/goldentest` (`Normalize` + `RequireEqual`,
   `-update`) to avoid a go.mod require. `teatest` is confirmed absent — headless
-  tests use native program options.
+  tests use native program options, and no test allocates a PTY.
 
-Fix before goldens: `chatPage.View()` and `infoPage.View()` call `relayout()` —
-mutation in View. Also a real bug: search registers `search/search` (no params)
-but reads `params["q"]`, so the query is always empty — register
-`search/search/:q` or drop it. `palette.SetSize` writes back to `m.maxFit`, so
-it can only shrink. `core/mock.go` is dead: it wants a `*tea.Program`, which is
-the `SetProgram` reach-back we're deleting — prefer a module-owned `tea.Cmd`.
+### Size contract (changed this pass)
+
+The shell forwards the **page area**, not the window: `WindowSizeMsg` is
+forwarded as `width x (height - measured chrome)` by `forwardSize()`, derived
+from the same rendered chrome `View()` assembles, so layout and frame cannot
+drift apart. Pages size themselves against what they are handed and never
+subtract chrome themselves. Any new page can therefore trust its
+`WindowSizeMsg` exactly.
+
+This was a real bug, not a tidy-up: forwarding the window made every page
+exactly chrome-height (2 rows) too tall, so the frame overflowed the terminal.
+Only pages that lay out from their own height (`sessionsPage`, `chatPage`) could
+show it, which is why nothing caught it until goldens existed.
+
+### Fixed this pass
+
+- `shell/app_test.go` did not compile (unused local). The previous commit landed
+  red: nothing in the tree could run.
+- Router: navigating to the current path left forward history alive, so
+  branching did not truncate it (`core/router.go`).
+- Cursor aliasing x2: `shell.pageCursor` and `DialogManager.Cursor` added the
+  frame offset into the page's/dialog's own `*tea.Cursor`, so it walked
+  off-screen one frame at a time. Both now copy. `View` must stay pure.
+- Three test doubles were wrong in ways that masked the above: `fakePage.
+  SuspendFocus` captured focus without clearing it, `fakeDialog` implemented no
+  `DialogCursor` (so "dialog cursor wins" could only pass vacuously), and one
+  assertion compared against the module's last-built page instead of the shell's
+  active page.
+
+### Test status by layer
+
+| Layer | State |
+|---|---|
+| 1 pure model | `shell/app_test.go`, `core/router_test.go`, `app_test.go` (composition smoke) |
+| 2 content goldens | `golden_test.go` + 24 goldens, every route at 60/80/120; stable at `-count=20` |
+| 3 headless program | `headless_test.go`: nav, retention/params, palette filter, page-area sizing |
+| 4 terminal bytes | **deliberately skipped** — see below |
+
+Layer 4 is omitted on purpose: `Run` wraps every repaint in altscreen
+enter/leave plus a final flush, so whole-terminal byte goldens are large,
+sensitive to repaint ordering/coalescing, and low signal over layer 2. If a
+renderer-level regression ever appears, scope a byte golden to one frame rather
+than a whole session.
+
+### OPEN BLOCKER — goldens must be regenerated
+
+Pages load their data from `Init()` as a command (`sessionsPage.Init` returns the
+same `reload` the refresh key binds), so a golden only shows real content if the
+driver expands that chain. It does not, yet.
+
+In v2, `tea.Batch` returns `tea.BatchMsg` (`[]tea.Cmd`) and `tea.Sequence`
+returns the **unexported** `sequenceMsg` — neither is `[]tea.Msg`, and neither is
+what a plain command returns. The shared `sendCmd` helper matches `[]tea.Msg`, so
+batches were silently dropped and `agent_sessions_*` froze an empty table.
+Fixing the helper needs the exported `tea.BatchMsg` plus a reflect-based
+`[]tea.Cmd` case for `sequenceMsg`, since the loop expands both (`tea.go`,
+`execBatchMsg` / `execSequenceMsg`).
+
+The same gap exists in `shell/app_test.go`'s `sendCmd`. Harmless today — those
+tests assert width, and the page area keeps width equal to the window — but it is
+why a shell test can pass against an unsized page.
+
+Until that is fixed: treat the 24 goldens as capture-only. Re-run `-update` after
+the helper fix and review the diff deliberately.
+
+Still dead: `core/mock.go` (self-references only). It wants a `*tea.Program`,
+which is the `SetProgram` reach-back being deleted; prefer a module-owned
+`tea.Cmd` when the background pattern is really needed.
 
 Resume:
-1. Step 10 first, cheapest and permanent: import-bound test via `go list -deps`
-   for `core` + `components/...` — no `pkg/agent`, dagger, cue, ADK, and never
-   `pkg/tui/shell` or `modules`. Whitelist charm.land/*, charmbracelet/x/ansi,
-   and charmbracelet's transitive leaves only.
-2. Pure-model tests: route table (all registered paths, params, unknown, dup),
-   key-scope conflicts (assert q/ctrl+k/ctrl+d don't fire when a page reports
-   `HasFocusedEditor()`), dialog open/toggle/esc/focus-restore, history trunc.
-   Drive `Update` with `tea.KeyPressMsg{Code: …}`.
-3. Content goldens at 60/80/120 for home, sessions, chat, info, search, search
-   query, notfound; `-update` → re-run plain → `-count=20` → `-race`.
-4. Headless program tests (assert the model from `p.Run()`) + a few byte goldens.
-
+1. Fix `sendCmd` for `BatchMsg`/`sequenceMsg`, regenerate goldens, review the
+   diff, re-run plain / `-count=20` / `-race`.
+2. Shell tests for async pages: drive `Init` plus the resolved chain and assert
+   rows land, so a page that renders empty can never pass again.
+3. Dialog content goldens — `components/{chrome,dialogs,palette}` are still
+   `[no test files]`.
+4. Then report C phase 2 (port the agent pages against this contract).
