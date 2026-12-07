@@ -4,7 +4,7 @@ This is a revised version of `branch-review-fix-session-zero-timestamp.md`, rewr
 
 1. *"Option A — no, there is a bug, fix the bug, don't engineer around it."* Agreed, and the reproduction shows what the bug is. See §3.
 2. *"Is this just a slop review?"* Fair question given the vocabulary. The mechanism is not invented: there are two `session.Session` values in memory for the same stored session at the same time, each carrying its own cached `updatedAt`, and `AppendEvent` trusts that cache as an optimistic-concurrency token. §2 walks the mechanism; it is reproducible in a five-line test against the real service.
-3. *"Option B — we intentionally save events as they come in so we don't lose them mid-turn."* Noted, and that stance is real (`service.go:671-673` documents it). But it is in tension with the ADK rule in §4, which the codebase itself already follows everywhere except `injectProjectContext`. §3 proposes the fix that keeps your durability stance intact.
+3. *"Option B — we intentionally save events as they come in so we don't lose them mid-turn."* Correct, and the first draft of this document was wrong to frame it as a tension with ADK. ADK's own session services persist every event as it arrives (`.extern/adk/session/database/service.go:444` — one transaction per event, `UpdateTime = event.Timestamp` at `:598`; the in-memory service identically at `.extern/adk/session/inmemory.go:291`), and its runner persists mid-turn inside the event loop (`.extern/adk/runner/runner.go:936`, `run_node.go:229`). Mid-turn durable persistence is ADK's design, not a veg deviation. The only difference is that veg has one additional mid-turn writer; §3 fixes the service to tolerate it.
 
 Verdict from the re-verification: **every claim in the original review's section 2 reproduced.** The scratch test below was run against the real `databaseService` (not a mock) and failed exactly as described.
 
@@ -70,7 +70,7 @@ That framing matters because it makes the fix small rather than architectural: g
 
 ## 3. The fix (replaces the original Option list)
 
-The original Option A was rejected — correctly — for engineering around the bug. But the right fix is *not* Option B (defer persistence, contradicts your durability stance) and *not* Option C (patch ADK). It is a small change to the service that **repairs the optimistic-concurrency check instead of weakening it**:
+The original Option A was rejected — correctly — for engineering around the bug. The right fix is not Option B (revert an intentional, ADK-matching feature) and not Option C (patch ADK). It is a small change to the service that repairs the optimistic-concurrency check instead of weakening it:
 
 ### 3.1 In-turn appends from a second writer should refresh, not reject
 
@@ -128,11 +128,15 @@ Injection is enrichment. Losing persistence for one turn is recoverable; killing
 
 ---
 
-## 4. On the ADK "rule" cited in the original review (2.4)
+## 4. Where the original review's "ADK rule" claim actually stands
 
-The original leaned on the compaction-processor comment ("re-read to compare, never to append", `.extern/adk/internal/llminternal/compaction_processor.go:53-60`, `:156-159`). That is real, and it is upstream's answer to the same trap. But it is upstream's answer *for a subsystem that chose identity*, and it coexists with the fact that ADK's own `databaseService.AppendEvent` has the identical optimistic-concurrency guard with the same single-token weakness (`.extern/adk/session/database/service.go:520-529`) — upstream just avoids the second in-turn writer by contract (callbacks can't append: no session, and no service reference from the callback).
+The original review's §2.4 cited the compaction-processor comment ("re-read to compare, never to append", `.extern/adk/internal/llminternal/compaction_processor.go:53-60`, `:156-159`) as an ADK-wide rule and framed veg's mid-turn persistence as a deviation from upstream. That framing is wrong:
 
-veg deviates from that contract by design: it appends durable events mid-turn on purpose ("we intentionally save events as they come in so we do not lose them mid term"). **Once you make that choice, you own the consequence: two in-flight tokens on one session, and the service must tolerate it.** So the fix belongs in the service, not in retreating from mid-turn persistence and not in patching ADK.
+- ADK's session services persist events as they arrive, mid-turn, by design. `databaseService.AppendEvent` commits one transaction per event and sets `UpdateTime = event.Timestamp` (`.extern/adk/session/database/service.go:444`, `:598`); the runner calls it from inside the agent event loop (`.extern/adk/runner/runner.go:936`, `run_node.go:229`). The in-memory service behaves identically (`.extern/adk/session/inmemory.go:291`). veg's durability stance matches upstream; there is no tension to reconcile.
+- The compaction comment is a statement about one code path — the processor holds a reference it must keep appending through so the summary lands in the prompt it runs ahead of — not a prohibition on mid-turn appends or on second writers.
+- The staleness check and the cached `updatedAt` on `localSession` are themselves upstream mechanisms (`.extern/adk/session/database/session.go:42`, `:72-76`, `:93`; `service.go:522-528`). veg ported them faithfully.
+
+The real delta is narrow and mechanical: in ADK, every append during a turn flows through the one `localSession` the runner holds, and no other component appends while a turn is live. veg's project-context injection is a legitimate second mid-turn writer, and the service's single-token check has no path to accommodate it. The fix belongs in the service (§3.1), not in retreating from mid-turn persistence and not in patching ADK.
 
 ---
 
@@ -143,3 +147,7 @@ veg deviates from that contract by design: it appends durable events mid-turn on
 3. Add the four tests in §3.3 before merge; test 1 is a direct encode of the repro.
 
 The branch's other changes (field removal, `req.Contents` as history source, callback-context conformance) remain correct as reviewed in §1 of the original doc.
+
+## Correction log
+
+- First draft of this document wrongly framed veg's mid-turn persistence as a "deviation" from ADK and used that to argue against the original Option B. After reading ADK's session implementation directly (`.extern/adk/session/database/service.go`, `.extern/adk/session/inmemory.go`, `.extern/adk/session/database/session.go`, and the runner call sites), that claim is withdrawn: upstream persists events as they arrive mid-turn, and the durability stance matches upstream exactly. The only relevant difference is the presence of a second mid-turn writer, addressed in §3.1.
