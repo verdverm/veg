@@ -1,0 +1,65 @@
+// Package info is a third mock module with one route and no state, included for
+// the same reason as search: adding an area must stay a directory plus one line
+// in the composition root.
+package info
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/verdverm/veg/pkg/tui/core"
+)
+
+// Route is the pattern registered by this module.
+const Route = "info"
+
+// Module returns the info registration.
+func Module() core.Module {
+	m := core.NewModule("info")
+	m.AddPage(Route, "info", func(ctx core.PageCtx, params map[string]string) core.Page {
+		return &page{theme: ctx.Theme}
+	})
+	return m
+}
+
+type page struct {
+	theme core.Theme
+	width int
+}
+
+func (p *page) Route() string { return Route }
+func (p *page) Title() string { return "about" }
+func (p *page) Init() tea.Cmd { return nil }
+
+func (p *page) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if size, ok := msg.(tea.WindowSizeMsg); ok {
+		p.width = size.Width
+	}
+	return p, nil
+}
+
+func (p *page) View() tea.View {
+	blocks := []string{
+		"veg tui — tracer bullet",
+		"core: contracts only, charm + stdlib",
+		"components: chrome, dialogs, palette",
+		"modules: home, agent, search, info",
+		"shell: the only model that returns a view",
+	}
+	lines := make([]string, 0, len(blocks))
+	for _, b := range blocks {
+		lines = append(lines, "  "+p.theme.Text().Render(b))
+	}
+	content := lipgloss.JoinVertical(lipgloss.Left,
+		p.theme.Heading().Render("layers"),
+		lipgloss.JoinVertical(lipgloss.Left, lines...),
+		"",
+		p.theme.Dim().Render(strings.Repeat("· ", 20)),
+	)
+	if p.width > 0 {
+		content = lipgloss.NewStyle().Width(p.width).MaxWidth(p.width).Render(content)
+	}
+	return tea.NewView(content)
+}

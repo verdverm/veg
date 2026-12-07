@@ -367,3 +367,50 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 - **Charm version pinning.** bubbletea v2.2.0 / bubbles v2.2.2 / lipgloss
   v2.1.1 as in go.mod; verify APIs against `.extern/charm/` sources when in
   doubt (per `docs/refs/charm/AGENTS.md`).
+
+---
+
+## 9. STATUS (read first)
+
+Branch `tui-refactor-b-1` @ `874f578`. Steps 1–8 landed: `pkg/tui/{core,shell,
+components,modules,app.go}` + `cmd/veg/cmd/tui.go` (~4k LoC). `go build ./...`
+and `go vet ./pkg/tui/...` clean. `pkg/agent/cmd/tui` untouched.
+
+**Left: steps 9–10 — zero tests exist** (no `_test.go`, no `testdata`). No §7
+criterion is verified. §3 drifted from the code; these notes win.
+
+Divergences (deliberate, don't revert):
+- Shell is its own package. `core` ← `components` ← `shell` ← `tuiapp`; modules
+  → core+components. Shell-in-core was an import cycle, and "core = charm +
+  stdlib only" is now literally true — that's what step 10's lint should assert.
+- No cursor tree-walk: `lipgloss.Layer` has no child list and `GetX/GetY` are
+  parent-relative. `core.Offsets` records absolute positions during frame
+  assembly instead. Never read geometry back off the compositor.
+- Two cursor interfaces: pages `CursorProvider`, dialogs `DialogCursor` (the
+  manager knows the centered offset). Open dialog wins.
+- `Command.Run` is a `tea.Cmd`. `chrome.Header/StatusBar` take a `width`.
+  Back/forward are alt-arrows only (bare arrows belong to pages).
+- Goldens: local `pkg/tui/internal/goldentest` (`Normalize` + `RequireEqual`,
+  `-update`) to avoid a go.mod require. `teatest` is confirmed absent — headless
+  tests use native program options.
+
+Fix before goldens: `chatPage.View()` and `infoPage.View()` call `relayout()` —
+mutation in View. Also a real bug: search registers `search/search` (no params)
+but reads `params["q"]`, so the query is always empty — register
+`search/search/:q` or drop it. `palette.SetSize` writes back to `m.maxFit`, so
+it can only shrink. `core/mock.go` is dead: it wants a `*tea.Program`, which is
+the `SetProgram` reach-back we're deleting — prefer a module-owned `tea.Cmd`.
+
+Resume:
+1. Step 10 first, cheapest and permanent: import-bound test via `go list -deps`
+   for `core` + `components/...` — no `pkg/agent`, dagger, cue, ADK, and never
+   `pkg/tui/shell` or `modules`. Whitelist charm.land/*, charmbracelet/x/ansi,
+   and charmbracelet's transitive leaves only.
+2. Pure-model tests: route table (all registered paths, params, unknown, dup),
+   key-scope conflicts (assert q/ctrl+k/ctrl+d don't fire when a page reports
+   `HasFocusedEditor()`), dialog open/toggle/esc/focus-restore, history trunc.
+   Drive `Update` with `tea.KeyPressMsg{Code: …}`.
+3. Content goldens at 60/80/120 for home, sessions, chat, info, search, search
+   query, notfound; `-update` → re-run plain → `-count=20` → `-race`.
+4. Headless program tests (assert the model from `p.Run()`) + a few byte goldens.
+
