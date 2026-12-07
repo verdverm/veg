@@ -369,10 +369,18 @@ type GitNumstat struct {
 
 // ParseGitNumstatZ parses NUL-separated `--numstat` output. Each record is
 // "added\tdeleted\tpath"; paths are raw, so they may contain tabs or newlines.
+//
+// Rename and copy entries emit two path fields in -z mode: the record after
+// the counts is empty, followed by the source path and the destination path
+// as separate NUL fields (e.g. `git mv a.md b.md` yields the records
+// "0\t0\t", "a.md", "b.md"). The empty record carries no counts of its own;
+// the counts belong to the rename pair and are reported once, on the merged
+// entry (binary renames report "-" and set Binary).
 func ParseGitNumstatZ(stdout string) ([]GitNumstat, error) {
 	records := splitZ(stdout)
 	out := make([]GitNumstat, 0, len(records))
-	for _, rec := range records {
+	for i := 0; i < len(records); i++ {
+		rec := records[i]
 		if rec == "" {
 			continue
 		}
@@ -390,6 +398,15 @@ func ParseGitNumstatZ(stdout string) ([]GitNumstat, error) {
 		}
 
 		n := GitNumstat{Path: path}
+		if path == "" {
+			// Rename/copy: the source and destination paths arrive as their
+			// own NUL fields after the counts record.
+			if i+2 >= len(records) {
+				return nil, fmt.Errorf("git numstat: rename record missing paths after %q", rec)
+			}
+			n.Path = records[i+2]
+			i += 2
+		}
 		if addedStr == "-" || deletedStr == "-" {
 			n.Binary = true
 			out = append(out, n)
