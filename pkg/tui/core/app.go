@@ -134,7 +134,7 @@ func (s *Shell) Forward() bool {
 }
 
 func (s *Shell) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, tea.RequestWindowSize)
+	return tea.RequestWindowSize
 }
 
 func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
