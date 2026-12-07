@@ -191,7 +191,8 @@ func (p *infoPage) Layers() []*lipgloss.Layer {
 	}
 }
 
+// View is side-effect free: relayout belongs to Update, and the shell renders
+// this page through Layers().
 func (p *infoPage) View() tea.View {
-	p.relayout()
 	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, p.renderTabs(), p.viewport.View()))
 }
