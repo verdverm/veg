@@ -86,6 +86,20 @@ func TestShellKeyScope(t *testing.T) {
 	}
 }
 
+func TestShellRetainsPagesAndForwardsCommands(t *testing.T) {
+	s := newTestShell(t, "stub/1")
+	first := s.ActivePage()
+	_, cmd := s.Update(tea.KeyPressMsg{Code: 'x'})
+	if cmd == nil {
+		t.Fatal("page command was not forwarded")
+	}
+	_, _ = s.Update(NavigateMsg{Path: "home"})
+	_, _ = s.Update(NavigateMsg{Path: "stub/1"})
+	if s.ActivePage() != first {
+		t.Fatal("page instance was not retained")
+	}
+}
+
 func TestThemeIsValue(t *testing.T) {
 	a := NewTheme(true)
 	b := NewTheme(false)

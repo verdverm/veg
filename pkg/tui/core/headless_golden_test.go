@@ -15,9 +15,11 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	final, _ := runHeadless(t, s, defaultHeadless(), sendSequence(
-		tea.KeyPressMsg{Code: 'j'}, // page-level key (ignored by stub)
-	))
+	final, _ := runHeadless(t, s, defaultHeadless(), func(p *tea.Program) {
+		p.Send(NavigateMsg{Path: "stub/mock-1"})
+		p.Send(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModAlt})
+		p.Send(tea.Quit())
+	})
 
 	// final model assertions: shell state after the real loop
 	if final.Path() != "home" {
@@ -50,7 +52,7 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 	}
 }
 
-// TestHeadlessPaletteNavigate: ctrl+space, filter, enter, esc -> navigated.
+// TestHeadlessPaletteNavigate: ctrl+space, filter, enter -> navigated.
 func TestHeadlessPaletteNavigate(t *testing.T) {
 	m := mockModule{}
 	s, err := NewShell(NewTheme(true), []Module{m}, "home")
@@ -63,7 +65,6 @@ func TestHeadlessPaletteNavigate(t *testing.T) {
 		tea.KeyPressMsg{Code: 's'},
 		tea.KeyPressMsg{Code: 't'},
 		tea.KeyPressMsg{Code: tea.KeyEnter},
-		tea.KeyPressMsg{Code: tea.KeyEsc}, // close, executing pending nav
 	))
 
 	if final.OpenDialogID() != "" {
@@ -82,10 +83,10 @@ func TestHeadlessGoldenHome(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, _ = runHeadless(t, s, defaultHeadless(), sendSequence())
+	final, _ := runHeadless(t, s, defaultHeadless(), sendSequence())
 	// Note: byte-level terminal output is renderer-version-sensitive; this
 	// golden pins the final rendered frame content via the model instead.
-	requireGolden(t, s.View().Content)
+	requireGolden(t, final.View().Content)
 }
 
 // TestHeadlessGoldenHelp pins the help overlay frame.
@@ -97,8 +98,8 @@ func TestHeadlessGoldenHelp(t *testing.T) {
 	}
 
 	ctrlQ := tea.KeyPressMsg{Code: '?', Mod: tea.ModCtrl}
-	_, _ = runHeadless(t, s, defaultHeadless(), sendSequence(ctrlQ))
-	requireGolden(t, s.View().Content)
+	final, _ := runHeadless(t, s, defaultHeadless(), sendSequence(ctrlQ))
+	requireGolden(t, final.View().Content)
 }
 
 // requireGolden compares stripped, normalized content against testdata.

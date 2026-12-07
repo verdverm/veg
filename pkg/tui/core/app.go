@@ -5,7 +5,6 @@ import (
 
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 )
 
 // Shell is the root tea.Model: it owns chrome (header/status), page routing,
@@ -23,12 +22,11 @@ type Shell struct {
 	active Page
 	path   string
 
-	dialogs     []DialogSpec
-	openDialog  Dialog
-	restorePage Page // page that was active before a dialog opened
+	dialogs      []DialogSpec
+	openDialog   Dialog
+	restoreFocus func()
 
-	dialogKeyID     map[string]string // toggle key -> dialog ID
-	pendingNavigate *PaletteItem      // set by the palette on accept
+	dialogKeyID map[string]string // toggle key -> dialog ID
 
 	history    []string
 	future     []string
@@ -54,9 +52,7 @@ func NewShell(theme Theme, modules []Module, initialPath string) (*Shell, error)
 	}
 	r.SetNotFound(func(params map[string]string) Page { return NewNotFound(params) })
 
-	// shell-owned dialogs: aggregated help (ctrl+?) and the palette
-	// (ctrl+space; registered without a spec key so the keyScope
-	// ctrl+space special-case owns opening it)
+	// shell-owned dialogs: aggregated help and navigation palette.
 	s.RegisterDialog(DialogSpec{
 		ID:  "help",
 		Key: "ctrl+?",
@@ -65,7 +61,8 @@ func NewShell(theme Theme, modules []Module, initialPath string) (*Shell, error)
 		},
 	})
 	s.RegisterDialog(DialogSpec{
-		ID: "palette",
+		ID:  "palette",
+		Key: "ctrl+space",
 		Factory: func(sh *Shell) Dialog {
 			return NewPaletteDialog(sh)
 		},
@@ -87,19 +84,25 @@ func (s *Shell) Path() string { return s.path }
 // instance so its state survives navigation. History entries are pushed for
 // user-initiated navigation only.
 func (s *Shell) navigate(path string) error {
-	page, _, err := s.router.Resolve(path)
-	if err != nil {
-		return err
-	}
 	path = strings.Trim(path, "/")
 	if path == "" {
 		path = "home"
 	}
-	s.pages[path] = page
+	page := s.pages[path]
+	if page == nil {
+		var err error
+		page, _, err = s.router.Resolve(path)
+		if err != nil {
+			return err
+		}
+		s.pages[path] = page
+	}
 	s.active = page
 	s.path = path
 	if !s.navigating {
-		s.history = append(s.history, path)
+		if len(s.history) == 0 || s.history[len(s.history)-1] != path {
+			s.history = append(s.history, path)
+		}
 		s.future = nil
 	}
 	return nil
@@ -115,9 +118,8 @@ func (s *Shell) Back() bool {
 	s.history = s.history[:len(s.history)-1]
 	s.future = append(s.future, cur)
 	s.navigating = true
-	err := s.navigate(prev)
-	s.navigating = false
-	return err == nil
+	defer func() { s.navigating = false }()
+	return s.navigate(prev) == nil
 }
 
 // Forward goes one entry forward in the future stack.
@@ -128,9 +130,8 @@ func (s *Shell) Forward() bool {
 	next := s.future[len(s.future)-1]
 	s.future = s.future[:len(s.future)-1]
 	s.navigating = true
-	err := s.navigate(next)
-	s.navigating = false
-	return err == nil
+	defer func() { s.navigating = false }()
+	return s.navigate(next) == nil
 }
 
 func (s *Shell) Init() tea.Cmd {
@@ -141,27 +142,34 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		s.width, s.height = msg.Width, msg.Height
-		if s.active != nil {
-			s.active.Update(msg)
+		cmd := s.updateActive(msg)
+		if s.openDialog != nil {
+			_, dialogCmd := s.openDialog.Update(msg)
+			cmd = tea.Batch(cmd, dialogCmd)
 		}
+		return s, cmd
 
 	case tea.BackgroundColorMsg:
 		s.theme = NewTheme(msg.IsDark())
 
 	case LayerHitMsg:
-		// Consume-all parity: while a dialog is open, mouse events outside its
-		// layer are dropped.
-		if s.openDialog != nil && msg.ID != "overlay."+s.openDialog.ID() {
-			return s, nil
+		// While a dialog is open, only its overlay receives pointer events.
+		if s.openDialog != nil {
+			if msg.ID != "overlay."+s.openDialog.ID() {
+				return s, nil
+			}
+			_, cmd := s.openDialog.Update(msg)
+			return s, cmd
 		}
 		if mh, ok := s.active.(mouseHandler); ok {
 			return s, mh.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
 		}
+		return s, nil
 
 	case NavigateMsg:
-		if err := s.navigate(msg.Path); err != nil {
-			// fall through: keep current page; route errors surface via Resolve
-		}
+		s.closeDialog()
+		_ = s.navigate(msg.Path)
+		return s, nil
 
 	case tea.KeyPressMsg:
 		// 1. dialog open: dialog consumes everything (incl. quit-with-esc;
@@ -170,24 +178,14 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			scope := s.dialogKeyScope(msg)
 			switch scope {
 			case scopeCloseDialog:
-				s.CloseDialog()
-				s.restoreFocus()
-				// the palette may have accepted a navigation entry
-				if s.pendingNavigate != nil {
-					item := *s.pendingNavigate
-					s.pendingNavigate = nil
-					if item.Path != "" {
-						_ = s.navigate(item.Path)
-						return s, nil
-					}
-				}
+				s.closeDialog()
 				return s, nil
 			case scopeQuit:
 				return s, tea.Quit
 			}
-			// everything else goes to the dialog
-			s.openDialog.Update(msg)
-			return s, nil
+			// Everything else goes to the dialog, including its returned commands.
+			_, cmd := s.openDialog.Update(msg)
+			return s, cmd
 		}
 
 		scope := s.keyScope(msg)
@@ -203,27 +201,23 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			_ = s.Forward()
 		case scopeOpenDialog:
 			s.OpenDialog(s.dialogKeyID[msg.String()])
-			s.suspendFocus()
 			return s, nil
 		}
-		s.active.Update(msg)
+		return s, s.updateActive(msg)
 	}
 	return s, nil
 }
 
-// suspendFocus records the active page before a dialog opens so keyboard
-// focus can be restored on close.
-func (s *Shell) suspendFocus() {
-	s.restorePage = s.active
-}
-
-// restoreFocus returns keyboard focus to the page that had it before the
-// dialog opened.
-func (s *Shell) restoreFocus() {
-	if s.restorePage != nil {
-		s.active = s.restorePage
+func (s *Shell) updateActive(msg tea.Msg) tea.Cmd {
+	if s.active == nil {
+		return nil
 	}
-	s.restorePage = nil
+	model, cmd := s.active.Update(msg)
+	if page, ok := model.(Page); ok {
+		s.active = page
+		s.pages[s.path] = page
+	}
+	return cmd
 }
 
 type keyScopeKind int
@@ -261,29 +255,21 @@ func (s *Shell) routeItems() []PaletteItem {
 	for _, pattern := range s.router.Patterns() {
 		path := strings.ReplaceAll(pattern, ":sid", "mock-1")
 		path = strings.ReplaceAll(path, ":id", "mock-1")
-		label := strings.Title(strings.ReplaceAll(strings.Trim(path, "/"), "/", " "))
+		label := strings.ReplaceAll(strings.Trim(path, "/"), "/", " ")
 		items = append(items, PaletteItem{Label: label, Path: path})
 	}
 	return items
 }
 
 // keyScope implements the fixed input order: dialogs > focused editor >
-// page > global. Editor-owned keys skip global bindings entirely; ctrl+space
-// is editor-safe and always available. ctrl+space maps to the palette even
-// though it has no DialogSpec.Key.
+// page > global. Only explicitly editor-safe bindings precede the editor.
 func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
-	// dialog toggle keys are global and safe everywhere
+	// Help and the palette are safe everywhere.
 	for _, spec := range s.dialogs {
 		if spec.Key != "" && spec.Key == msg.String() {
 			return scopeOpenDialog
 		}
 	}
-	// ctrl+space never conflicts with a text editor: always opens the palette
-	if msg.String() == "ctrl+space" {
-		s.dialogKeyID["ctrl+space"] = "palette"
-		return scopeOpenDialog
-	}
-
 	switch msg.String() {
 	case "ctrl+c":
 		return scopeQuit
@@ -293,9 +279,17 @@ func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
 			return scopeQuit
 		}
 	case "alt+left":
-		return scopeBack
+		if !s.hasFocusedEditor() {
+			return scopeBack
+		}
 	case "alt+right":
-		return scopeForward
+		if !s.hasFocusedEditor() {
+			return scopeForward
+		}
+	case "q":
+		if !s.hasFocusedEditor() {
+			return scopeQuit
+		}
 	case "esc":
 		if s.path != "home" {
 			return scopeBack
@@ -326,24 +320,19 @@ func (s *Shell) View() tea.View {
 		pageH = 0
 	}
 
-	var pageLayer *lipgloss.Layer
+	pageLayers := []*lipgloss.Layer{}
 	if lc, ok := s.active.(layerContributor); ok {
-		layers := lc.Layers(width, pageH)
-		if len(layers) > 0 {
-			pageLayer = layers[0]
-		}
+		pageLayers = lc.Layers(width, pageH)
 	}
-	if pageLayer == nil {
-		pageLayer = lipgloss.NewLayer(s.active.View().Content).
-			ID("page." + s.path + ".main").Y(headerH)
+	if len(pageLayers) == 0 {
+		pageLayers = append(pageLayers, lipgloss.NewLayer(s.active.View().Content).
+			ID("page."+s.path+".main").Y(headerH))
 	}
 
 	root := lipgloss.NewLayer(strings.Repeat(" ", width)).ID("root")
-	root.AddLayers(
-		lipgloss.NewLayer(header).ID("chrome.header"),
-		pageLayer,
-		lipgloss.NewLayer(status).ID("chrome.status").Y(headerH+pageH),
-	)
+	root.AddLayers(lipgloss.NewLayer(header).ID("chrome.header"))
+	root.AddLayers(pageLayers...)
+	root.AddLayers(lipgloss.NewLayer(status).ID("chrome.status").Y(headerH + pageH))
 
 	// overlay: an open dialog renders centered on top, consuming all input.
 	if s.openDialog != nil {
@@ -455,10 +444,4 @@ func (s *Shell) renderStatus(width int) string {
 		pad = 1
 	}
 	return s.theme.Status().Width(width).Render(left + strings.Repeat(" ", pad) + hints)
-}
-
-// strip is a small helper for tests (kept next to the frame code so golden
-// tests and shell share one normalization path).
-func strip(s string) string {
-	return ansi.Strip(s)
 }

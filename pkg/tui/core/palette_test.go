@@ -10,18 +10,14 @@ import (
 
 func TestPaletteFilterAndNavigate(t *testing.T) {
 	s := newTestShell(t, "home")
-
-	// open the palette
 	_, _ = s.Update(tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 	if s.OpenDialogID() != "palette" {
 		t.Fatalf("palette not open: %q", s.OpenDialogID())
 	}
 
-	// type a filter that matches "stub" but not "home"
 	for _, r := range "stub/m" {
 		_, _ = s.Update(tea.KeyPressMsg{Code: r})
 	}
-
 	pal := s.openDialog.(*PaletteDialog)
 	if len(pal.matches) == 0 {
 		t.Fatal("no matches for 'stub'")
@@ -32,19 +28,26 @@ func TestPaletteFilterAndNavigate(t *testing.T) {
 		}
 	}
 
-	// enter accepts -> pendingNavigate set
-	_, _ = s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if s.pendingNavigate == nil {
-		t.Fatal("enter did not select an item")
+	_, cmd := s.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("enter did not produce a navigation command")
 	}
+	if _, ok := cmd().(NavigateMsg); !ok {
+		t.Fatalf("command returned %T, want NavigateMsg", cmd())
+	}
+	_, _ = s.Update(NavigateMsg{Path: "stub/mock-1"})
+	if s.OpenDialogID() != "" || s.Path() != "stub/mock-1" {
+		t.Errorf("dialog/path = %q/%q", s.OpenDialogID(), s.Path())
+	}
+}
 
-	// esc closes the dialog and executes the navigation
-	_, _ = s.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+func TestPaletteToggle(t *testing.T) {
+	s := newTestShell(t, "home")
+	key := tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl}
+	_, _ = s.Update(key)
+	_, _ = s.Update(key)
 	if s.OpenDialogID() != "" {
-		t.Fatal("palette did not close")
-	}
-	if s.Path() != "stub/mock-1" {
-		t.Errorf("navigate after accept: path = %q", s.Path())
+		t.Errorf("ctrl+space did not close palette")
 	}
 }
 
@@ -58,8 +61,7 @@ func TestPaletteNoMatches(t *testing.T) {
 	if len(pal.matches) != 0 {
 		t.Fatalf("matches = %d, want 0", len(pal.matches))
 	}
-	v := pal.View()
-	if !strings.Contains(ansi.Strip(v.Content), "no matches") {
+	if !strings.Contains(ansi.Strip(pal.View().Content), "no matches") {
 		t.Error("no-matches hint missing")
 	}
 }
@@ -68,8 +70,6 @@ func TestPaletteNavigation(t *testing.T) {
 	s := newTestShell(t, "home")
 	_, _ = s.Update(tea.KeyPressMsg{Code: ' ', Mod: tea.ModCtrl})
 	pal := s.openDialog.(*PaletteDialog)
-
-	// down arrow moves selection
 	before := pal.sel
 	_, _ = s.Update(tea.KeyPressMsg{Code: tea.KeyDown})
 	if pal.sel != before+1 {
@@ -82,13 +82,21 @@ func TestPaletteNavigation(t *testing.T) {
 }
 
 func TestFuzzyMatch(t *testing.T) {
-	if !fuzzyMatch("Home Navigation (home)", "hom") {
-		t.Error("subsequence match failed")
-	}
-	if !fuzzyMatch("Stub Mock-1 (stub/mock-1)", "smk") {
-		t.Error("interleaved match failed")
-	}
-	if fuzzyMatch("home", "hx") {
-		t.Error("non-matching query accepted")
+	for _, test := range []struct {
+		target, query string
+		want          bool
+	}{
+		{"Home Navigation (home)", "hom", true},
+		{"Stub Mock-1 (stub/mock-1)", "smk", true},
+		{"home", "hx", false},
+		{"héllo", "é", true},
+		{"héllo", "hé", true},
+		{"héllo", "éh", false},
+		{"", "x", false},
+		{"", "", true},
+	} {
+		if got := fuzzyMatch(test.target, test.query); got != test.want {
+			t.Errorf("fuzzyMatch(%q, %q) = %v, want %v", test.target, test.query, got, test.want)
+		}
 	}
 }

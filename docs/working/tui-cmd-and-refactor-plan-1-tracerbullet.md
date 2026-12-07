@@ -22,10 +22,12 @@ source of truth for where things stand.
 
 ### Where we are
 
-Steps **1–9 of §5 are implemented, tested, and committed** on branch
-`tui-refactor-a-1` (last commit `6fc0acf`, pushed to origin). `veg tui` runs
-for real: shell + chrome + routing + dialogs + palette + history + mock
-modules. `veg agent` / `pkg/agent` untouched throughout.
+Steps **1–10 of §5 are implemented and tested** on branch
+`tui-refactor-a-1`. `veg tui` runs for real: shell + chrome + retained-page
+routing + dialogs + palette + history + mock modules. `veg agent` /
+`pkg/agent` untouched throughout. Navigation now uses forwarded `tea.Cmd`s:
+Enter in the session table opens chat, and Enter in the palette navigates and
+closes immediately.
 
 Branch commit history (one commit per step):
 
@@ -50,7 +52,7 @@ core/
   keymap.go    EditorKeys table (bubbles textarea v2), focusedEditor capability
   app.go       the Shell: frame, chrome, overlays, key scopes, history
   dialog.go    Dialog/DialogSpec/HelpDialog (ctrl+?) + registry on Shell
-  palette.go   PaletteDialog (ctrl+space), fuzzy filter, pendingNavigate
+  palette.go   PaletteDialog (ctrl+space), fuzzy filter, NavigateMsg
   notfound.go  shell-owned fallback page
   mock.go      SessionsService seam + lorem fixtures + ActivityEvent (unused)
   run.go       composition-root entrypoint (tea.NewProgram + Run)
@@ -92,34 +94,35 @@ Key design facts the next agent must respect (learned the hard way):
   workflow, palette navigate workflow; content goldens for home + help
   frames (testdata/*.golden, refresh with `go test -update`).
 - **Deliberately deferred**: terminal-byte goldens (renderer-brittle, low
-  value until the look is settled), and step 10 (import-direction lint).
+  value until the look is settled).
 
-### Step 10 — what it is (the only remaining work in this phase)
+### Manual verification
 
-A small test in `pkg/tui/core` that parses the Go imports of every file in
-`pkg/tui/core` (and later `components/`) and fails if any file imports a
-domain package (`github.com/verdverm/veg/pkg/agent`, CUE, Dagger, ADK —
-anything beyond Charm + stdlib + the veg tui packages themselves). The
-convention currently holds only by discipline; the test makes it permanent.
-Rough shape: filepath.Walk the package dir, go/parser each file, walk the
-File.Imports, check `strings.Contains(path, "pkg/agent")` (and friends),
-t.Error if found. ~30 lines + a happy-path assertion. Also worth adding:
-a `components/` dir doesn't exist yet; the lint should tolerate its absence.
+```sh
+go build -o /tmp/veg-tui ./cmd/veg
+/tmp/veg-tui tui
+# or open a deep link directly:
+/tmp/veg-tui tui agent/sessions
+```
 
-### Known gaps / next after step 10
+- `ctrl+space`: palette; type to filter, arrows to select, Enter to navigate.
+- `↑/↓` or `j/k`: session selection; Enter opens the selected chat.
+- `esc` / `alt+left`: back; `alt+right`: forward.
+- `ctrl+?`: aggregated help; Esc or the same key closes it.
+- `q`, `ctrl+d`, or `ctrl+c`: quit outside a focused editor.
 
-- End of phase: update §7 acceptance criteria (all but terminal-byte
-  goldens are satisfiable today), then the phase-2 conversation (real
-  services, `$` commands, porting pkg/agent/cmd/tui per report C).
+Visual verification in a real terminal is still required; headless tests do
+not establish that the layout is aesthetically correct.
+
+### Remaining cleanup
+
 - `ActivityEvent` / mock-event producer in core/mock.go is defined but not
   wired (no producer, no revision-tag race test). The plan's §3.7 describes
   the intent.
-- A stray untracked `veg` binary exists at repo root from `go install`; do
-  not commit it (consider adding to .gitignore).
 - `components/` directory from the plan's layout is unimplemented (chrome/
   dialogs/palette live in core for now); acceptable, note it if splitting.
-- Visual verification (does it *look* right) has never happened — needs a
-  human running `veg tui` in a real terminal.
+- Per-page goldens at narrow/normal/wide widths and terminal-byte goldens
+  remain deferred.
 
 ### How to get going
 
@@ -128,7 +131,7 @@ cd ~/verdverm/veg
 git checkout tui-refactor-a-1
 git pull
 go build ./cmd/veg && go test ./pkg/tui/...   # expect green
-# then implement step 10 above, commit as 'tui: step 10 — import-direction lint'
+# then run /tmp/veg-tui tui and verify the UI in a real terminal
 ```
 
 Reference docs: docs/refs/charm/*.md (bubbletea/lipgloss/testing APIs are
@@ -410,7 +413,7 @@ revision tags.
 | 7 | ✅ modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide (golden files land with step 9 harness) |
 | 8 | ✅ back/forward + status-bar contributions + status items | router history, status fold |
 | 9 | ✅ headless program harness (per `tui-testing.md` §5 helper shape) + content goldens (terminal-byte goldens deliberately deferred: renderer-sensitive) | nav workflow, dialog workflow, race runs |
-| 10 | import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
+| 10 | ✅ import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
 
 Deliberately not in this phase: real services, `$` commands, streaming,
 transcript caching, optimistic prompts, autocomplete, multi-session stores,
