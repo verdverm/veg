@@ -21,15 +21,14 @@ import (
 	"google.golang.org/adk/v2/session"
 )
 
-// Two independent session values for the same stored session, used like the
-// runner and mid-turn project-context injection do: the runner appends through
-// its value while injection fetches its own via Get and appends through that.
+// Two service callers use the same stored session like the runner and
+// mid-turn project-context injection do.
 //
-// This reproduces the stale-session failure described in
+// This is a regression test for the stale-session failure described in
 // docs/working/branch-review-fix-session-zero-timestamp.md §2: the injection
-// appends advance storage UpdateTime past the runner's cached updatedAt, and
-// the runner's next append is rejected.
-func Test_databaseService_AppendEvent_TwoWritersPoisonRunnerSession(t *testing.T) {
+// appends must advance the one canonical updatedAt rather than leaving the
+// runner's reference stale.
+func Test_databaseService_AppendEvent_TwoWritersShareCanonicalSession(t *testing.T) {
 	s := emptyService(t)
 	ctx := t.Context()
 
@@ -59,6 +58,9 @@ func Test_databaseService_AppendEvent_TwoWritersPoisonRunnerSession(t *testing.T
 		t.Fatalf("Get (injection) failed: %v", err)
 	}
 	injectionSession := got.Session
+	if injectionSession != runnerSession {
+		t.Fatal("Get returned a duplicate mutable session instead of the canonical session")
+	}
 	for i, id := range []string{"inject-1", "inject-2"} {
 		if err := s.AppendEvent(ctx, injectionSession, event(base.Add(time.Duration(i+1)*time.Millisecond), id)); err != nil {
 			t.Fatalf("injection append %s: %v", id, err)
@@ -69,5 +71,8 @@ func Test_databaseService_AppendEvent_TwoWritersPoisonRunnerSession(t *testing.T
 	err = s.AppendEvent(ctx, runnerSession, event(base.Add(3*time.Millisecond), "runner-2"))
 	if err != nil {
 		t.Fatalf("runner append 2 poisoned by out-of-band appends: %v", err)
+	}
+	if got := runnerSession.Events().Len(); got != 4 {
+		t.Fatalf("canonical history has %d events, want 4", got)
 	}
 }

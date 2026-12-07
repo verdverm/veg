@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/google/uuid"
 	"google.golang.org/genai"
@@ -31,8 +33,18 @@ import (
 )
 
 // databaseService is an database implementation of sessionService.Service.
+// It owns one canonical localSession for each composite session key.
+type sessionKey struct {
+	appName   string
+	userID    string
+	sessionID string
+}
+
 type databaseService struct {
 	db *gorm.DB
+
+	mu       sync.Mutex
+	sessions map[sessionKey]*localSession
 }
 
 // NewSessionService creates a new [session.Service] implementation that uses a
@@ -48,7 +60,7 @@ func NewSessionService(dialector gorm.Dialector, opts ...gorm.Option) (session.S
 	if err != nil {
 		return nil, fmt.Errorf("error creating database session service: %w", err)
 	}
-	return &databaseService{db: db}, nil
+	return &databaseService{db: db, sessions: make(map[sessionKey]*localSession)}, nil
 }
 
 // NewSessionServiceGorm creates a new [session.Service] implementation that uses a
@@ -59,7 +71,7 @@ func NewSessionService(dialector gorm.Dialector, opts ...gorm.Option) (session.S
 //
 // It returns the new [session.Service]. Error is always nil, but may be used in the future.
 func NewSessionServiceGorm(db *gorm.DB) (session.Service, error) {
-	return &databaseService{db: db}, nil
+	return &databaseService{db: db, sessions: make(map[sessionKey]*localSession)}, nil
 }
 
 // AutoMigrate runs the GORM auto-migration tool to ensure the database schema
@@ -78,6 +90,59 @@ func AutoMigrate(service session.Service) error {
 		return fmt.Errorf("auto migrate failed: %w", err)
 	}
 	return nil
+}
+
+func (s *databaseService) canonical(appName, userID, sessionID string) *localSession {
+	key := sessionKey{appName: appName, userID: userID, sessionID: sessionID}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if sess := s.sessions[key]; sess != nil {
+		return sess
+	}
+	sess := &localSession{appName: appName, userID: userID, sessionID: sessionID}
+	if s.sessions == nil {
+		s.sessions = make(map[sessionKey]*localSession)
+	}
+	s.sessions[key] = sess
+	return sess
+}
+
+func (s *databaseService) canonicalFor(sess session.Session) (*localSession, bool) {
+	if view, ok := sess.(*sessionView); ok {
+		return view.core, true
+	}
+	local, ok := sess.(*localSession)
+	return local, ok
+}
+
+// lockCanonical locks a session for an operation. An externally constructed
+// session retains its own optimistic-concurrency token, but shares the
+// canonical session's operation lock. Locks are ordered by address.
+func (s *databaseService) lockCanonical(sess *localSession) (unlock func()) {
+	canonical := s.canonical(sess.appName, sess.userID, sess.sessionID)
+	if canonical == sess {
+		sess.opMu.Lock()
+		return sess.opMu.Unlock
+	}
+	first, second := canonical, sess
+	if uintptr(unsafe.Pointer(second)) < uintptr(unsafe.Pointer(first)) {
+		first, second = second, first
+	}
+	first.opMu.Lock()
+	second.opMu.Lock()
+	return func() {
+		second.opMu.Unlock()
+		first.opMu.Unlock()
+	}
+}
+
+func (s *databaseService) invalidate(appName, userID, sessionID string, expected *localSession) {
+	key := sessionKey{appName: appName, userID: userID, sessionID: sessionID}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessions[key] == expected {
+		delete(s.sessions, key)
+	}
 }
 
 func filterMap(m map[string]any) map[string]any {
@@ -121,13 +186,10 @@ func (s *databaseService) Create(ctx context.Context, req *session.CreateRequest
 		stateMap = make(map[string]any)
 	}
 	now := time.Now().UTC()
-	val := &localSession{
-		appName:   req.AppName,
-		userID:    req.UserID,
-		sessionID: sessionID,
-		state:     stateMap,
-		updatedAt: now,
-	}
+	val := s.canonical(req.AppName, req.UserID, sessionID)
+	val.opMu.Lock()
+	defer val.opMu.Unlock()
+	val.replace(stateMap, nil, now)
 	createdSession, err := createStorageSession(val)
 	if err != nil {
 		return nil, err
@@ -166,8 +228,7 @@ func (s *databaseService) Create(ctx context.Context, req *session.CreateRequest
 			return fmt.Errorf("error creating session on database: %w", err)
 		}
 
-		val.state = mergeStates(storageApp.State, storageUser.State, sessionState)
-		val.updatedAt = createdSession.UpdateTime.UTC()
+		val.replace(mergeStates(storageApp.State, storageUser.State, sessionState), nil, createdSession.UpdateTime.UTC())
 		return nil
 	})
 	if err != nil {
@@ -186,6 +247,10 @@ func (s *databaseService) Get(ctx context.Context, req *session.GetRequest) (*se
 	if appName == "" || userID == "" || sessionID == "" {
 		return nil, fmt.Errorf("app_name, user_id, session_id are required, got app_name: %q, user_id: %q, session_id: %q", appName, userID, sessionID)
 	}
+
+	responseSession := s.canonical(appName, userID, sessionID)
+	responseSession.opMu.Lock()
+	defer responseSession.opMu.Unlock()
 
 	var foundSession storageSession
 	result := s.db.WithContext(ctx).
@@ -209,17 +274,7 @@ func (s *databaseService) Get(ctx context.Context, req *session.GetRequest) (*se
 		Where("user_id = ?", userID).
 		Where("session_id = ?", sessionID)
 
-	// Apply conditional filters from the request
-	if !req.After.IsZero() {
-		eventQuery = eventQuery.Where("timestamp >= ?", req.After)
-	}
-
-	// Order by timestamp DESC to get the most recent events when limiting
 	eventQuery = eventQuery.Order("timestamp DESC")
-
-	if req.NumRecentEvents > 0 {
-		eventQuery = eventQuery.Limit(req.NumRecentEvents)
-	}
 
 	var storageEvents []storageEvent
 	if err := eventQuery.Find(&storageEvents).Error; err != nil {
@@ -237,12 +292,6 @@ func (s *databaseService) Get(ctx context.Context, req *session.GetRequest) (*se
 		return nil, fmt.Errorf("error on get session: %w", err)
 	}
 
-	responseSession, err := createSessionFromStorageSession(&foundSession)
-	responseSession.state = mergeStates(storageApp.State, storageUser.State, responseSession.state)
-	if err != nil {
-		return nil, fmt.Errorf("failed to map storage object: %w", err)
-	}
-
 	// We fetched in DESC order to get the most recent ones (due to LIMIT).
 	// Now we reverse them to be in chronological ASC order for the response.
 	// Convert storage events to response events
@@ -254,10 +303,18 @@ func (s *databaseService) Get(ctx context.Context, req *session.GetRequest) (*se
 		}
 		responseEvents = append(responseEvents, evt)
 	}
-	responseSession.events = responseEvents
+	responseSession.replace(
+		mergeStates(storageApp.State, storageUser.State, foundSession.State),
+		responseEvents,
+		foundSession.UpdateTime.UTC(),
+	)
+	var resultSession session.Session = responseSession
+	if !req.After.IsZero() || req.NumRecentEvents > 0 {
+		resultSession = &sessionView{core: responseSession, after: req.After, numRecentEvents: req.NumRecentEvents}
+	}
 
 	return &session.GetResponse{
-		Session: responseSession,
+		Session: resultSession,
 	}, nil
 }
 
@@ -315,18 +372,14 @@ func (s *databaseService) List(ctx context.Context, req *session.ListRequest) (*
 	// Create response sessions, transform the storageSessions into
 	responseSessions := make([]session.Session, 0, len(foundSessions))
 	for _, storage := range foundSessions {
-		s := storage
-		sess, err := createSessionFromStorageSession(&s)
-		if err != nil {
-			// If we encounter a single mapping error, we fail the whole request.
-			return nil, fmt.Errorf("failed to map storage object for session %s: %w", s.ID, err)
-		}
-
+		sess := s.canonical(storage.AppName, storage.UserID, storage.ID)
+		sess.opMu.Lock()
 		userState, ok := userStates[sess.UserID()]
 		if !ok {
-			userState = &storageUserState{AppName: appName, UserID: userID, State: make(map[string]any)}
+			userState = &storageUserState{AppName: appName, UserID: storage.UserID, State: make(map[string]any)}
 		}
-		sess.state = mergeStates(storageApp.State, userState.State, sess.state)
+		sess.replace(mergeStates(storageApp.State, userState.State, storage.State), sess.EventsSnapshot(), storage.UpdateTime.UTC())
+		sess.opMu.Unlock()
 		responseSessions = append(responseSessions, sess)
 	}
 
@@ -393,15 +446,14 @@ func (s *databaseService) ListSessionSummaries(ctx context.Context, req *session
 	summaries := make([]SessionSummary, 0, len(rows))
 	for i := range rows {
 		row := &rows[i]
-		sess, err := createSessionFromStorageSession(&row.Storage)
-		if err != nil {
-			return nil, fmt.Errorf("failed to map storage object for session %s: %w", row.Storage.ID, err)
-		}
+		sess := s.canonical(row.Storage.AppName, row.Storage.UserID, row.Storage.ID)
+		sess.opMu.Lock()
 		userState, ok := userStates[sess.UserID()]
 		if !ok {
-			userState = &storageUserState{AppName: appName, UserID: userID, State: make(map[string]any)}
+			userState = &storageUserState{AppName: appName, UserID: row.Storage.UserID, State: make(map[string]any)}
 		}
-		sess.state = mergeStates(storageApp.State, userState.State, sess.state)
+		sess.replace(mergeStates(storageApp.State, userState.State, row.Storage.State), sess.EventsSnapshot(), row.Storage.UpdateTime.UTC())
+		sess.opMu.Unlock()
 		summaries = append(summaries, SessionSummary{Session: sess, EventCount: row.EventCount, PromptCount: row.PromptCount})
 	}
 	return summaries, nil
@@ -414,7 +466,10 @@ func (s *databaseService) Delete(ctx context.Context, req *session.DeleteRequest
 		return fmt.Errorf("app_name, user_id, session_id are required, got app_name: %q, user_id: %q, session_id: %q", appName, userID, sessionID)
 	}
 
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	canonical := s.canonical(req.AppName, req.UserID, req.SessionID)
+	canonical.opMu.Lock()
+	defer canonical.opMu.Unlock()
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		target := &storageSession{}
 
 		result := tx.Where(&storageSession{
@@ -429,6 +484,10 @@ func (s *databaseService) Delete(ctx context.Context, req *session.DeleteRequest
 
 		return nil // Returning nil commits the transaction
 	})
+	if err == nil {
+		s.invalidate(req.AppName, req.UserID, req.SessionID, canonical)
+	}
+	return err
 }
 
 // Clone returns a copy of this session with a new ID
@@ -438,7 +497,9 @@ func (s *databaseService) Clone(ctx context.Context, sess session.Session) (sess
 	}
 
 	newSessionID := uuid.NewString()
-	var newSess *localSession
+	newSess := s.canonical(sess.AppName(), sess.UserID(), newSessionID)
+	newSess.opMu.Lock()
+	defer newSess.opMu.Unlock()
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 1. Fetch original storage session
@@ -508,14 +569,6 @@ func (s *databaseService) Clone(ctx context.Context, sess session.Session) (sess
 			return err
 		}
 
-		newSess = &localSession{
-			appName:   sess.AppName(),
-			userID:    sess.UserID(),
-			sessionID: newSessionID,
-			state:     mergeStates(storageApp.State, storageUser.State, newStorageSess.State),
-			updatedAt: newStorageSess.UpdateTime,
-		}
-
 		sessEvents := make([]*session.Event, len(newEvents))
 		for i := range newEvents {
 			// use pointer to element in slice
@@ -525,7 +578,11 @@ func (s *databaseService) Clone(ctx context.Context, sess session.Session) (sess
 			}
 			sessEvents[i] = evt
 		}
-		newSess.events = sessEvents
+		newSess.replace(
+			mergeStates(storageApp.State, storageUser.State, newStorageSess.State),
+			sessEvents,
+			newStorageSess.UpdateTime,
+		)
 
 		return nil
 	})
@@ -542,7 +599,14 @@ func (s *databaseService) Splice(ctx context.Context, sess session.Session, star
 		return nil, fmt.Errorf("session is nil")
 	}
 
-	var updatedSession *localSession
+	canonical, ok := s.canonicalFor(sess)
+	if !ok {
+		return nil, fmt.Errorf("unexpected session type %T", sess)
+	}
+	unlock := s.lockCanonical(canonical)
+	defer unlock()
+	sess = canonical
+	updatedSession := canonical
 
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Fetch existing events ordered by timestamp
@@ -628,14 +692,6 @@ func (s *databaseService) Splice(ctx context.Context, sess session.Session, star
 			return fmt.Errorf("%w: session not found, cannot splice", session.ErrNotFound)
 		}
 
-		updatedSession = &localSession{
-			appName:   sess.AppName(),
-			userID:    sess.UserID(),
-			sessionID: sess.ID(),
-			state:     mergeStates(storageApp.State, storageUser.State, finalStorageSess.State),
-			updatedAt: finalStorageSess.UpdateTime,
-		}
-
 		// Fetch all events again
 		var finalEvents []storageEvent
 		if err := tx.Where("app_name = ? AND user_id = ? AND session_id = ?", sess.AppName(), sess.UserID(), sess.ID()).Order("timestamp ASC").Find(&finalEvents).Error; err != nil {
@@ -650,7 +706,11 @@ func (s *databaseService) Splice(ctx context.Context, sess session.Session, star
 			}
 			sessEvents[i] = evt
 		}
-		updatedSession.events = sessEvents
+		updatedSession.replace(
+			mergeStates(storageApp.State, storageUser.State, finalStorageSess.State),
+			sessEvents,
+			finalStorageSess.UpdateTime,
+		)
 
 		return nil
 	})
@@ -683,10 +743,12 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 	// Trim temp state before persisting
 	event = trimTempDeltaState(event)
 
-	sess, ok := curSession.(*localSession)
+	sess, ok := s.canonicalFor(curSession)
 	if !ok {
-		return fmt.Errorf("unexpected session type %T", sess)
+		return fmt.Errorf("unexpected session type %T", curSession)
 	}
+	unlock := s.lockCanonical(sess)
+	defer unlock()
 
 	// Assign an ID on the caller's event when it arrived without one: an
 	// event built as a struct literal never passes through session.NewEvent,
@@ -722,10 +784,13 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 			return fmt.Errorf("%w: %q, cannot apply event, storageSess has empty ID", session.ErrNotFound, sess.ID())
 		}
 
-		// Ensure the session object is not stale.
-		// We use UnixMicro() for microsecond-level precision, matching the Python code.
+		// Both the optimistic-concurrency check and this update run under the
+		// session operation lock; no separate mutable timestamp copy exists for
+		// sessions returned by this service.
+		sess.mu.RLock()
 		storageUpdateTime := storageSess.UpdateTime.UnixMicro()
 		sessionUpdateTime := sess.updatedAt.UnixMicro()
+		sess.mu.RUnlock()
 		if storageUpdateTime > sessionUpdateTime {
 			return fmt.Errorf(
 				"stale session error: last update time from request (%s) is older than in database (%s)",
@@ -868,7 +933,9 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 			return fmt.Errorf("failed to save session state: %w", err)
 		}
 
+		sess.mu.Lock()
 		sess.updatedAt = storageSess.UpdateTime
+		sess.mu.Unlock()
 
 		return nil // Returning nil commits the transaction.
 	})

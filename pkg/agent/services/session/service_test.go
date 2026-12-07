@@ -352,7 +352,7 @@ func Test_databaseService_Get(t *testing.T) {
 			if tt.wantResponse != nil {
 				if diff := cmp.Diff(tt.wantResponse, got,
 					cmp.AllowUnexported(localSession{}),
-					cmpopts.IgnoreFields(localSession{}, "mu", "updatedAt")); diff != "" {
+					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt")); diff != "" {
 					t.Errorf("Get session mismatch: (-want +got):\n%s", diff)
 				}
 			}
@@ -462,7 +462,7 @@ func Test_databaseService_List(t *testing.T) {
 				// Sort slices for stable comparison
 				opts := []cmp.Option{
 					cmp.AllowUnexported(localSession{}),
-					cmpopts.IgnoreFields(localSession{}, "mu", "updatedAt"),
+					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt"),
 					cmpopts.SortSlices(func(a, b session.Session) bool {
 						return a.ID() < b.ID()
 					}),
@@ -797,7 +797,7 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 			// Define comparison options
 			opts := []cmp.Option{
 				cmp.AllowUnexported(localSession{}),
-				cmpopts.IgnoreFields(localSession{}, "mu", "updatedAt"),
+				cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt"),
 				cmpopts.IgnoreFields(session.Event{}, "Timestamp"),
 				// Add sorters if event order is not guaranteed
 				cmpopts.SortSlices(func(a, b *session.Event) bool {
@@ -865,6 +865,25 @@ func Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps(t *testing.T) 
 
 	err = s.AppendEvent(t.Context(), stale, &session.Event{
 		ID: "stale", Author: "agent", Timestamp: databaseTime.Add(time.Second),
+	})
+	if err != nil {
+		t.Fatalf("AppendEvent through canonical session failed: %v", err)
+	}
+
+	// An independently constructed session value is outside the service's
+	// canonical registry and must retain optimistic-concurrency protection.
+	stale = &localSession{
+		appName: "app", userID: "user", sessionID: "s1",
+		updatedAt: created.Session.LastUpdateTime(),
+	}
+	databaseTime = time.Now().UTC().Add(2 * time.Second).Truncate(time.Microsecond)
+	if err := s.AppendEvent(t.Context(), current.Session, &session.Event{
+		ID: "current-external", Author: "agent", Timestamp: databaseTime,
+	}); err != nil {
+		t.Fatalf("AppendEvent failed: %v", err)
+	}
+	err = s.AppendEvent(t.Context(), stale, &session.Event{
+		ID: "stale-external", Author: "agent", Timestamp: databaseTime.Add(time.Second),
 	})
 	if err == nil {
 		t.Fatal("AppendEvent with stale session succeeded, want error")
