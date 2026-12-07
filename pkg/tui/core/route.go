@@ -127,6 +127,15 @@ func (r *Router) Resolve(path string) (Page, map[string]string, error) {
 	return r.notFound(map[string]string{"path": path}), map[string]string{"path": path}, nil
 }
 
+// Patterns returns the raw registered route patterns (palette + diagnostics).
+func (r *Router) Patterns() []string {
+	patterns := make([]string, len(r.routes))
+	for i, route := range r.routes {
+		patterns[i] = route.rawPattern
+	}
+	return patterns
+}
+
 // SetNotFound installs the fallback factory used for unmatched paths.
 func (r *Router) SetNotFound(factory func(params map[string]string) Page) {
 	r.notFound = factory

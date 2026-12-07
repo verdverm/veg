@@ -27,7 +27,8 @@ type Shell struct {
 	openDialog  Dialog
 	restorePage Page // page that was active before a dialog opened
 
-	dialogKeyID map[string]string // toggle key -> dialog ID
+	dialogKeyID     map[string]string // toggle key -> dialog ID
+	pendingNavigate *PaletteItem      // set by the palette on accept
 }
 
 // NewShell builds the shell from registered modules and the initial route.
@@ -49,12 +50,20 @@ func NewShell(theme Theme, modules []Module, initialPath string) (*Shell, error)
 	}
 	r.SetNotFound(func(params map[string]string) Page { return NewNotFound(params) })
 
-	// shell-owned dialogs: aggregated help (ctrl+?)
+	// shell-owned dialogs: aggregated help (ctrl+?) and the palette
+	// (ctrl+space; registered without a spec key so the keyScope
+	// ctrl+space special-case owns opening it)
 	s.RegisterDialog(DialogSpec{
 		ID:  "help",
 		Key: "ctrl+?",
 		Factory: func(sh *Shell) Dialog {
 			return NewHelpDialog(sh)
+		},
+	})
+	s.RegisterDialog(DialogSpec{
+		ID: "palette",
+		Factory: func(sh *Shell) Dialog {
+			return NewPaletteDialog(sh)
 		},
 	})
 
@@ -126,6 +135,15 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case scopeCloseDialog:
 				s.CloseDialog()
 				s.restoreFocus()
+				// the palette may have accepted a navigation entry
+				if s.pendingNavigate != nil {
+					item := *s.pendingNavigate
+					s.pendingNavigate = nil
+					if item.Path != "" {
+						_ = s.navigate(item.Path)
+						return s, nil
+					}
+				}
 				return s, nil
 			case scopeQuit:
 				return s, tea.Quit
@@ -179,7 +197,7 @@ const (
 // dialogKeyScope resolves keys while a dialog is open.
 func (s *Shell) dialogKeyScope(msg tea.KeyPressMsg) keyScopeKind {
 	switch msg.String() {
-	case "ctrl+c", "ctrl+d":
+	case "ctrl+c":
 		return scopeQuit
 	case "esc":
 		return scopeCloseDialog
@@ -193,8 +211,23 @@ func (s *Shell) dialogKeyScope(msg tea.KeyPressMsg) keyScopeKind {
 	return scopeNone
 }
 
-// keyScope implements the fixed input order: dialogs > focused > page >
-// global. Focus scope arrives with the palette in step 6.
+// routeItems builds palette navigation entries from registered routes.
+// Parametrized routes get a sample param value for navigability.
+func (s *Shell) routeItems() []PaletteItem {
+	var items []PaletteItem
+	for _, pattern := range s.router.Patterns() {
+		path := strings.ReplaceAll(pattern, ":sid", "mock-1")
+		path = strings.ReplaceAll(path, ":id", "mock-1")
+		label := strings.Title(strings.ReplaceAll(strings.Trim(path, "/"), "/", " "))
+		items = append(items, PaletteItem{Label: label, Path: path})
+	}
+	return items
+}
+
+// keyScope implements the fixed input order: dialogs > focused editor >
+// page > global. Editor-owned keys skip global bindings entirely; ctrl+space
+// is editor-safe and always available. ctrl+space maps to the palette even
+// though it has no DialogSpec.Key.
 func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
 	// dialog toggle keys are global and safe everywhere
 	for _, spec := range s.dialogs {
@@ -202,9 +235,20 @@ func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
 			return scopeOpenDialog
 		}
 	}
+	// ctrl+space never conflicts with a text editor: always opens the palette
+	if msg.String() == "ctrl+space" {
+		s.dialogKeyID["ctrl+space"] = "palette"
+		return scopeOpenDialog
+	}
+
 	switch msg.String() {
-	case "ctrl+c", "ctrl+d":
+	case "ctrl+c":
 		return scopeQuit
+	case "ctrl+d":
+		// textarea owns ctrl+d (delete forward): gated to no-focused-editor
+		if !s.hasFocusedEditor() {
+			return scopeQuit
+		}
 	case "esc":
 		if s.path != "home" {
 			return scopeBack
