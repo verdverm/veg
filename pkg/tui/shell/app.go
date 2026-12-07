@@ -176,7 +176,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.width = msg.Width
 		a.height = msg.Height
-		return a, a.forward(msg)
+		// A page is nested inside chrome, so the area it may draw in is smaller
+		// than the window. Forwarding the full window height makes every page
+		// exactly chrome-height too tall, and pages that lay out against their
+		// own height (viewport + input, table + hint) then overflow the frame.
+		return a, a.forwardSize()
 
 	case tea.KeyPressMsg:
 		return a.updateKey(msg)
@@ -239,27 +243,53 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return a, tea.Sequence(a.dialogs.Update(msg), a.forward(msg))
 }
 
-// relayout re-sends the current size so the newly shown page sizes itself. A
+// relayout re-sends the page area so the newly shown page sizes itself. A
 // navigation message is never forwarded to a page: it addressed the shell.
 func (a *App) relayout() tea.Cmd {
-	if a.width <= 0 || a.height <= 0 {
+	w, h, ok := a.pageArea()
+	if !ok {
 		return nil
 	}
 	return func() tea.Msg {
-		return tea.WindowSizeMsg{Width: a.width, Height: a.height}
+		return tea.WindowSizeMsg{Width: w, Height: h}
 	}
 }
 
-// show swaps the active page, propagates the size, and runs its Init once.
+// show swaps the active page and runs its Init once. Sizing is owned by Update
+// and relayout, the only paths that know the measured chrome height.
 func (a *App) show(page core.Page) tea.Cmd {
 	if page == nil {
 		return nil
 	}
 	a.active = page
-	if a.width > 0 && a.height > 0 {
-		page.Update(tea.WindowSizeMsg{Width: a.width, Height: a.height})
-	}
 	return a.initActive()
+}
+
+// chromeHeight is the measured height of the header and status bars. It derives
+// from the same rendered chrome View assembles, so layout and frame cannot
+// drift apart.
+func (a *App) chromeHeight() int {
+	header := chrome.Header(a.theme, a.width, "veg", a.router.CurrentPath(), a.activeTitle())
+	status := chrome.StatusBar(a.theme, a.width, a.statusStrings(), a.globals.ShortHelp())
+	return lipgloss.Height(header) + lipgloss.Height(status)
+}
+
+// pageArea is the region a page may draw into: full width, window height minus
+// measured chrome. ok is false before the first WindowSizeMsg.
+func (a *App) pageArea() (w, h int, ok bool) {
+	if a.width <= 0 || a.height <= 0 {
+		return 0, 0, false
+	}
+	return a.width, max(1, a.height-a.chromeHeight()), true
+}
+
+// forwardSize sends the page area, not the window, to the active page.
+func (a *App) forwardSize() tea.Cmd {
+	w, h, ok := a.pageArea()
+	if !ok || a.active == nil {
+		return nil
+	}
+	return a.forward(tea.WindowSizeMsg{Width: w, Height: h})
 }
 
 func (a *App) forward(msg tea.Msg) tea.Cmd {
@@ -551,9 +581,12 @@ func (a *App) pageCursor(offsets *core.Offsets) *tea.Cursor {
 	if !ok {
 		return nil
 	}
-	cursor.X += pos.X
-	cursor.Y += pos.Y
-	return cursor
+	// Copy: View must not mutate page state, and accumulating the offset into
+	// the page's own cursor would walk it off-screen one frame at a time.
+	frame := *cursor
+	frame.X += pos.X
+	frame.Y += pos.Y
+	return &frame
 }
 
 func (a *App) activeTitle() string {
