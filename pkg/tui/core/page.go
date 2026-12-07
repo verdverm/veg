@@ -1,0 +1,87 @@
+package core
+
+import (
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+)
+
+// Page is the contract every page satisfies. Capabilities (layers, mouse,
+// help, dialogs, cursor, focus) are the separate one-method interfaces below,
+// discovered by type assertion. Keeping Page this small is deliberate: pages
+// opt into rendering and input concerns instead of inheriting a fat interface.
+type Page interface {
+	tea.Model
+	Route() string // registered pattern, e.g. "agent/sessions/:sid/chat"
+	Title() string // header text for this page
+}
+
+// PageFactory builds a page for a resolved route. Factories must not perform
+// I/O: that is what Init and tea.Cmd are for, and it is what keeps every page
+// constructible in a pure model test.
+type PageFactory func(ctx PageCtx, params map[string]string) Page
+
+// PageCtx is the narrow context a page receives at construction. Split it by
+// capability when it grows; a god-context is the failure mode of this pattern.
+type PageCtx struct {
+	Theme Theme
+}
+
+// --- optional page capabilities, discovered by the shell ---
+
+// LayerContributor pages provide their own layer tree, which is what makes
+// per-region hit testing possible. Pages that only render a string are wrapped
+// in a single full-area layer by the shell.
+type LayerContributor interface {
+	Layers() []*lipgloss.Layer
+}
+
+// MouseHandler receives pointer events routed by layer ID. relX/relY are
+// relative to the hit layer's top-left cell.
+type MouseHandler interface {
+	HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd
+}
+
+// KeyContributor declares the bindings a page or dialog owns. This is how it
+// claims a key the shell also has an alias for (q, ctrl+k, bare arrows): the
+// shell matches declared bindings before its aliases, so a page that scrolls on
+// arrows keeps them.
+type KeyContributor interface {
+	KeyBindings() []key.Binding
+}
+
+// DialogContributor pages register dialogs and their keybindings.
+type DialogContributor interface {
+	DialogSpecs() []DialogSpec
+}
+
+// HelpContributor pages contribute structured help sections.
+type HelpContributor interface {
+	HelpSections() []HelpSection
+}
+
+// CommandContributor pages contribute palette entries.
+type CommandContributor interface {
+	Commands() []Command
+}
+
+// CursorProvider declares the hardware cursor for the frame, positioned
+// relative to one of its own layers. The shell resolves the absolute offset
+// from its known layer tree; Compositor.GetLayer's X/Y are parent-relative and
+// are not usable for this.
+type CursorProvider interface {
+	Cursor() (layerID string, cursor *tea.Cursor)
+}
+
+// FocusSuspend lets a page stash and restore which of its components has
+// keyboard focus, so a dialog can take input and give it back.
+type FocusSuspend interface {
+	SuspendFocus() func()
+}
+
+// EditorFocused reports whether a text editor currently owns the keyboard. The
+// shell gates global bindings that a bubbles textarea would otherwise steal
+// (ctrl+d, ctrl+k, …) on this.
+type EditorFocused interface {
+	HasFocusedEditor() bool
+}
