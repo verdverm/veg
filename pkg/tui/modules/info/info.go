@@ -33,6 +33,10 @@ func (p *page) Route() string { return Route }
 func (p *page) Title() string { return "about" }
 func (p *page) Init() tea.Cmd { return nil }
 
+// SetTheme implements core.ThemeReceiver. Content is derived in View, so
+// swapping the value is the whole update.
+func (p *page) SetTheme(t core.Theme) { p.theme = t }
+
 func (p *page) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if size, ok := msg.(tea.WindowSizeMsg); ok {
 		p.width = size.Width

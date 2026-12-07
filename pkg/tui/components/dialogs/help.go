@@ -16,6 +16,7 @@ const helpMaxWidth = 80
 // handling; scrolling is claimed via KeyBindings so the shell's aliases cannot
 // steal the arrows.
 type Help struct {
+	sections []core.HelpSection
 	content  string
 	viewport viewport.Model
 	theme    core.Theme
@@ -47,6 +48,7 @@ func defaultHelpKeymap() helpKeymap {
 
 func NewHelp(sections []core.HelpSection, t core.Theme) *Help {
 	return &Help{
+		sections: sections,
 		content:  core.RenderHelpSections(sections, t, 0),
 		viewport: viewport.New(),
 		theme:    t,
@@ -64,9 +66,21 @@ func (d *Help) Update(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+// SetTheme re-derives the styles and re-renders, so help opened across a
+// light/dark flip follows it instead of keeping the theme it was built with.
+func (d *Help) SetTheme(t core.Theme) {
+	d.theme = t
+	d.content = core.RenderHelpSections(d.sections, t, 0)
+	d.relayout()
+}
+
 func (d *Help) SetSize(width, height int) {
 	d.width = max(0, width)
 	d.height = max(0, height)
+	d.relayout()
+}
+
+func (d *Help) relayout() {
 	if d.width < 4 || d.height < 5 {
 		return
 	}

@@ -1,8 +1,14 @@
 veg ▸ agent ▸ sessions                              sessions
-┌────────┬────────┬────────┬───────┬───────┬───────┬───────┐
-│ID      │Title   │Agent   │Model  │Env    │Msgs   │Updated│
-├────────┼────────┼────────┼───────┼───────┼───────┼───────┤
-└────────┴────────┴────────┴───────┴───────┴───────┴───────┘
+┌──────┬───────────────────┬────────┬───────┬──────┬─┬─────┐
+│ID    │Title              │Agent   │Model  │Env   │…│Upda…│
+├──────┼───────────────────┼────────┼───────┼──────┼─┼─────┤
+│mock-1│port the tracer    │coding_a│glm-5.3│debian│6│03:04│
+│      │bullet             │ssist   │       │13    │ │     │
+│mock-2│review stream merge│reviewer│gpt-5.2│go127 │3│02:41│
+│mock-3│plan the search    │planner │claude-│node24│2│01:12│
+│      │module             │        │opus-4-│      │ │     │
+│      │                   │        │5      │      │ │     │
+└──────┴───────────────────┴────────┴───────┴──────┴─┴─────┘
 
 
 
@@ -14,11 +20,5 @@ veg ▸ agent ▸ sessions                              sessions
 
 
 
-
-
-
-
-
-
-no sessions · r refreshes from the mock store
+enter chat · i info · j/k move · D delete · r refresh
 mock runtime          ctrl+space/ctrl+?/alt+left/alt+right/q

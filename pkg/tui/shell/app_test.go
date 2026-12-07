@@ -17,6 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/internal/cmdtest"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
@@ -44,6 +45,11 @@ type fakePage struct {
 	// oneLayer keeps geometry trivial for the cursor and hit-test tests
 	oneLayer bool
 
+	// noLayers makes the shell wrap View() content into a single layer, which is
+	// how a plain string page renders. Use it when a test needs to identify the
+	// page's own View output in the frame.
+	noLayers bool
+
 	cursor   *tea.Cursor
 	cursorID string
 
@@ -52,6 +58,16 @@ type fakePage struct {
 	initCount int
 	keysSeen  []string
 
+	// pasteCount and otherCount record what reached Update, for the routing
+	// tests: a modal must own paste, and a page must still own its own
+	// asynchronous results.
+	pasteCount int
+	otherCount int
+
+	// theme is recorded so a test can assert the shell pushed a theme flip to a
+	// retained page rather than only to itself.
+	theme core.Theme
+
 	hitLayer string
 	hitRelX  int
 	hitRelY  int
@@ -59,7 +75,7 @@ type fakePage struct {
 }
 
 func newFakePage(route, title string) *fakePage {
-	return &fakePage{route: route, title: title}
+	return &fakePage{route: route, title: title, theme: core.DefaultTheme()}
 }
 
 func (p *fakePage) Init() tea.Cmd                    { p.initCount++; return nil }
@@ -76,9 +92,16 @@ func (p *fakePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.height = msg.Height
 	case tea.KeyPressMsg:
 		p.keysSeen = append(p.keysSeen, msg.String())
+	case tea.PasteMsg, tea.PasteEndMsg:
+		p.pasteCount++
+	default:
+		p.otherCount++
 	}
 	return p, nil
 }
+
+// SetTheme implements core.ThemeReceiver, recording the push.
+func (p *fakePage) SetTheme(t core.Theme) { p.theme = t }
 
 func (p *fakePage) View() tea.View {
 	return tea.NewView(p.route + " body")
@@ -94,6 +117,9 @@ func (p *fakePage) SuspendFocus() func() {
 }
 
 func (p *fakePage) Layers() []*lipgloss.Layer {
+	if p.noLayers {
+		return nil
+	}
 	if p.oneLayer {
 		return []*lipgloss.Layer{lipgloss.NewLayer(p.route).ID("page." + p.route)}
 	}
@@ -177,11 +203,32 @@ type fakeDialog struct {
 	height   int
 	keysSeen []string
 	cursor   *tea.Cursor
+
+	// pasteCount and otherCount record what reached the dialog, so a test can
+	// assert what a modal owns and what it must not be handed.
+	pasteCount int
+	otherCount int
+
+	theme core.Theme
 }
 
+func (d *fakeDialog) SetTheme(t core.Theme) { d.theme = t }
+
 func (d *fakeDialog) Update(msg tea.Msg) tea.Cmd {
-	if kp, ok := msg.(tea.KeyPressMsg); ok {
-		d.keysSeen = append(d.keysSeen, kp.String())
+	switch msg.(type) {
+	case tea.MouseMsg, core.LayerHitMsg:
+		// Mirrors DialogManager.Update: pointer traffic is dropped while a
+		// dialog is open, so a test that counted it would be asserting a lie.
+	default:
+		d.otherCount++
+	}
+
+	switch msg := msg.(type) {
+	case tea.KeyPressMsg:
+		d.keysSeen = append(d.keysSeen, msg.String())
+	case tea.PasteMsg, tea.PasteEndMsg:
+		d.pasteCount++
+		_ = msg
 	}
 	if d.cmd != nil {
 		return func() tea.Msg { return d.cmd() }
@@ -222,32 +269,17 @@ func newTestApp(tb testing.TB, initial string, mods ...*fakeModule) *App {
 	return app
 }
 
-// send drives Update and resolves the returned command chain. Navigation and
-// dialog commands nest one level (show → relayout, Run → CloseDialog), so the
-// recursion is what makes a single send() observable in state.
+// send drives Update, resolves the returned command chain, then assembles a
+// frame. The View call is load-bearing: absolute layer offsets are recorded
+// while the frame is assembled, and the cursor and hit-test tests read them
+// back from the next View. Chain resolution is cmdtest's job — navigation and
+// dialog commands both nest (show → relayout, Run → CloseDialog) and the shell
+// returns a tea.Sequence, so an unresolved chain is an invisible no-op.
 func send(tb testing.TB, a *App, msgs ...tea.Msg) {
 	tb.Helper()
 
-	for _, m := range msgs {
-		_, cmd := a.Update(m)
-		sendCmd(tb, a, cmd, 0)
-		a.View()
-	}
-}
-
-// depth guard: a mis-wired Cmd that re-emits itself must fail the test rather
-// than spin.
-func sendCmd(tb testing.TB, a *App, cmd tea.Cmd, depth int) {
-	tb.Helper()
-	if cmd == nil || depth > 8 {
-		return
-	}
-	out := cmd()
-	if out == nil {
-		return
-	}
-	_, next := a.Update(out)
-	sendCmd(tb, a, next, depth+1)
+	cmdtest.Run(tb, a, msgs...)
+	a.View()
 }
 
 // press builds a KeyPressMsg and asserts its terminal spelling, so a test that
@@ -301,16 +333,15 @@ func isQuit(tb testing.TB, cmd tea.Cmd) bool {
 // that assert on the returned command itself.
 func updateQuit(tb testing.TB, a *App, msg tea.Msg) bool {
 	tb.Helper()
-	_, cmd := a.Update(msg)
-	return isQuit(tb, cmd)
+	return isQuit(tb, cmdtest.Once(tb, a, msg))
 }
 
 func dialogSpec(id, binding string, out func() tea.Msg) (core.DialogSpec, *fakeDialog) {
-	d := &fakeDialog{id: id, cmd: out}
+	d := &fakeDialog{id: id, cmd: out, theme: core.DefaultTheme()}
 	return core.DialogSpec{
 		ID:      id,
 		Binding: key.NewBinding(key.WithKeys(binding)),
-		New:     func(core.Theme) core.Dialog { return d },
+		New:     func(t core.Theme) core.Dialog { d.theme = t; return d },
 	}, d
 }
 

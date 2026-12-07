@@ -171,6 +171,13 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BackgroundColorMsg:
 		a.theme = core.NewTheme(msg.IsDark())
+		// Retained pages and an open dialog each hold a Theme of their own,
+		// copied in at construction, so the shell reassigning its own field
+		// would leave everything downstream rendering the startup theme. The
+		// push goes to every consumer that exists right now, including pages
+		// nobody is looking at — a retained page is one alt+left away.
+		a.dialogs.SetTheme(a.theme)
+		a.forwardTheme()
 		return a, nil
 
 	case tea.WindowSizeMsg:
@@ -229,6 +236,22 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.dialogs.Close()
 		return a, nil
 
+	case core.ChooseDialogMsg:
+		// A dialog's choice is handled here, synchronously, against the spec
+		// registered for that ID: the owner's Select runs inside Update rather
+		// than inside a command, so a module mutates its own state in the
+		// ordered loop. Closing after is the shell's job.
+		spec := core.SpecForID(a.pageDialogSpecs(), msg.Dialog)
+		if spec == nil || !a.dialogs.IsOpen() || a.dialogs.ID() != msg.Dialog {
+			return a, nil
+		}
+		var cmd tea.Cmd
+		if spec.Select != nil {
+			cmd = spec.Select(msg.Value)
+		}
+		a.dialogs.Close()
+		return a, cmd
+
 	case core.SetStatusMsg:
 		a.msg = msg.Text
 		return a, nil
@@ -238,9 +261,38 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, nil
 	}
 
-	// everything else (TickMsg, command results, module messages) goes to the
-	// open dialog and to the active page
-	return a, tea.Sequence(a.dialogs.Update(msg), a.forward(msg))
+	// Everything else is a command result or a module message. An open dialog is
+	// modal, so ownership is decided by category rather than broadcast to both
+	// models:
+	//
+	//   - user input (keys, paste, pointer, layer hits) belongs to the dialog
+	//     alone. This is what a modal means, and it is why a paste can no longer
+	//     land in a background textarea.
+	//   - everything else — a page's own command results, ticks, module events —
+	//     still reaches the page only. A picker left open must not stall a load
+	//     that happens to land underneath it, and no dialog of this phase emits
+	//     messages the page has any business reacting to.
+	//
+	// Cursor traffic is the one case that is neither category, and it is
+	// contained by focus rather than by type: openDialog suspends page focus, and
+	// a blurred bubbles editor ignores every message. (bubbles' first blink
+	// message is an unexported type and could not be matched from here even if
+	// this policy wanted to.)
+	if a.dialogs.IsOpen() && core.IsUserInput(msg) {
+		return a, a.dialogs.Update(msg)
+	}
+	return a, a.forward(msg)
+}
+
+// forwardTheme pushes the current theme to every retained page. Pages are kept
+// by the router across visits, so a page that is not on screen still has to
+// re-derive its styles: it renders the moment navigation lands on it.
+func (a *App) forwardTheme() {
+	for _, p := range a.router.Pages() {
+		if r, ok := p.(core.ThemeReceiver); ok {
+			r.SetTheme(a.theme)
+		}
+	}
 }
 
 // relayout re-sends the page area so the newly shown page sizes itself. A
@@ -486,6 +538,11 @@ func (a *App) View() tea.View {
 	root := lipgloss.NewLayer("")
 	root.AddLayers(headerLayer, statusLayer, container)
 
+	// Measured before the frame is composed: a dialog rebuilds its content when
+	// sized, so the manager caches that against the frame and only repeats it
+	// when the frame changes.
+	overlay := a.dialogs.Layer(a.width, a.height)
+
 	view := tea.NewView("")
 	view.AltScreen = true
 	view.MouseMode = tea.MouseModeCellMotion
@@ -496,7 +553,7 @@ func (a *App) View() tea.View {
 	// Consume-all parity: while a dialog is open every non-overlay layer loses
 	// its ID, so Compositor.Hit can only return the overlay. Empty-ID layers are
 	// invisible to Hit.
-	if overlay := a.dialogs.Layer(a.width, a.height); overlay != nil {
+	if overlay != nil {
 		headerLayer.ID("")
 		statusLayer.ID("")
 		for _, l := range pageLayers {
@@ -526,7 +583,9 @@ func (a *App) View() tea.View {
 	}
 
 	// An open dialog owns the cursor; otherwise the page's declaration wins.
-	if cursor := a.dialogs.Cursor(); cursor != nil {
+	// The overlay is passed in so the dialog's offset comes from the layer just
+	// measured, not from state View had to record.
+	if cursor := a.dialogs.Cursor(overlay); cursor != nil {
 		view.Cursor = cursor
 	} else if cursor := a.pageCursor(offsets); cursor != nil {
 		view.Cursor = cursor
@@ -625,6 +684,11 @@ func (a *App) ActivePage() core.Page { return a.active }
 
 // DialogID is the open dialog, "" when none.
 func (a *App) DialogID() string { return a.dialogs.ID() }
+
+// ActiveTheme is the theme the shell re-derived from the terminal background.
+// Exposed so a test can distinguish "the shell knows" from "everything renders
+// with it" — the two were different things until theme propagation existed.
+func (a *App) ActiveTheme() core.Theme { return a.theme }
 
 // Commands is the folded palette entry list.
 func (a *App) Commands() []core.Command { return a.commands }

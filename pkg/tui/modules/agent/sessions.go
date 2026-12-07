@@ -45,6 +45,14 @@ func (p *sessionsPage) Route() string { return RouteSessions }
 func (p *sessionsPage) Title() string { return "sessions" }
 func (p *sessionsPage) Init() tea.Cmd { return p.reload() }
 
+// SetTheme implements core.ThemeReceiver. The table is rebuilt from the theme at
+// render time via StyleFunc, but the viewport holds a rendered snapshot, so the
+// content has to be re-rendered for the new theme to show.
+func (p *sessionsPage) SetTheme(t core.Theme) {
+	p.theme = t
+	p.relayout()
+}
+
 // reload returns a command rather than loading inline, so the async path (and,
 // later, staleness guarding) is the one being exercised.
 func (p *sessionsPage) reload() tea.Cmd {
@@ -173,11 +181,17 @@ func (p *sessionsPage) relayout() {
 }
 
 func (p *sessionsPage) renderTable(width int) string {
+	return p.table().Width(max(1, width)).Render()
+}
+
+// table builds the table from the current rows. It is a method rather than an
+// inline block in renderTable because the click mapping has to ask the same
+// border contract the renderer uses, and the two must not be able to disagree.
+func (p *sessionsPage) table() *table.Table {
 	cursor := p.cursor + 1 // +1: row 0 is the header in lipgloss/table
 
 	t := table.New().
 		Headers("ID", "Title", "Agent", "Model", "Env", "Msgs", "Updated").
-		Width(width).
 		StyleFunc(func(row, col int) lipgloss.Style {
 			switch row {
 			case table.HeaderRow:
@@ -195,7 +209,7 @@ func (p *sessionsPage) renderTable(width int) string {
 			strconv.Itoa(s.Messages), s.UpdatedAt,
 		)
 	}
-	return t.Render()
+	return t
 }
 
 func (p *sessionsPage) hintLine() string {
@@ -212,6 +226,42 @@ func (p *sessionsPage) Layers() []*lipgloss.Layer {
 	}
 }
 
+// tableHeaderRows is how many rendered rows sit above the first data row, from
+// lipgloss/table's border contract: top border, header, header separator. It is
+// read from the table's own border flags rather than assumed to be zero, which
+// is what made a click on the header select the first session.
+//
+// Header cells are always truncated rather than wrapped by the table, so the
+// header block is exactly one row tall.
+func tableHeaderRows(t *table.Table) int {
+	rows := 1
+	if t.GetBorderTop() {
+		rows++
+	}
+	if t.GetBorderHeader() {
+		rows++
+	}
+	return rows
+}
+
+// handleTableClick maps a layer-relative row to a data row. Rows above the
+// first data row — top border, header, separator — are chrome of the table and
+// select nothing.
+//
+// One rendered line is assumed to be one data row. That holds until a cell
+// wraps to a second line, which lipgloss/table exposes no per-row height for;
+// a wrapped row shifts only the rows below it, and the selection stays inside
+// the table.
+func (p *sessionsPage) handleTableClick(relY int) {
+	headRows := tableHeaderRows(p.table())
+	row := p.viewport.YOffset() + relY - headRows
+	if row < 0 {
+		return
+	}
+	p.cursor = min(p.maxCursor(), row)
+	p.relayout()
+}
+
 func (p *sessionsPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
 	if id != layerSessionsTable {
 		return nil
@@ -225,10 +275,7 @@ func (p *sessionsPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) 
 		p.relayout()
 	case tea.MouseLeft:
 		if core.IsLeftClick(msg) {
-			// This table renders one row per line, so the layer-relative row is
-			// the row index; a wrapping table would need its measured row heights.
-			p.cursor = min(p.maxCursor(), p.viewport.YOffset()+relY)
-			p.relayout()
+			p.handleTableClick(relY)
 		}
 	}
 	return nil
