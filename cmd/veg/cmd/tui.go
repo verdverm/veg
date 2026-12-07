@@ -5,16 +5,24 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/modules/home"
 )
 
 var tuiLong = `a terminal interface to Veg and CUE`
 
 func TuiRun(args []string) (err error) {
+	initialPath := "home"
+	if len(args) > 0 {
+		initialPath = args[0]
+	}
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	theme := core.NewTheme(true)
+	modules := []core.Module{
+		home.NewModule(theme),
+	}
+	return core.Run(modules, initialPath)
 }
 
 var TuiCmd = &cobra.Command{
