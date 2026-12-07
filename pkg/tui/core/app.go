@@ -23,7 +23,11 @@ type Shell struct {
 	active Page
 	path   string
 
-	helpOpen bool
+	dialogs     []DialogSpec
+	openDialog  Dialog
+	restorePage Page // page that was active before a dialog opened
+
+	dialogKeyID map[string]string // toggle key -> dialog ID
 }
 
 // NewShell builds the shell from registered modules and the initial route.
@@ -44,6 +48,15 @@ func NewShell(theme Theme, modules []Module, initialPath string) (*Shell, error)
 		clock:  "12:04",
 	}
 	r.SetNotFound(func(params map[string]string) Page { return NewNotFound(params) })
+
+	// shell-owned dialogs: aggregated help (ctrl+?)
+	s.RegisterDialog(DialogSpec{
+		ID:  "help",
+		Key: "ctrl+?",
+		Factory: func(sh *Shell) Dialog {
+			return NewHelpDialog(sh)
+		},
+	})
 
 	if err := s.navigate(initialPath); err != nil {
 		return nil, err
@@ -90,8 +103,11 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		s.theme = NewTheme(msg.IsDark())
 
 	case LayerHitMsg:
-		// Route by layer ID to the active page's mouse capability. Dialog-open
-		// suppression (consume-all) is added with the dialog system in step 4.
+		// Consume-all parity: while a dialog is open, mouse events outside its
+		// layer are dropped.
+		if s.openDialog != nil && msg.ID != "overlay."+s.openDialog.ID() {
+			return s, nil
+		}
 		if mh, ok := s.active.(mouseHandler); ok {
 			return s, mh.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
 		}
@@ -102,15 +118,52 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case tea.KeyPressMsg:
-		switch s.keyScope(msg) {
+		// 1. dialog open: dialog consumes everything (incl. quit-with-esc;
+		// same-key re-press toggles it closed).
+		if s.openDialog != nil {
+			scope := s.dialogKeyScope(msg)
+			switch scope {
+			case scopeCloseDialog:
+				s.CloseDialog()
+				s.restoreFocus()
+				return s, nil
+			case scopeQuit:
+				return s, tea.Quit
+			}
+			// everything else goes to the dialog
+			s.openDialog.Update(msg)
+			return s, nil
+		}
+
+		scope := s.keyScope(msg)
+		switch scope {
 		case scopeQuit:
 			return s, tea.Quit
 		case scopeBack:
 			_ = s.navigate("home")
+		case scopeOpenDialog:
+			s.OpenDialog(s.dialogKeyID[msg.String()])
+			s.suspendFocus()
+			return s, nil
 		}
 		s.active.Update(msg)
 	}
 	return s, nil
+}
+
+// suspendFocus records the active page before a dialog opens so keyboard
+// focus can be restored on close.
+func (s *Shell) suspendFocus() {
+	s.restorePage = s.active
+}
+
+// restoreFocus returns keyboard focus to the page that had it before the
+// dialog opened.
+func (s *Shell) restoreFocus() {
+	if s.restorePage != nil {
+		s.active = s.restorePage
+	}
+	s.restorePage = nil
 }
 
 type keyScopeKind int
@@ -119,12 +172,36 @@ const (
 	scopeNone keyScopeKind = iota
 	scopeQuit
 	scopeBack
+	scopeOpenDialog
+	scopeCloseDialog
 )
 
+// dialogKeyScope resolves keys while a dialog is open.
+func (s *Shell) dialogKeyScope(msg tea.KeyPressMsg) keyScopeKind {
+	switch msg.String() {
+	case "ctrl+c", "ctrl+d":
+		return scopeQuit
+	case "esc":
+		return scopeCloseDialog
+	}
+	// same-key re-press closes the open dialog (toggle gap fix)
+	for _, spec := range s.dialogs {
+		if spec.Key != "" && spec.Key == msg.String() && s.openDialog.ID() == spec.ID {
+			return scopeCloseDialog
+		}
+	}
+	return scopeNone
+}
+
 // keyScope implements the fixed input order: dialogs > focused > page >
-// global. In this first slice only the global scope exists; dialog/palette
-// scopes arrive in steps 4-6 and must be prepended here.
+// global. Focus scope arrives with the palette in step 6.
 func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
+	// dialog toggle keys are global and safe everywhere
+	for _, spec := range s.dialogs {
+		if spec.Key != "" && spec.Key == msg.String() {
+			return scopeOpenDialog
+		}
+	}
 	switch msg.String() {
 	case "ctrl+c", "ctrl+d":
 		return scopeQuit
@@ -176,6 +253,24 @@ func (s *Shell) View() tea.View {
 		pageLayer,
 		lipgloss.NewLayer(status).ID("chrome.status").Y(headerH+pageH),
 	)
+
+	// overlay: an open dialog renders centered on top, consuming all input.
+	if s.openDialog != nil {
+		dlg := s.openDialog.View().Content
+		dw := lipgloss.Width(dlg)
+		dh := lipgloss.Height(dlg)
+		x := (width - dw) / 2
+		if x < 0 {
+			x = 0
+		}
+		y := (height - dh) / 2
+		if y < 0 {
+			y = 0
+		}
+		root.AddLayers(lipgloss.NewLayer(dlg).ID("overlay." + s.openDialog.ID()).
+			X(x).Y(y).Z(1))
+	}
+
 	comp := lipgloss.NewCompositor(root)
 
 	var v tea.View
