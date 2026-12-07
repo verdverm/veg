@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"sort"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -110,6 +111,12 @@ func (a *App) routeCommands() []core.Command {
 	for _, m := range a.modules {
 		for _, p := range m.Pages() {
 			if p.Title == "" {
+				continue
+			}
+			// A pattern with params cannot be reached by path alone: there is no
+			// value to substitute, so the entry would resolve to a literal ":sid"
+			// session. Those routes are reached from the page that owns the ID.
+			if strings.Contains(p.Pattern, ":") {
 				continue
 			}
 			title, path := p.Title, p.Pattern
