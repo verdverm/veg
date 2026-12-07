@@ -17,6 +17,7 @@ package session
 import (
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,7 +31,9 @@ type localSession struct {
 	userID    string
 	sessionID string
 
-	// guards all mutable fields
+	// opMu serializes database operations and refreshes for this session.
+	opMu sync.Mutex
+	// mu guards all mutable fields.
 	mu        sync.RWMutex
 	events    []*session.Event
 	state     map[string]any
@@ -56,8 +59,14 @@ func (s *localSession) State() session.State {
 	}
 }
 
+func (s *localSession) EventsSnapshot() []*session.Event {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.events)
+}
+
 func (s *localSession) Events() session.Events {
-	return events(s.events)
+	return events(s.EventsSnapshot())
 }
 
 func (s *localSession) LastUpdateTime() time.Time {
@@ -66,6 +75,43 @@ func (s *localSession) LastUpdateTime() time.Time {
 
 	return s.updatedAt.UTC()
 }
+
+func (s *localSession) replace(state map[string]any, events []*session.Event, updatedAt time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state = state
+	s.events = events
+	s.updatedAt = updatedAt
+}
+
+// sessionView exposes a filtered event history without copying any mutable
+// session state. All other operations delegate to the canonical localSession.
+type sessionView struct {
+	core            *localSession
+	after           time.Time
+	numRecentEvents int
+}
+
+func (v *sessionView) ID() string                { return v.core.ID() }
+func (v *sessionView) AppName() string           { return v.core.AppName() }
+func (v *sessionView) UserID() string            { return v.core.UserID() }
+func (v *sessionView) State() session.State      { return v.core.State() }
+func (v *sessionView) LastUpdateTime() time.Time { return v.core.LastUpdateTime() }
+func (v *sessionView) Events() session.Events {
+	all := v.core.Events()
+	filtered := make([]*session.Event, 0, all.Len())
+	for event := range all.All() {
+		if v.after.IsZero() || !event.Timestamp.Before(v.after) {
+			filtered = append(filtered, event)
+		}
+	}
+	if v.numRecentEvents > 0 && len(filtered) > v.numRecentEvents {
+		filtered = filtered[len(filtered)-v.numRecentEvents:]
+	}
+	return events(filtered)
+}
+
+var _ session.Session = (*sessionView)(nil)
 
 func (s *localSession) appendEvent(event *session.Event) error {
 	s.mu.Lock()

@@ -56,17 +56,6 @@ func createStorageSession(s *localSession) (*storageSession, error) {
 	}, nil
 }
 
-// Helper to map from GORM struct to internal struct
-func createSessionFromStorageSession(storage *storageSession) (*localSession, error) {
-	return &localSession{
-		appName:   storage.AppName,
-		userID:    storage.UserID,
-		sessionID: storage.ID,
-		state:     storage.State,
-		updatedAt: storage.UpdateTime.UTC(),
-	}, nil
-}
-
 // storageEvent corresponds to the 'events' table.
 type storageEvent struct {
 	ID        string `gorm:"primaryKey;"`
