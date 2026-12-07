@@ -1,0 +1,24 @@
+veg ▸ agent ▸ sessions ▸ mock-1 ▸ chat                               chat mock-1
+no transcript loaded for mock-1
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭────────────────────────────────────────────────────────────────────────────╮
+│ ┃   1 draft a prompt (submit is not wired in this build)                   │
+│ ┃                                                                          │
+│ alt+enter submit (mock) · esc back · i info                                │
+╰────────────────────────────────────────────────────────────────────────────╯
+mock runtime                              ctrl+space/ctrl+?/alt+left/alt+right/q
