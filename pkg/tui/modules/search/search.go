@@ -16,7 +16,9 @@ import (
 // Route patterns registered by this module.
 const (
 	RouteHistory = "search/history"
-	RouteQuery   = "search/search"
+	// RouteQuery carries the term as a param so it survives back/forward and a
+	// CLI argument: `veg tui search/search/mock`.
+	RouteQuery = "search/search/:q"
 )
 
 // Module returns the search registration.

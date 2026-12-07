@@ -35,10 +35,13 @@ func TestSmoke(t *testing.T) {
 	send(tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	for _, route := range []string{
-		"home", "info", "search/history", "search/search",
+		"home", "info", "search/history", "search/search/mock",
 		"agent/sessions", "agent/sessions/mock-1/chat", "agent/sessions/mock-1/info",
 	} {
 		send(core.NavigateMsg{Path: route})
+		if got := app.ActiveRoute().Pattern; got == "" {
+			t.Errorf("route %q did not resolve", route)
+		}
 	}
 
 	// a bad CLI argument must land on the not-found page, not crash

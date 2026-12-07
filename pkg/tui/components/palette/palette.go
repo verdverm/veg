@@ -199,17 +199,19 @@ func (m *Model) SetSize(width, height int) {
 	if m.maxFit > 0 {
 		fit = min(fit, m.maxFit)
 	}
-	m.maxFit = fit
 
 	m.viewport.SetWidth(inner)
 	m.viewport.SetHeight(fit)
-	m.viewport.SetContent(m.renderItems())
+	m.viewport.SetContent(m.renderItems(fit))
 }
 
-func (m *Model) renderItems() string {
-	lines := make([]string, 0, min(len(m.views), m.maxFit))
+// renderItems draws at most visible rows. The cap is a parameter rather than
+// read back from state set by SetSize, so a tall frame after a short one can
+// grow the list again instead of being stuck at the smallest height so far.
+func (m *Model) renderItems(visible int) string {
+	lines := make([]string, 0, min(len(m.views), visible))
 	for i, c := range m.views {
-		if i >= m.maxFit {
+		if i >= visible {
 			break
 		}
 		title := c.Title

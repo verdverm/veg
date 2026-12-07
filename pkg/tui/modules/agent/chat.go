@@ -202,7 +202,9 @@ func (p *chatPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.
 	return nil
 }
 
+// View is deliberately side-effect free: the shell renders this page through
+// Layers(), and sizing lives in relayout, which Update drives. Re-laying out
+// here would mean View mutated state on every frame.
 func (p *chatPage) View() tea.View {
-	p.relayout()
 	return tea.NewView("")
 }
