@@ -279,9 +279,9 @@ revision tags.
 
 | Step | Deliverable | Tests added |
 |---|---|---|
-| 1 | `core`: Theme, Route/Resolve, NavigateMsg, shell skeleton rendering chrome + home page (all lorem) | route table, theme value, home content golden |
+| 1 | ✅ `core`: Theme, Route/Resolve, NavigateMsg, shell skeleton rendering chrome + home page (all lorem) | route table, theme value, home content golden |
 | 2 | capability interfaces + frame assembly (layers, OnMouse, cursor) | hit-test coordinates, RelX/RelY, cursor resolution |
-| 3 | `veg tui` command wired: args → initial route; unknown route page | cmd-level arg parsing table |
+| 3 | ✅ `veg tui` command wired: args → initial route; unknown route page (not-found page lands in step 2) | cmd-level arg parsing table |
 | 4 | dialog system (DialogSpec/manager from existing patterns) + help dialog with aggregated sections | open/close/toggle, Esc, focus restore, consume-all |
 | 5 | scoped key dispatch (§3.5 rules) | global-vs-editor conflict table (esp. textarea `ctrl+a/e/k/p/t/m`), `ctrl+space` always |
 | 6 | palette component (fuzzy over routes + mock commands) → NavigateMsg | palette filter/accept emits navigate; headless end-to-end nav |
