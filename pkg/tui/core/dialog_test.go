@@ -94,10 +94,16 @@ func TestHelpDialogOverlay(t *testing.T) {
 
 func TestDialogKeyRegistration(t *testing.T) {
 	s := newTestShell(t, "home")
-	if len(s.DialogSpecs()) != 1 {
-		t.Fatalf("specs = %d", len(s.DialogSpecs()))
+	var help *DialogSpec
+	for i := range s.DialogSpecs() {
+		if s.DialogSpecs()[i].ID == "help" {
+			help = &s.DialogSpecs()[i]
+		}
 	}
-	if s.DialogSpecs()[0].Key != "ctrl+?" {
-		t.Errorf("key = %q", s.DialogSpecs()[0].Key)
+	if help == nil {
+		t.Fatal("help spec missing")
+	}
+	if help.Key != "ctrl+?" {
+		t.Errorf("key = %q", help.Key)
 	}
 }
