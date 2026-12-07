@@ -131,7 +131,7 @@ func (p *PaletteDialog) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if p.sel < len(p.matches)-1 {
 			p.sel++
 		}
-	case "enter":
+	case "enter", "\r":
 		if p.sel < len(p.matches) {
 			// emit navigation via the shell; the shell closes the dialog on
 			// the emitted NavigateMsg
