@@ -719,7 +719,7 @@ func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, ev
 			return fmt.Errorf("failed to get session: %w", err)
 		}
 		if storageSess.ID == "" {
-			return fmt.Errorf("%w: %q, cannot apply event", session.ErrNotFound, sess.ID())
+			return fmt.Errorf("%w: %q, cannot apply event, storageSess has empty ID", session.ErrNotFound, sess.ID())
 		}
 
 		// Ensure the session object is not stale.

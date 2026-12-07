@@ -233,6 +233,10 @@ Three ways out. They are alternatives, not additive. None is a small patch, whic
 
 ### Option A — Gate on event timestamp instead of handle freshness
 
+<!-- NO, THIS SHOULD NOT HAPPEN, THERE IS A BUG, LET'S NOT ENGINEER THINGS FOR THE BUG, LETS FIX THE BUG -->
+
+<!-- WHAT THE FUCK IS A HANDLE??? THIS MAKES NO SENSE ... is this just a fucking slop review??? -->
+
 Replace the handle-identity comparison in `pkg/agent/services/session/service.go:727-734` with a monotonicity requirement on the incoming event (`event.Timestamp >= storageSess.UpdateTime`).
 
 - Directly serves veg's multi-handle reality: `Create`/`Get`/`Clone`/`Splice` each mint a new `*localSession`, so handle identity was always a weak proxy for "nobody else wrote."
@@ -240,6 +244,8 @@ Replace the handle-identity comparison in `pkg/agent/services/session/service.go
 - Cost: a deliberate, documented divergence from the ported ADK semantic, and it weakens protection against two callers writing the *same* timestamp. Needs the deviation comment and a test both ways. Also re-examines `updatedAt`'s role, which nothing else in the service depends on besides this check and `LastUpdateTime()`.
 
 ### Option B — Do not persist mid-turn; inject into the request only
+
+<!-- REFECTED, WE INTIONALLY SAVE EVENTS AS THEY COME IN SO WE DO NOT LOSE THEM MID TERM -->
 
 Keep the `req.Contents` append (`pkg/agent/agents/context.go:129`), drop the two `AppendEvent` calls and the `Get`, and persist the call/response pair where the runtime already owns out-of-band writes — the post-turn path in `pkg/agent/runtime/prompt_execution.go` (near `:180`/`:309`), outside any live invocation.
 
@@ -249,6 +255,8 @@ Keep the `req.Contents` append (`pkg/agent/agents/context.go:129`), drop the two
 - Also needs `InjectedContextFiles` to be the source of truth for "already injected," so a failed turn does not claim paths it never persisted.
 
 ### Option C — Reach the runner's handle through `.extern/adk`
+
+<!-- Maybe, we already maintain a patch, I still don't understand why this is so complicated -->
 
 Expose the live session to callbacks via a patch.
 
