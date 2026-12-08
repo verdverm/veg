@@ -74,9 +74,11 @@ func resolveSrc(src string) (string, error) {
 	}
 
 	// repo ref: strip scheme and .git, move @ref to #fragment
+	// the environ's https case expects this shape
 	mod := src
 	mod = strings.TrimPrefix(mod, "https://")
 	mod = strings.TrimPrefix(mod, "http://")
+	mod = strings.TrimPrefix(mod, "git://")
 	mod = strings.TrimSuffix(mod, ".git")
 
 	mod, ver, _ := strings.Cut(mod, "@")
