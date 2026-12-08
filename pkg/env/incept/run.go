@@ -124,6 +124,19 @@ func run(cmd *cobra.Command, args []string) error {
 	}
 	sessionToken := u.String()
 
+	// SSH git auth relies on SSH_AUTH_SOCK in this process's environment:
+	// it becomes the client metadata SSHAuthSocketPath and the session's
+	// SocketProvider forwards agent traffic from it. Start a throwaway agent
+	// before the engine session connects if the host has none.
+	sshRemote := sshSourceRemote(args)
+	if sshRemote != "" {
+		closeSSH, err := EnsureSSHAgent(ctx, sshRemote)
+		if err != nil {
+			return fmt.Errorf("ssh agent: %w", err)
+		}
+		defer closeSSH()
+	}
+
 	// Proxy OTel to the CLI and out through its locally configured exporters
 	// so that it makes it to the TUI and into Cloud without having to also
 	// configure the underlying command.

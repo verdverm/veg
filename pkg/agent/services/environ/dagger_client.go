@@ -11,7 +11,6 @@ import (
 
 	dagclient "dagger.io/dagger"
 	dagger "dagger.io/dagger/core"
-	gitsession "github.com/dagger/dagger/engine/session/git"
 	"gorm.io/gorm"
 )
 
@@ -21,7 +20,6 @@ type localEnviron struct {
 	dag        *dagger.Query
 	db         *gorm.DB
 	containers map[string]*dagger.Container
-	gitAuth    gitsession.GitAttachable
 }
 
 var LE *localEnviron
@@ -30,11 +28,13 @@ const DAGGER_HOST = "container://veg-dagger-engine"
 
 func Initialize(ctx context.Context, db *gorm.DB) (err error) {
 	os.Setenv("_EXPERIMENTAL_DAGGER_RUNNER_HOST", DAGGER_HOST)
+	// SSH_AUTH_SOCK is exported in this process's environment by incept
+	// (EnsureSSHAgent) before the Dagger session connects; the engine
+	// authenticates SSH git remotes through the client metadata socket path.
 	LE = &localEnviron{
 		ctx:        ctx,
 		db:         db,
 		containers: make(map[string]*dagger.Container),
-		gitAuth:    gitsession.NewGitAttachable(ctx),
 	}
 	err = LE.AutoMigrate()
 	if err != nil {
@@ -42,7 +42,6 @@ func Initialize(ctx context.Context, db *gorm.DB) (err error) {
 	}
 	conn, err := dagclient.Connect(ctx)
 	if err != nil {
-		_ = LE.gitAuth.Close()
 		return err
 	}
 	LE.dag = dagger.NewQuery(conn)
