@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -15,11 +16,10 @@ import (
 )
 
 func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
-	R, AR, err := prepRuntime(nil, rflags)
-	if err != nil {
+	R, AR, _, err := commonStart(args, rflags, aflags)
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
-	AR.BackfillAgentic()
 
 	// src override: dir, repo ref, or @ref (current repo)
 	srcUri := cflags.Src

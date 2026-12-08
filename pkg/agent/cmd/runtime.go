@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -23,6 +24,11 @@ import (
 )
 
 type agentFilter func(*agent.Agentic) bool
+
+// ErrNoMatches is returned by commonStart when no agentics match the
+// given args and flags. Callers that operate on configured defaults
+// (chat) can ignore it and use the agent runtime directly.
+var ErrNoMatches = errors.New("no matches found for given args and flags")
 
 func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, *aruntime.Runtime, error) {
 
@@ -156,7 +162,7 @@ func commonStart(
 	}
 
 	if len(matches) == 0 {
-		return R, AR, nil, fmt.Errorf("no matches found for given args and flags")
+		return R, AR, nil, fmt.Errorf("%w: for given args and flags", ErrNoMatches)
 	}
 
 	if len(aflags.Sort) > 0 {
