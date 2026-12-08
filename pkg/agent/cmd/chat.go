@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui"
 	"github.com/verdverm/veg/pkg/repos/cache"
+	"github.com/verdverm/veg/pkg/yagu"
 )
 
 func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
@@ -35,10 +37,24 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 		}
 	}
 
+	// env override: a named environ, or an @ref shorthand which uses the
+	// current repo's origin remote with the given ref as the src
+	envName := cflags.Env
+	if strings.HasPrefix(envName, "@") {
+		if srcUri != "" {
+			return fmt.Errorf("--src and --env @ref shorthand are mutually exclusive")
+		}
+		srcUri, err = resolveCurrentRepoSrc(envName[1:])
+		if err != nil {
+			return err
+		}
+		envName = ""
+	}
+
 	opts := &tui.ChatOptions{
 		Agent: cflags.Agent,
 		Model: cflags.Model,
-		Env:   cflags.Env,
+		Env:   envName,
 		Src:   srcUri,
 	}
 
@@ -106,4 +122,27 @@ func resolveSrc(src string) (string, error) {
 	}
 
 	return "file://" + pf.Root(), nil
+}
+
+// resolveCurrentRepoSrc maps an @ref shorthand to the current repo as the
+// remote: the origin URL is extracted and fetched at the given ref (empty
+// ref uses the current branch / HEAD state via the repo cache).
+func resolveCurrentRepoSrc(ref string) (string, error) {
+	if !yagu.InGitRepo() {
+		return "", fmt.Errorf("@ref shorthand requires being in a git repo")
+	}
+
+	b, err := exec.Command("git", "remote", "get-url", "origin").Output()
+	if err != nil {
+		return "", fmt.Errorf("no origin remote in current repo: %w", err)
+	}
+	origin := strings.TrimSpace(string(b))
+
+	// normalize the origin url to module form: strip schemes and .git
+	mod := origin
+	mod = strings.TrimPrefix(mod, "https://")
+	mod = strings.TrimPrefix(mod, "http://")
+	mod = strings.TrimSuffix(mod, ".git")
+
+	return resolveSrc(mod + "@" + ref)
 }
