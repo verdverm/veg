@@ -11,7 +11,6 @@ import (
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui"
-	"github.com/verdverm/veg/pkg/repos/cache"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
@@ -63,7 +62,7 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 }
 
 // resolveSrc maps a --src value to a srcUri: local dir -> file://abs-path,
-// repo ref -> cached copy. @ref shorthand uses the current repo's origin.
+// repo ref -> https://host/org/repo#ref
 func resolveSrc(src string) (string, error) {
 	// local directory
 	if strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "file://") {
@@ -74,32 +73,17 @@ func resolveSrc(src string) (string, error) {
 		return "file://" + d, nil
 	}
 
-	// remote ref, strip scheme prefixes we accept
+	// repo ref: strip scheme and .git, move @ref to #fragment
 	mod := src
 	mod = strings.TrimPrefix(mod, "https://")
 	mod = strings.TrimPrefix(mod, "http://")
 	mod = strings.TrimSuffix(mod, ".git")
 
-	mod, ver, hasVer := strings.Cut(mod, "@")
-	if !hasVer {
-		ver = ""
+	mod, ver, _ := strings.Cut(mod, "@")
+	if ver != "" {
+		return "https://" + mod + "#" + ver, nil
 	}
-
-	// fetch into the local repo cache, resolving the ref as needed
-	FS, err := cache.Load(mod, ver)
-	if err != nil {
-		return "", fmt.Errorf("while fetching src %q: %w", src, err)
-	}
-
-	// the cache returns an osfs, recover the local directory path
-	pf, ok := FS.(interface {
-		Root() string
-	})
-	if !ok {
-		return "", fmt.Errorf("could not resolve local path for src %q", src)
-	}
-
-	return "file://" + pf.Root(), nil
+	return "https://" + mod, nil
 }
 
 // resolveCurrentRepoSrc maps an @ref shorthand to the current repo's
