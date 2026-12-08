@@ -14,10 +14,10 @@ import (
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
-func (le *localEnviron) git(repo string) (*dagger.GitRepository, func(), error) {
-	agent, sock, err := startSSHAgentFor(le.ctx, repo)
+func (le *localEnviron) git(repo string) (*dagger.GitRepository, error) {
+	_, sock, err := startSSHAgentFor(le.ctx, repo)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	opts := dagger.GitOpts{
 		SSHAuthSocket: le.dag.Host().UnixSocket(sock),
@@ -27,8 +27,7 @@ func (le *localEnviron) git(repo string) (*dagger.GitRepository, func(), error) 
 			opts.SSHKnownHosts = string(knownHosts)
 		}
 	}
-	cleanup := func() { agent.close() }
-	return le.dag.Git(repo, opts), cleanup, nil
+	return le.dag.Git(repo, opts), nil
 }
 
 // Create from dir, FROM (containers and EIDs)
@@ -133,13 +132,35 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	// do we have a source filesystem to attach?
 	if opts.SrcUri != "" {
 		var d *dagger.Directory
+		var sshAgents []*sshAgent
+		defer func() {
+			for _, a := range sshAgents {
+				a.close()
+			}
+		}()
+		// ensure an SSH agent socket exists for the whole Create: the git
+		// fetch is lazy and runs during persistEnviron, so a per-clone
+		// lifetime is too short and the socket would be dead by then.
+		ensureAgent := func(repo string) error {
+			agent, _, err := startSSHAgentFor(le.ctx, repo)
+			if err != nil {
+				return err
+			}
+			if agent != nil {
+				sshAgents = append(sshAgents, agent)
+			}
+			return nil
+		}
+
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
-			r, cleanup, err := le.git(repo)
+			if err := ensureAgent(repo); err != nil {
+				return "", err
+			}
+			r, err := le.git(repo)
 			if err != nil {
 				return "", err
 			}
-			defer cleanup()
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
@@ -161,11 +182,14 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 				}
 
 			case "ssh":
-				r, cleanup, err := le.git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
+				sshRepo := "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
+				if err := ensureAgent(sshRepo); err != nil {
+					return "", err
+				}
+				r, err := le.git(sshRepo)
 				if err != nil {
 					return "", err
 				}
-				defer cleanup()
 				if suri.Fragment == "" {
 					d = r.Head().Tree()
 				} else {
