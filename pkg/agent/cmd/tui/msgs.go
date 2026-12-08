@@ -176,7 +176,7 @@ func renderMessages(m *Model) []string {
 func formatAgentMessageInfo(m *Model, events []*session.Event, index int, complete bool) string {
 	evt := events[index]
 
-	elapsed := workDelta(events, index)
+	elapsed := messageWorkDuration(events, index)
 	marker := iconCheck
 	if !complete {
 		marker = "…"
@@ -282,6 +282,20 @@ func trimEnvRegistry(uri string) string {
 		return uri[i+1:]
 	}
 	return uri
+}
+
+func messageWorkDuration(events []*session.Event, index int) time.Duration {
+	if index < 0 || index >= len(events) {
+		return 0
+	}
+	invocationID := events[index].InvocationID
+	var elapsed time.Duration
+	for i := 1; i <= index; i++ {
+		if events[i].InvocationID == invocationID {
+			elapsed += workDelta(events, i)
+		}
+	}
+	return elapsed
 }
 
 func workDelta(events []*session.Event, index int) time.Duration {
