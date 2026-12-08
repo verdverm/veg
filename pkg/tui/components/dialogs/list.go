@@ -102,8 +102,17 @@ func (d *List) move(delta int) tea.Cmd {
 		return nil
 	}
 	d.current = next
-	d.ensureVisible()
+	// The marker is part of the rendered content, so moving it has to re-render
+	// as well as scroll — otherwise the ❯ stays on whatever row was drawn last.
+	d.refresh()
 	return nil
+}
+
+// refresh re-renders the items and then pulls the cursor into view. Content
+// first: SetContent keeps a YOffset that is still in range.
+func (d *List) refresh() {
+	d.viewport.SetContent(d.renderItems())
+	d.ensureVisible()
 }
 
 func clampIndex(i, n int) int {
@@ -148,8 +157,7 @@ func (d *List) relayout() {
 	h := min(max(1, d.height-8), max(1, len(d.items)))
 	d.viewport.SetWidth(inner)
 	d.viewport.SetHeight(h)
-	d.viewport.SetContent(d.renderItems())
-	d.ensureVisible()
+	d.refresh()
 }
 
 // renderItems draws every item, not a window of them. The viewport owns the

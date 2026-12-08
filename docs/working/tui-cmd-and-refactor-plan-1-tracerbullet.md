@@ -109,7 +109,6 @@ pkg/tui/
     keymap.go      # scoped key dispatch (dialog > focused > page > global)
     help.go        # help aggregation over contributors
     theme.go       # immutable Theme value, LightDark styles
-    mock.go        # mock Service/Ctx implementations for the tracer bullet
 
   components/
     chrome/        # header + status bar renderers (string content, no models)
@@ -250,9 +249,8 @@ type SessionsService interface {
 }
 ```
 
-`core/mock.go` provides lorem fixtures and a fake stream of activity events
-(buffered channel + ticker → `p.Send`, exercising the background-work
-pattern with zero runtime dependencies).
+The agent module owns its fixtures in `modules/agent/mock.go`. `core/mock.go`
+(a fake activity-event stream that needed a `*tea.Program`) was deleted: see §9.
 
 ---
 
@@ -439,36 +437,42 @@ sensitive to repaint ordering/coalescing, and low signal over layer 2. If a
 renderer-level regression ever appears, scope a byte golden to one frame rather
 than a whole session.
 
-### OPEN BLOCKER — goldens must be regenerated
+### Resolved — the command driver, and what it unblocked
 
 Pages load their data from `Init()` as a command (`sessionsPage.Init` returns the
 same `reload` the refresh key binds), so a golden only shows real content if the
-driver expands that chain. It does not, yet.
+driver expands that chain. It did not.
 
 In v2, `tea.Batch` returns `tea.BatchMsg` (`[]tea.Cmd`) and `tea.Sequence`
 returns the **unexported** `sequenceMsg` — neither is `[]tea.Msg`, and neither is
-what a plain command returns. The shared `sendCmd` helper matches `[]tea.Msg`, so
+what a plain command returns. The old `sendCmd` helper matched `[]tea.Msg`, so
 batches were silently dropped and `agent_sessions_*` froze an empty table.
-Fixing the helper needs the exported `tea.BatchMsg` plus a reflect-based
-`[]tea.Cmd` case for `sequenceMsg`, since the loop expands both (`tea.go`,
-`execBatchMsg` / `execSequenceMsg`).
 
-The same gap exists in `shell/app_test.go`'s `sendCmd`. Harmless today — those
-tests assert width, and the page area keeps width equal to the window — but it is
-why a shell test can pass against an unsized page.
+Both shell and golden drivers now share `pkg/tui/internal/cmdtest`, which
+expands `BatchMsg`, expands `sequenceMsg` by reflection (test-only, ordered),
+and fails loudly on a `tea.Cmd` arriving as a message or on a runaway chain.
+Goldens are regenerated and assert fixture content, not just stability.
 
-Until that is fixed: treat the 24 goldens as capture-only. Re-run `-update` after
-the helper fix and review the diff deliberately.
+Also fixed since:
 
-Still dead: `core/mock.go` (self-references only). It wants a `*tea.Program`,
-which is the `SetProgram` reach-back being deleted; prefer a module-owned
-`tea.Cmd` when the background pattern is really needed.
+- `List.move` / `palette.move` scrolled the viewport but never re-rendered, so
+  the `❯` marker stayed on the row drawn first — the selection was wrong on
+  every list taller than one page. Both now re-render, then `EnsureVisible`.
+- List selection is a `core.ChooseDialogMsg` resolved in the shell's `Update`
+  against the registered `DialogSpec.Select`, so a module mutates its own state
+  inside the ordered loop and the shell closes after. The `picker_test.go` table
+  drives all three real pickers end to end.
+- `sessionsPage` click mapping counts the table's own chrome rows (border,
+  header, separator) and the viewport offset, and ignores clicks on them.
+- The chat draft was stealing its own letters: `keyInfo` is `i`, and matching it
+  before the textarea meant typing `i` navigated to the info page. `i` is a page
+  key only while the draft is blurred; `esc` and `alt+enter` stay commands.
+- Modal routing by category, not broadcast: user input (keys, paste, pointer)
+  belongs to an open dialog alone; everything else still reaches the page.
+- Theme flips push to retained pages and the open dialog, not just to `a.theme`.
+- `core/mock.go` deleted. It wanted a `*tea.Program`, which is the `SetProgram`
+  reach-back being deleted; a module-owned `tea.Cmd` is what a real background
+  subscription will use when that proof is scheduled.
 
 Resume:
-1. Fix `sendCmd` for `BatchMsg`/`sequenceMsg`, regenerate goldens, review the
-   diff, re-run plain / `-count=20` / `-race`.
-2. Shell tests for async pages: drive `Init` plus the resolved chain and assert
-   rows land, so a page that renders empty can never pass again.
-3. Dialog content goldens — `components/{chrome,dialogs,palette}` are still
-   `[no test files]`.
-4. Then report C phase 2 (port the agent pages against this contract).
+1. Report C phase 2 (port the agent pages against this contract).

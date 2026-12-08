@@ -141,8 +141,18 @@ func (m *Model) move(delta int) tea.Cmd {
 		return nil
 	}
 	m.cursor = next
-	m.ensureVisible()
+	// Two separate jobs, and only one of them is scrolling: the marker is part
+	// of the rendered content, so moving it has to re-render as well, or the ❯
+	// stays on whatever row was drawn last.
+	m.refresh()
 	return nil
+}
+
+// refresh re-renders the entries and then pulls the cursor into view. Content
+// first: SetContent keeps a YOffset that is still in range.
+func (m *Model) refresh() {
+	m.viewport.SetContent(m.renderItems())
+	m.ensureVisible()
 }
 
 func (m *Model) ensureVisible() {
@@ -247,8 +257,7 @@ func (m *Model) relayout() {
 
 	m.viewport.SetWidth(inner)
 	m.viewport.SetHeight(rows)
-	m.viewport.SetContent(m.renderItems())
-	m.ensureVisible()
+	m.refresh()
 }
 
 // renderItems draws every matching entry and lets the viewport scroll them: a
