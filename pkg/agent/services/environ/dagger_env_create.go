@@ -114,66 +114,63 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 	// do we have a source filesystem to attach?
 	if opts.SrcUri != "" {
-		// get source filesystem
-		suri, err := url.Parse(opts.SrcUri)
-		if err != nil {
-			// fmt.Println("error:", err)
-		} else {
-			// fmt.Println("  suri:", suri.Scheme, suri.Host, suri.Path, suri.Query())
-		}
-
 		var d *dagger.Directory
-		switch suri.Scheme {
-		case "git", "http", "https":
-			r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
-			if suri.Fragment == "" {
-				d = r.Head().Tree()
-			} else {
-				d = r.Ref(suri.Fragment).Tree()
-			}
-
-		case "ssh":
-			r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
-			if suri.Fragment == "" {
-				d = r.Head().Tree()
-			} else {
-				d = r.Ref(suri.Fragment).Tree()
-			}
-
-		case "file":
-			d = le.dag.Host().Directory(suri.Path, dagger.HostDirectoryOpts{
-				Include:   []string{"*", "dagger.lock"},
-				Gitignore: true,
-				NoCache:   true,
-			})
-
-		// this should probably be oci only?
-		case "veg", "oci":
-			// do we need to trim prefixes, we really need to get consistent about them (probobly keep, not trim, when persisting to db or state)
-			_, env, err := le.LookupEnviron(opts.SrcUri)
-			if err != nil {
-				return "", fmt.Errorf("while looking up environment(%s): %w", envUri, err)
-			}
-
-			// todo, this should be parameterized
-			d = env.Directory(".")
-			if err != nil {
-				return "", fmt.Errorf("while fetching source image: %w", err)
-			}
-			// fmt.Println("filsys from:", opts.SrcUri)
-
-		default:
-			repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
-			if !strings.HasPrefix(repo, "git@") {
-				return "", fmt.Errorf("unsupported source scheme: %q", suri.Scheme)
-			}
+		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
+		if strings.HasPrefix(repo, "git@") {
 			r := le.dag.Git(repo)
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
 				d = r.Head().Tree()
 			}
+		} else {
+			suri, err := url.Parse(opts.SrcUri)
+			if err != nil {
+				return "", fmt.Errorf("invalid source URI %q: %w", opts.SrcUri, err)
+			}
 
+			switch suri.Scheme {
+			case "git", "http", "https":
+				r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
+				if suri.Fragment == "" {
+					d = r.Head().Tree()
+				} else {
+					d = r.Ref(suri.Fragment).Tree()
+				}
+
+			case "ssh":
+				r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
+				if suri.Fragment == "" {
+					d = r.Head().Tree()
+				} else {
+					d = r.Ref(suri.Fragment).Tree()
+				}
+
+			case "file":
+				d = le.dag.Host().Directory(suri.Path, dagger.HostDirectoryOpts{
+					Include:   []string{"*", "dagger.lock"},
+					Gitignore: true,
+					NoCache:   true,
+				})
+
+			// this should probably be oci only?
+			case "veg", "oci":
+				// do we need to trim prefixes, we really need to get consistent about them (probobly keep, not trim, when persisting to db or state)
+				_, env, err := le.LookupEnviron(opts.SrcUri)
+				if err != nil {
+					return "", fmt.Errorf("while looking up environment(%s): %w", envUri, err)
+				}
+
+				// todo, this should be parameterized
+				d = env.Directory(".")
+				if err != nil {
+					return "", fmt.Errorf("while fetching source image: %w", err)
+				}
+				// fmt.Println("filsys from:", opts.SrcUri)
+
+			default:
+				return "", fmt.Errorf("unsupported source scheme: %q", suri.Scheme)
+			}
 		}
 
 		// get subpath within source filesystem
@@ -185,7 +182,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		c = c.WithDirectory(opts.DstPath, d)
 		if strings.HasPrefix(opts.SrcUri, "git@") || strings.HasPrefix(opts.SrcUri, "ssh://") {
 			repo, _, _ := strings.Cut(opts.SrcUri, "#")
-			if strings.HasPrefix(repo, "ssh://") {
+			if suri, err := url.Parse(repo); err == nil && strings.HasPrefix(repo, "ssh://") {
 				repo = "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
 			}
 			workdir := opts.DstPath
