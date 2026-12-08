@@ -8,4 +8,4 @@ Only the final container is published, and the environment version advances once
 
 `timeoutSeconds` bounds the whole batch and defaults to 300 (5 minutes).
 
-When the batch is interrupted or times out, the response is `{ "results": [...], "status": "interrupted", "error": string }` covering only the requests that completed. No environment version is published and the environment stays at its previous state, so re-run from the first unfinished request.
+When the batch is interrupted or times out, the response is `{ "results": [...], "status": "interrupted", "error": string }` covering only the requests that completed. No environment version is published and the environment stays at its previous state.
