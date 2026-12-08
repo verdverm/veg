@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
+	"github.com/atotto/clipboard"
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
@@ -125,7 +126,7 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(status).ID(chatLayerStatus))
 	}
 	if m.root.err != nil {
-		err := activityErrStyle.Render(m.root.err.Error())
+		err := lipgloss.NewStyle().Width(max(1, m.root.subwidth)).Render(activityErrStyle.Render(m.root.err.Error()))
 		layers = append(layers, lipgloss.NewLayer(err).ID(chatLayerError))
 	}
 	layers = append(layers, lipgloss.NewLayer(inputStyle.Render(m.textarea.View())).ID(chatLayerInput))
@@ -158,7 +159,18 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea
 			}
 		}
 
-	case chatLayerStatus, chatLayerError, chatLayerInfo:
+	case chatLayerError:
+		if msg, ok := msg.(tea.MouseClickMsg); ok && isLeftClick(msg) {
+			text := m.root.err.Error()
+			return func() tea.Msg {
+				if err := clipboard.WriteAll(text); err != nil {
+					return errMsg(err)
+				}
+				return copiedMsg{}
+			}
+		}
+
+	case chatLayerStatus, chatLayerInfo:
 		// Wheel over chrome scrolls history too; scroll works regardless of
 		// focus or which region is under the pointer.
 		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
@@ -228,7 +240,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// as a status line. Separate from sessionUpdatesMsg streaming: this
 		// never touches the message viewport.
 		if msg.Err != nil {
-			m.activity = activityErrStyle.Render("✗ " + msg.Message + ": " + msg.Err.Error())
+			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
 		} else {
@@ -333,7 +345,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case key.Matches(msg, m.keymap.send):
 			if m.textarea.Focused() {
-				content := m.textarea.Value()
+				content := strings.TrimLeft(m.textarea.Value(), " \t\r\n")
 				lines := strings.Split(content, "\n")
 
 				// ignore empty input
@@ -778,7 +790,7 @@ func (m *chatModel) resizeViewport(chatStatus string) {
 		height -= lipgloss.Height(status)
 	}
 	if m.root.err != nil {
-		height--
+		height -= lipgloss.Height(lipgloss.NewStyle().Width(max(1, m.root.subwidth)).Render(activityErrStyle.Render(m.root.err.Error())))
 	}
 	if chatStatus != "" {
 		height -= lipgloss.Height(chatStatus)

@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+
 	"github.com/olekukonko/tablewriter"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/yagu"
@@ -8,7 +10,7 @@ import (
 
 func Serve(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole) error {
 	R, _, matches, err := commonStart(args, rflags, aflags)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
 

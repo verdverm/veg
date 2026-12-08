@@ -33,9 +33,9 @@ AgentCommand: schema.Command & {
 		Body: "err = libagentcmd.List(args, flags.RootPflags, flags.AgentPflags)"
 	},{
 		Name:  "chat"
-		Usage: "chat [...target] [% ...cue]"
+		Usage: "chat"
 		Short: "chat with an agent"
-		Long:  "chat with an agent"
+		Long:  "chat with an agent, uses configured defaults unless overridden"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
 		Body: "err = libagentcmd.Chat(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
 
@@ -45,6 +45,30 @@ AgentCommand: schema.Command & {
 			Type:    "string"
 			Default: "\"\""
 			Help:    "session id to continue from"
+		}, {
+			Name:    "Agent"
+			Long:    "agent"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "override the default agent"
+		}, {
+			Name:    "Model"
+			Long:    "model"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "override the default model"
+		}, {
+			Name:    "Env"
+			Long:    "env"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "override the default environ"
+		}, {
+			Name:    "Src"
+			Long:    "src"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "override the default source, a dir or a repo ref: github.com/org/repo[@branch|tag|hash|ref]"
 		}]
 
 		Commands: [{

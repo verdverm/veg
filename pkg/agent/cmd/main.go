@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"errors"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
@@ -9,7 +11,7 @@ import (
 
 func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
 	R, AR, _, err := commonStart(args, rflags, aflags)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
 
@@ -22,7 +24,7 @@ func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	// 	AR.Run()
 	// }()
 
-	m, err := tui.InitialModel(R, AR, "list")
+	m, err := tui.InitialModel(R, AR, "list", nil)
 	if err != nil {
 		return err
 	}

@@ -156,6 +156,9 @@ type Model struct {
 	activePromptID string
 	promptSub      *aruntime.PromptSubscription
 	promptSubSid   string
+
+	// sid to load on startup, set from the CLI (--sid)
+	initialSid string
 }
 
 // SetProgram wires the running tea.Program into the model. Must be called
@@ -166,7 +169,14 @@ func (m *Model) SetProgram(p *tea.Program) {
 
 var views = []string{"list", "chat", "info"}
 
-func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model, error) {
+type ChatOptions struct {
+	Agent string
+	Model string
+	Env   string
+	Src   string
+}
+
+func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *ChatOptions) (*Model, error) {
 	// the core runtime has loaded the CUE config, so tui.theme is decoded
 	applyConfigTheme()
 
@@ -216,6 +226,15 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		return nil, fmt.Errorf("unknown view %q", view)
 	}
 
+	// seed session overrides from the CLI, they are applied on the first
+	// session creation, empty values fall back to the configured defaults
+	if opts != nil {
+		m.currAgent = opts.Agent
+		m.currModel = opts.Model
+		m.currEnvName = opts.Env
+		m.currDir = opts.Src
+	}
+
 	return m, nil
 }
 
@@ -229,7 +248,14 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	cmd := tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	if m.initialSid != "" {
+		m.currSid = m.initialSid
+		m.initialSid = ""
+		loadCmd := m.requestSessionLoad(m.currSid)
+		return tea.Batch(cmd, loadCmd)
+	}
+	return cmd
 }
 
 // lookupModelInfo resolves the rich metadata for a configured model name,
@@ -750,6 +776,21 @@ General
 func (m *Model) currDims() {
 	m.subwidth = m.width
 	m.subheight = m.height
+}
+
+// RequestSessionLoad loads an existing session by id once the program
+// loop is running; the returned cmd is delivered by Init().
+func (m *Model) RequestSessionLoad(sid string) {
+	m.initialSid = sid
+}
+
+// CreateSession starts a session from the current options.
+func (m *Model) CreateSession() error {
+	if err := m.createSession(); err != nil {
+		m.msg = "session create failed: " + err.Error()
+		return err
+	}
+	return nil
 }
 
 func (m *Model) createSession() error {

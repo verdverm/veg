@@ -114,53 +114,63 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 	// do we have a source filesystem to attach?
 	if opts.SrcUri != "" {
-		// get source filesystem
-		suri, err := url.Parse(opts.SrcUri)
-		if err != nil {
-			// fmt.Println("error:", err)
-		} else {
-			// fmt.Println("  suri:", suri.Scheme, suri.Host, suri.Path, suri.Query())
-		}
-
 		var d *dagger.Directory
-		switch suri.Scheme {
-		case "git":
-			// ...
-		case "https":
-			r := le.dag.Git(fmt.Sprintf("https://%s%s", suri.Host, suri.Path))
-			if suri.Fragment == "" {
-				d = r.Head().Tree()
+		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
+		if strings.HasPrefix(repo, "git@") {
+			r := le.dag.Git(repo)
+			if hasRef {
+				d = r.Ref(ref).Tree()
 			} else {
-				d = r.Ref(suri.Fragment).Tree()
+				d = r.Head().Tree()
 			}
-
-		case "file":
-			d = le.dag.Host().Directory(suri.Path, dagger.HostDirectoryOpts{
-				Include:   []string{"*", "dagger.lock"},
-				Gitignore: true,
-				NoCache:   true,
-			})
-
-		// this should probably be oci only?
-		case "veg", "oci":
-			// do we need to trim prefixes, we really need to get consistent about them (probobly keep, not trim, when persisting to db or state)
-			_, env, err := le.LookupEnviron(opts.SrcUri)
+		} else {
+			suri, err := url.Parse(opts.SrcUri)
 			if err != nil {
-				return "", fmt.Errorf("while looking up environment(%s): %w", envUri, err)
+				return "", fmt.Errorf("invalid source URI %q: %w", opts.SrcUri, err)
 			}
 
-			// todo, this should be parameterized
-			d = env.Directory(".")
-			if err != nil {
-				return "", fmt.Errorf("while fetching source image: %w", err)
-			}
-			// fmt.Println("filsys from:", opts.SrcUri)
+			switch suri.Scheme {
+			case "git", "http", "https":
+				r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
+				if suri.Fragment == "" {
+					d = r.Head().Tree()
+				} else {
+					d = r.Ref(suri.Fragment).Tree()
+				}
 
-		default:
-			if err != nil {
-				return "", fmt.Errorf("unsupported source schem: %q", suri.Scheme)
-			}
+			case "ssh":
+				r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
+				if suri.Fragment == "" {
+					d = r.Head().Tree()
+				} else {
+					d = r.Ref(suri.Fragment).Tree()
+				}
 
+			case "file":
+				d = le.dag.Host().Directory(suri.Path, dagger.HostDirectoryOpts{
+					Include:   []string{"*", "dagger.lock"},
+					Gitignore: true,
+					NoCache:   true,
+				})
+
+			// this should probably be oci only?
+			case "veg", "oci":
+				// do we need to trim prefixes, we really need to get consistent about them (probobly keep, not trim, when persisting to db or state)
+				_, env, err := le.LookupEnviron(opts.SrcUri)
+				if err != nil {
+					return "", fmt.Errorf("while looking up environment(%s): %w", envUri, err)
+				}
+
+				// todo, this should be parameterized
+				d = env.Directory(".")
+				if err != nil {
+					return "", fmt.Errorf("while fetching source image: %w", err)
+				}
+				// fmt.Println("filsys from:", opts.SrcUri)
+
+			default:
+				return "", fmt.Errorf("unsupported source scheme: %q", suri.Scheme)
+			}
 		}
 
 		// get subpath within source filesystem
@@ -170,6 +180,20 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 		// attach point for incoming source, "" will use env default
 		c = c.WithDirectory(opts.DstPath, d)
+		if strings.HasPrefix(opts.SrcUri, "git@") || strings.HasPrefix(opts.SrcUri, "ssh://") {
+			repo, _, _ := strings.Cut(opts.SrcUri, "#")
+			if suri, err := url.Parse(repo); err == nil && strings.HasPrefix(repo, "ssh://") {
+				repo = "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
+			}
+			workdir := opts.DstPath
+			if opts.Workdir != "" {
+				workdir = opts.Workdir
+			}
+			c = c.WithWorkdir(workdir).
+				WithExec([]string{"git", "init"}).
+				WithExec([]string{"git", "remote", "remove", "origin"}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny}).
+				WithExec([]string{"git", "remote", "add", "origin", repo})
+		}
 
 		// opts.DstPath = dp
 		if opts.Workdir != "" {

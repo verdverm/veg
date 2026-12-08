@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -17,7 +18,7 @@ func ChatInfo(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflag
 	// hard code the kind here, as we only support one at this point for chat
 	aflags.Kind = []string{"agent"}
 	R, _, matches, err := commonStart(args, rflags, aflags)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
 
@@ -28,7 +29,7 @@ func ChatInfo(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflag
 
 func ChatList(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
 	R, AR, _, err := commonStart(args, rflags, aflags)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
 
@@ -87,7 +88,7 @@ func ChatDelete(args []string, rflags flags.RootPflagpole, aflags flags.AgentPfl
 	// hard code the kind here, as we only support one at this point for chat
 	aflags.Kind = []string{"agent"}
 	R, _, matches, err := commonStart(args, rflags, aflags)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
 
