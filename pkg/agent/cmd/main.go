@@ -22,7 +22,7 @@ func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	// 	AR.Run()
 	// }()
 
-	m, err := tui.InitialModel(R, AR, "list")
+	m, err := tui.InitialModel(R, AR, "list", nil)
 	if err != nil {
 		return err
 	}

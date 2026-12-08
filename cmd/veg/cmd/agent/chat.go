@@ -16,7 +16,7 @@ import (
 
 )
 
-var chatLong = `chat with an agent`
+var chatLong = `chat with an agent, uses configured defaults unless overridden`
 
 func init() {
 
@@ -33,7 +33,7 @@ func ChatRun(args []string) (err error) {
 
 var ChatCmd = &cobra.Command{
 
-	Use: "chat [...target] [% ...cue]",
+	Use: "chat",
 
 	Short: "chat with an agent",
 

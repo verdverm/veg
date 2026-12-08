@@ -166,7 +166,14 @@ func (m *Model) SetProgram(p *tea.Program) {
 
 var views = []string{"list", "chat", "info"}
 
-func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model, error) {
+type ChatOptions struct {
+	Agent string
+	Model string
+	Env   string
+	Src   string
+}
+
+func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *ChatOptions) (*Model, error) {
 	// the core runtime has loaded the CUE config, so tui.theme is decoded
 	applyConfigTheme()
 
@@ -214,6 +221,15 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string) (*Model
 		m.curr = vm
 	default:
 		return nil, fmt.Errorf("unknown view %q", view)
+	}
+
+	// seed session overrides from the CLI, they are applied on the first
+	// session creation, empty values fall back to the configured defaults
+	if opts != nil {
+		m.currAgent = opts.Agent
+		m.currModel = opts.Model
+		m.currEnvName = opts.Env
+		m.currDir = opts.Src
 	}
 
 	return m, nil
@@ -750,6 +766,17 @@ General
 func (m *Model) currDims() {
 	m.subwidth = m.width
 	m.subheight = m.height
+}
+
+// CreateSession starts a session from the current agent/model/env/src
+// options, used by the CLI to open a chat directly with defaults or
+// flag overrides.
+func (m *Model) CreateSession() error {
+	if err := m.createSession(); err != nil {
+		m.msg = "session create failed: " + err.Error()
+		return err
+	}
+	return nil
 }
 
 func (m *Model) createSession() error {
