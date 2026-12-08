@@ -27,8 +27,8 @@ type ExecBatchResponse struct {
 }
 
 // Exec runs one script while preserving the original service API.
-func (le *localEnviron) Exec(envUri, script string) (ExecResponse, error) {
-	batch, err := le.ExecBatch(envUri, []string{script})
+func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecResponse, error) {
+	batch, err := le.ExecBatch(ctx, envUri, []string{script})
 	if err != nil {
 		return ExecResponse{}, err
 	}
@@ -41,7 +41,7 @@ func (le *localEnviron) Exec(envUri, script string) (ExecResponse, error) {
 // exit codes are per-request results; infrastructure failures abort the batch
 // before the final container is published. The version is only bumped when the
 // batch actually changed the filesystem, otherwise NextUri is envUri.
-func (le *localEnviron) ExecBatch(envUri string, scripts []string) (ExecBatchResponse, error) {
+func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string) (ExecBatchResponse, error) {
 	resp := ExecBatchResponse{NextUri: envUri}
 	if len(scripts) == 0 {
 		resp.Results = []ExecResponse{}
@@ -63,27 +63,28 @@ func (le *localEnviron) ExecBatch(envUri string, scripts []string) (ExecBatchRes
 				RedirectStdout: "/stdout.txt",
 				RedirectStderr: "/stderr.txt",
 				Expand:         true,
-			}).Sync(le.ctx)
+			}).Sync(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while running script: %w", i, err)
 		}
 
-		resp.Results[i].ExitCode, err = result.ExitCode(le.ctx)
+		resp.Results[i].ExitCode, err = result.ExitCode(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting exit code: %w", i, err)
 		}
-		resp.Results[i].Stdout, err = result.File("/stdout.txt").Contents(le.ctx)
+		resp.Results[i].Stdout, err = result.File("/stdout.txt").Contents(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stdout: %w", i, err)
 		}
-		resp.Results[i].Stderr, err = result.File("/stderr.txt").Contents(le.ctx)
+		resp.Results[i].Stderr, err = result.File("/stderr.txt").Contents(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stderr: %w", i, err)
 		}
+		resp.Results = resp.Results[:i+1]
 		working = result
 	}
 
-	changed, err := le.hasFilesystemChanges(base, working)
+	changed, err := le.hasFilesystemChanges(ctx, base, working)
 	if err != nil {
 		return resp, fmt.Errorf("exec batch: %w", err)
 	}
@@ -109,14 +110,14 @@ var execRedirects = map[string]bool{
 // hasFilesystemChanges reports whether working differs from base once the exec
 // redirect files are ignored. Changeset paths may or may not carry a leading
 // slash, so both forms normalize to the same key.
-func (le *localEnviron) hasFilesystemChanges(base, working *dagger.Container) (bool, error) {
+func (le *localEnviron) hasFilesystemChanges(ctx context.Context, base, working *dagger.Container) (bool, error) {
 	changes := working.Directory(".").Changes(base.Directory("."))
 	for _, paths := range []func(context.Context) ([]string, error){
 		changes.AddedPaths,
 		changes.ModifiedPaths,
 		changes.RemovedPaths,
 	} {
-		p, err := paths(le.ctx)
+		p, err := paths(ctx)
 		if err != nil {
 			return false, fmt.Errorf("while checking for changes: %w", err)
 		}
