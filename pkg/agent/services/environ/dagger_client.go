@@ -28,9 +28,6 @@ const DAGGER_HOST = "container://veg-dagger-engine"
 
 func Initialize(ctx context.Context, db *gorm.DB) (err error) {
 	os.Setenv("_EXPERIMENTAL_DAGGER_RUNNER_HOST", DAGGER_HOST)
-	// SSH_AUTH_SOCK is exported in this process's environment by incept
-	// (EnsureSSHAgent) before the Dagger session connects; the engine
-	// authenticates SSH git remotes through the client metadata socket path.
 	LE = &localEnviron{
 		ctx:        ctx,
 		db:         db,
