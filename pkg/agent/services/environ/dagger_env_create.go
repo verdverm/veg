@@ -8,16 +8,20 @@ import (
 
 	"cuelang.org/go/cue"
 	dagger "dagger.io/dagger/core"
+	gitsession "github.com/dagger/dagger/engine/session/git"
 	"github.com/google/uuid"
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
-func (le *localEnviron) git(repo string) *dagger.GitRepository {
-	// SSH_AUTH_SOCK is set in this process's environment by
-	// ensureProcessSSHAgent before the Dagger session connects; the engine
-	// authenticates SSH git remotes through the client metadata socket path.
-	return le.dag.Git(repo)
+func (le *localEnviron) git(repo string) (*dagger.GitRepository, error) {
+	resp, err := le.gitAuth.PreparePushSSHAuth(le.ctx, &gitsession.PreparePushSSHAuthRequest{Remote: repo})
+	if err != nil {
+		return nil, fmt.Errorf("prepare SSH authentication for %s: %w", repo, err)
+	}
+	return le.dag.Git(repo, dagger.GitOpts{
+		SSHAuthSocket: le.dag.Host().UnixSocket(resp.SocketPath),
+	}), nil
 }
 
 // Create from dir, FROM (containers and EIDs)
@@ -124,7 +128,10 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		var d *dagger.Directory
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
-			r := le.git(repo)
+			r, err := le.git(repo)
+			if err != nil {
+				return "", err
+			}
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
@@ -147,7 +154,10 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 			case "ssh":
 				sshRepo := "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
-				r := le.git(sshRepo)
+				r, err := le.git(sshRepo)
+				if err != nil {
+					return "", err
+				}
 				if suri.Fragment == "" {
 					d = r.Head().Tree()
 				} else {

@@ -167,22 +167,12 @@ func Incept(ctx context.Context, args []string, options *InceptOptions) error {
 	}
 	sessionToken := u.String()
 
-	// SSH git auth relies on SSH_AUTH_SOCK in this process's environment:
-	// it becomes the client metadata SSHAuthSocketPath and the session's
-	// SocketProvider forwards agent traffic from it. Start a throwaway agent
-	// before the engine session connects if the host has none.
-	if err := EnsureSSHAgent(); err != nil {
-		return fmt.Errorf("ssh agent: %w", err)
-	}
-	defer ShutdownSSHAgent()
-
 	otelEnv, err := setupTelemetryProxy(ctx)
 	if err != nil {
 		return fmt.Errorf("setup telemetry proxy: %w", err)
 	}
 
 	// withEngine takes care of connection, starting the engine, etc.
-	// (in run.go and here alike: the agent must predate the session)
 	return withEngine(ctx, client.Params{
 		SecretToken: sessionToken,
 	}, func(ctx context.Context, engineClient *client.Client) error {
