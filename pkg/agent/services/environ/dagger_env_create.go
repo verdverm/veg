@@ -3,7 +3,6 @@ package environ
 import (
 	"fmt"
 	"net/url"
-	"os"
 	"strings"
 	"time"
 
@@ -14,20 +13,11 @@ import (
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
-func (le *localEnviron) git(repo string) (*dagger.GitRepository, error) {
-	_, sock, err := startSSHAgentFor(le.ctx, repo)
-	if err != nil {
-		return nil, err
-	}
-	opts := dagger.GitOpts{
-		SSHAuthSocket: le.dag.Host().UnixSocket(sock),
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		if knownHosts, err := os.ReadFile(home + "/.ssh/known_hosts"); err == nil {
-			opts.SSHKnownHosts = string(knownHosts)
-		}
-	}
-	return le.dag.Git(repo, opts), nil
+func (le *localEnviron) git(repo string) *dagger.GitRepository {
+	// SSH_AUTH_SOCK is set in this process's environment by
+	// ensureProcessSSHAgent before the Dagger session connects; the engine
+	// authenticates SSH git remotes through the client metadata socket path.
+	return le.dag.Git(repo)
 }
 
 // Create from dir, FROM (containers and EIDs)
@@ -132,35 +122,9 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	// do we have a source filesystem to attach?
 	if opts.SrcUri != "" {
 		var d *dagger.Directory
-		var sshAgents []*sshAgent
-		defer func() {
-			for _, a := range sshAgents {
-				a.close()
-			}
-		}()
-		// ensure an SSH agent socket exists for the whole Create: the git
-		// fetch is lazy and runs during persistEnviron, so a per-clone
-		// lifetime is too short and the socket would be dead by then.
-		ensureAgent := func(repo string) error {
-			agent, _, err := startSSHAgentFor(le.ctx, repo)
-			if err != nil {
-				return err
-			}
-			if agent != nil {
-				sshAgents = append(sshAgents, agent)
-			}
-			return nil
-		}
-
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
-			if err := ensureAgent(repo); err != nil {
-				return "", err
-			}
-			r, err := le.git(repo)
-			if err != nil {
-				return "", err
-			}
+			r := le.git(repo)
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
@@ -183,13 +147,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 			case "ssh":
 				sshRepo := "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
-				if err := ensureAgent(sshRepo); err != nil {
-					return "", err
-				}
-				r, err := le.git(sshRepo)
-				if err != nil {
-					return "", err
-				}
+				r := le.git(sshRepo)
 				if suri.Fragment == "" {
 					d = r.Head().Tree()
 				} else {
