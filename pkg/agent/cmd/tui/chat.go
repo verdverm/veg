@@ -126,7 +126,7 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(status).ID(chatLayerStatus))
 	}
 	if m.root.err != nil {
-		err := activityErrStyle.Width(max(1, m.root.subwidth)).Render(m.root.err.Error())
+		err := lipgloss.NewStyle().Width(max(1, m.root.subwidth)).Render(activityErrStyle.Render(m.root.err.Error()))
 		layers = append(layers, lipgloss.NewLayer(err).ID(chatLayerError))
 	}
 	layers = append(layers, lipgloss.NewLayer(inputStyle.Render(m.textarea.View())).ID(chatLayerInput))
@@ -240,7 +240,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// as a status line. Separate from sessionUpdatesMsg streaming: this
 		// never touches the message viewport.
 		if msg.Err != nil {
-			m.activity = activityErrStyle.Render("✗ " + msg.Message + ": " + msg.Err.Error())
+			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
 		} else {
@@ -790,7 +790,7 @@ func (m *chatModel) resizeViewport(chatStatus string) {
 		height -= lipgloss.Height(status)
 	}
 	if m.root.err != nil {
-		height -= lipgloss.Height(activityErrStyle.Width(max(1, m.root.subwidth)).Render(m.root.err.Error()))
+		height -= lipgloss.Height(lipgloss.NewStyle().Width(max(1, m.root.subwidth)).Render(activityErrStyle.Render(m.root.err.Error())))
 	}
 	if chatStatus != "" {
 		height -= lipgloss.Height(chatStatus)

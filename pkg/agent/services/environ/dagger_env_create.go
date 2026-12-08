@@ -3,6 +3,7 @@ package environ
 import (
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -12,6 +13,14 @@ import (
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/env/dag"
 )
+
+func (le *localEnviron) git(repo string) *dagger.GitRef {
+	opts := dagger.GitOpts{}
+	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
+		opts.SSHAuthSocket = le.dag.Host().UnixSocket(sock)
+	}
+	return le.dag.Git(repo, opts)
+}
 
 // Create from dir, FROM (containers and EIDs)
 // ... but how do we do both
@@ -117,7 +126,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		var d *dagger.Directory
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
-			r := le.dag.Git(repo)
+			r := le.git(repo)
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
@@ -139,7 +148,7 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 				}
 
 			case "ssh":
-				r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
+				r := le.git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
 				if suri.Fragment == "" {
 					d = r.Head().Tree()
 				} else {
