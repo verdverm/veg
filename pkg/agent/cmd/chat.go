@@ -15,41 +15,34 @@ import (
 )
 
 func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
-	// hard code the kind here, as we only support one at this point for chat
-	aflags.Kind = []string{"agent"}
-	R, AR, matches, err := commonStart(args, rflags, aflags)
+	// chat takes no args, it opens a new session with the configured
+	// defaults (agent/model/environ) unless overridden by flags.
+	// We only prep the runtime, the agent is resolved by SessionCreate
+	// from the configured defaults.
+	R, AR, err := prepRuntime(nil, rflags)
 	if err != nil {
 		return err
 	}
+	AR.BackfillAgentic()
 
-	if len(matches) != 1 {
-		return fmt.Errorf("expected one match as an agent, matched %d of %d", len(matches), len(R.Agentics))
-	}
-
-	// resolve the source override: a local dir path, or a repo ref like
-	// github.com/org/repo[@branch|tag|hash|ref], which is fetched into the
-	// local repo cache and attached as a file:// srcUri
+	// src override: a local dir path, a repo ref like
+	// github.com/org/repo[@branch|tag|hash|ref], or an @ref shorthand
+	// which uses the current repo's origin remote at the given ref
 	srcUri := cflags.Src
-	if srcUri != "" {
+	if strings.HasPrefix(srcUri, "@") {
+		srcUri, err = resolveCurrentRepoSrc(srcUri[1:])
+		if err != nil {
+			return err
+		}
+	} else if srcUri != "" {
 		srcUri, err = resolveSrc(srcUri)
 		if err != nil {
 			return err
 		}
 	}
 
-	// env override: a named environ, or an @ref shorthand which uses the
-	// current repo's origin remote with the given ref as the src
+	// env override: a named environ, empty falls back to the configured default
 	envName := cflags.Env
-	if strings.HasPrefix(envName, "@") {
-		if srcUri != "" {
-			return fmt.Errorf("--src and --env @ref shorthand are mutually exclusive")
-		}
-		srcUri, err = resolveCurrentRepoSrc(envName[1:])
-		if err != nil {
-			return err
-		}
-		envName = ""
-	}
 
 	opts := &tui.ChatOptions{
 		Agent: cflags.Agent,
