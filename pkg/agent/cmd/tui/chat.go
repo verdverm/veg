@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
+	"github.com/atotto/clipboard"
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
@@ -125,7 +126,7 @@ func (m *chatModel) Layers() []*lipgloss.Layer {
 		layers = append(layers, lipgloss.NewLayer(status).ID(chatLayerStatus))
 	}
 	if m.root.err != nil {
-		err := activityErrStyle.Render(m.root.err.Error())
+		err := activityErrStyle.Width(max(1, m.root.subwidth)).Render(m.root.err.Error())
 		layers = append(layers, lipgloss.NewLayer(err).ID(chatLayerError))
 	}
 	layers = append(layers, lipgloss.NewLayer(inputStyle.Render(m.textarea.View())).ID(chatLayerInput))
@@ -158,7 +159,18 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea
 			}
 		}
 
-	case chatLayerStatus, chatLayerError, chatLayerInfo:
+	case chatLayerError:
+		if msg, ok := msg.(tea.MouseClickMsg); ok && isLeftClick(msg) {
+			text := m.root.err.Error()
+			return func() tea.Msg {
+				if err := clipboard.WriteAll(text); err != nil {
+					return errMsg(err)
+				}
+				return copiedMsg{}
+			}
+		}
+
+	case chatLayerStatus, chatLayerInfo:
 		// Wheel over chrome scrolls history too; scroll works regardless of
 		// focus or which region is under the pointer.
 		if wheel, ok := msg.(tea.MouseWheelMsg); ok {
@@ -778,7 +790,7 @@ func (m *chatModel) resizeViewport(chatStatus string) {
 		height -= lipgloss.Height(status)
 	}
 	if m.root.err != nil {
-		height--
+		height -= lipgloss.Height(activityErrStyle.Width(max(1, m.root.subwidth)).Render(m.root.err.Error()))
 	}
 	if chatStatus != "" {
 		height -= lipgloss.Height(chatStatus)
