@@ -14,10 +14,10 @@ import (
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
-func (le *localEnviron) git(repo string) (*dagger.GitRepository, error) {
-	sock := os.Getenv("SSH_AUTH_SOCK")
-	if sock == "" {
-		return nil, fmt.Errorf("SSH source %q requires SSH_AUTH_SOCK for Dagger Git authentication", repo)
+func (le *localEnviron) git(repo string) (*dagger.GitRepository, func(), error) {
+	agent, sock, err := startSSHAgentFor(le.ctx, repo)
+	if err != nil {
+		return nil, nil, err
 	}
 	opts := dagger.GitOpts{
 		SSHAuthSocket: le.dag.Host().UnixSocket(sock),
@@ -27,7 +27,8 @@ func (le *localEnviron) git(repo string) (*dagger.GitRepository, error) {
 			opts.SSHKnownHosts = string(knownHosts)
 		}
 	}
-	return le.dag.Git(repo, opts), nil
+	cleanup := func() { agent.close() }
+	return le.dag.Git(repo, opts), cleanup, nil
 }
 
 // Create from dir, FROM (containers and EIDs)
@@ -134,10 +135,11 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		var d *dagger.Directory
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
-			r, err := le.git(repo)
+			r, cleanup, err := le.git(repo)
 			if err != nil {
 				return "", err
 			}
+			defer cleanup()
 			if hasRef {
 				d = r.Ref(ref).Tree()
 			} else {
@@ -159,10 +161,11 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 				}
 
 			case "ssh":
-				r, err := le.git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
+				r, cleanup, err := le.git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
 				if err != nil {
 					return "", err
 				}
+				defer cleanup()
 				if suri.Fragment == "" {
 					d = r.Head().Tree()
 				} else {
