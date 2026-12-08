@@ -115,11 +115,21 @@ func resolveCurrentRepoSrc(ref string) (string, error) {
 	}
 	origin := strings.TrimSpace(string(b))
 
-	// normalize the origin url to module form: strip schemes and .git
+	// normalize the origin url to module form
 	mod := origin
-	mod = strings.TrimPrefix(mod, "https://")
-	mod = strings.TrimPrefix(mod, "http://")
-	mod = strings.TrimSuffix(mod, ".git")
+	if i := strings.Index(mod, "://"); i >= 0 {
+		// scheme'd url: strip scheme, optional user@ prefix, .git
+		mod = mod[i+3:]
+		mod = strings.TrimSuffix(mod, ".git")
+		if i := strings.Index(mod, "@"); i >= 0 {
+			mod = mod[i+1:]
+		}
+	} else {
+		// scp-style: git@github.com:org/repo.git
+		mod = strings.TrimSuffix(mod, ".git")
+		mod = strings.TrimPrefix(mod, "git@")
+		mod = strings.Replace(mod, ":", "/", 1)
+	}
 
 	return resolveSrc(mod + "@" + ref)
 }
