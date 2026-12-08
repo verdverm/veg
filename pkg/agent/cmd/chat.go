@@ -15,39 +15,27 @@ import (
 )
 
 func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
-	// chat takes no args, it opens a new session with the configured
-	// defaults (agent/model/environ) unless overridden by flags.
-	// We only prep the runtime, the agent is resolved by SessionCreate
-	// from the configured defaults.
 	R, AR, err := prepRuntime(nil, rflags)
 	if err != nil {
 		return err
 	}
 	AR.BackfillAgentic()
 
-	// src override: a local dir path, a repo ref like
-	// github.com/org/repo[@branch|tag|hash|ref], or an @ref shorthand
-	// which uses the current repo's origin remote at the given ref
+	// src override: dir, repo ref, or @ref (current repo)
 	srcUri := cflags.Src
 	if strings.HasPrefix(srcUri, "@") {
 		srcUri, err = resolveCurrentRepoSrc(srcUri[1:])
-		if err != nil {
-			return err
-		}
 	} else if srcUri != "" {
 		srcUri, err = resolveSrc(srcUri)
-		if err != nil {
-			return err
-		}
 	}
-
-	// env override: a named environ, empty falls back to the configured default
-	envName := cflags.Env
+	if err != nil {
+		return err
+	}
 
 	opts := &tui.ChatOptions{
 		Agent: cflags.Agent,
 		Model: cflags.Model,
-		Env:   envName,
+		Env:   cflags.Env,
 		Src:   srcUri,
 	}
 
@@ -58,12 +46,14 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 
 	p := tea.NewProgram(m, tea.WithFPS(120))
 
-	// wire the program into the model so background goroutines (agent
-	// events) can request redraws via p.Send
+	// wire the program into the model so background goroutines can request redraws
 	m.SetProgram(p)
 
-	// start the first session with the given defaults/overrides
-	if err := m.CreateSession(); err != nil {
+	if cflags.Sid != "" {
+		if cmd := m.RequestSessionLoad(cflags.Sid); cmd != nil {
+			_ = cmd()
+		}
+	} else if err := m.CreateSession(); err != nil {
 		return err
 	}
 
@@ -74,11 +64,8 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	return nil
 }
 
-// resolveSrc maps a --src value to a srcUri for environ creation.
-// Accepted forms:
-//
-//	a local directory path -> file://<abs-path>
-//	github.com/org/repo[@branch|tag|hash|ref] -> file://<cached copy>
+// resolveSrc maps a --src value to a srcUri: local dir -> file://abs-path,
+// repo ref -> cached copy. @ref shorthand uses the current repo's origin.
 func resolveSrc(src string) (string, error) {
 	// local directory
 	if strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "file://") {
@@ -117,9 +104,8 @@ func resolveSrc(src string) (string, error) {
 	return "file://" + pf.Root(), nil
 }
 
-// resolveCurrentRepoSrc maps an @ref shorthand to the current repo as the
-// remote: the origin URL is extracted and fetched at the given ref (empty
-// ref uses the current branch / HEAD state via the repo cache).
+// resolveCurrentRepoSrc maps an @ref shorthand to the current repo's
+// origin remote at the given ref.
 func resolveCurrentRepoSrc(ref string) (string, error) {
 	if !yagu.InGitRepo() {
 		return "", fmt.Errorf("@ref shorthand requires being in a git repo")

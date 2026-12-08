@@ -768,9 +768,16 @@ func (m *Model) currDims() {
 	m.subheight = m.height
 }
 
-// CreateSession starts a session from the current agent/model/env/src
-// options, used by the CLI to open a chat directly with defaults or
-// flag overrides.
+// RequestSessionLoad loads an existing session by id.
+func (m *Model) RequestSessionLoad(sid string) tea.Cmd {
+	if sid == "" || m.currSid == sid {
+		return nil
+	}
+	m.currSid = sid
+	return m.requestSessionLoad(sid)
+}
+
+// CreateSession starts a session from the current options.
 func (m *Model) CreateSession() error {
 	if err := m.createSession(); err != nil {
 		m.msg = "session create failed: " + err.Error()
