@@ -333,7 +333,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case key.Matches(msg, m.keymap.send):
 			if m.textarea.Focused() {
-				content := m.textarea.Value()
+				content := strings.TrimLeft(m.textarea.Value(), " \t\r\n")
 				lines := strings.Split(content, "\n")
 
 				// ignore empty input

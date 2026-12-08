@@ -61,10 +61,8 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	return nil
 }
 
-// resolveSrc maps a --src value to a srcUri: local dir -> file://abs-path,
-// repo ref -> https://host/org/repo#ref
+// resolveSrc maps a --src value to a srcUri while preserving SSH remotes.
 func resolveSrc(src string) (string, error) {
-	// local directory
 	if strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "file://") {
 		d, err := filepath.Abs(strings.TrimPrefix(src, "file://"))
 		if err != nil {
@@ -72,50 +70,21 @@ func resolveSrc(src string) (string, error) {
 		}
 		return "file://" + d, nil
 	}
-
-	// repo ref: strip scheme and .git, move @ref to #fragment
-	// the environ's https case expects this shape
-	mod := src
-	mod = strings.TrimPrefix(mod, "https://")
-	mod = strings.TrimPrefix(mod, "http://")
-	mod = strings.TrimPrefix(mod, "git://")
-	mod = strings.TrimSuffix(mod, ".git")
-
-	mod, ver, _ := strings.Cut(mod, "@")
-	if ver != "" {
-		return "https://" + mod + "#" + ver, nil
-	}
-	return "https://" + mod, nil
+	return src, nil
 }
 
-// resolveCurrentRepoSrc maps an @ref shorthand to the current repo's
-// origin remote at the given ref.
+// resolveCurrentRepoSrc maps @ref to the current project's origin remote.
 func resolveCurrentRepoSrc(ref string) (string, error) {
 	if !yagu.InGitRepo() {
 		return "", fmt.Errorf("@ref shorthand requires being in a git repo")
 	}
-
 	b, err := exec.Command("git", "remote", "get-url", "origin").Output()
 	if err != nil {
 		return "", fmt.Errorf("no origin remote in current repo: %w", err)
 	}
 	origin := strings.TrimSpace(string(b))
-
-	// normalize the origin url to module form
-	mod := origin
-	if i := strings.Index(mod, "://"); i >= 0 {
-		// scheme'd url: strip scheme, optional user@ prefix, .git
-		mod = mod[i+3:]
-		mod = strings.TrimSuffix(mod, ".git")
-		if i := strings.Index(mod, "@"); i >= 0 {
-			mod = mod[i+1:]
-		}
-	} else {
-		// scp-style: git@github.com:org/repo.git
-		mod = strings.TrimSuffix(mod, ".git")
-		mod = strings.TrimPrefix(mod, "git@")
-		mod = strings.Replace(mod, ":", "/", 1)
+	if ref == "" {
+		return origin, nil
 	}
-
-	return resolveSrc(mod + "@" + ref)
+	return origin + "#" + ref, nil
 }

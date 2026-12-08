@@ -124,10 +124,16 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 		var d *dagger.Directory
 		switch suri.Scheme {
-		case "git":
-			// ...
-		case "https":
-			r := le.dag.Git(fmt.Sprintf("https://%s%s", suri.Host, suri.Path))
+		case "git", "http", "https":
+			r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
+			if suri.Fragment == "" {
+				d = r.Head().Tree()
+			} else {
+				d = r.Ref(suri.Fragment).Tree()
+			}
+
+		case "ssh":
+			r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
 			if suri.Fragment == "" {
 				d = r.Head().Tree()
 			} else {
@@ -157,8 +163,15 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			// fmt.Println("filsys from:", opts.SrcUri)
 
 		default:
-			if err != nil {
-				return "", fmt.Errorf("unsupported source schem: %q", suri.Scheme)
+			repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
+			if !strings.HasPrefix(repo, "git@") {
+				return "", fmt.Errorf("unsupported source scheme: %q", suri.Scheme)
+			}
+			r := le.dag.Git(repo)
+			if hasRef {
+				d = r.Ref(ref).Tree()
+			} else {
+				d = r.Head().Tree()
 			}
 
 		}
@@ -170,6 +183,20 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 		// attach point for incoming source, "" will use env default
 		c = c.WithDirectory(opts.DstPath, d)
+		if strings.HasPrefix(opts.SrcUri, "git@") || strings.HasPrefix(opts.SrcUri, "ssh://") {
+			repo, _, _ := strings.Cut(opts.SrcUri, "#")
+			if strings.HasPrefix(repo, "ssh://") {
+				repo = "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
+			}
+			workdir := opts.DstPath
+			if opts.Workdir != "" {
+				workdir = opts.Workdir
+			}
+			c = c.WithWorkdir(workdir).
+				WithExec([]string{"git", "init"}).
+				WithExec([]string{"git", "remote", "remove", "origin"}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny}).
+				WithExec([]string{"git", "remote", "add", "origin", repo})
+		}
 
 		// opts.DstPath = dp
 		if opts.Workdir != "" {
