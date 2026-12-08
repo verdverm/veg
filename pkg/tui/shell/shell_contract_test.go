@@ -119,11 +119,12 @@ func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		// oneLayer keeps the page's rendered content to exactly its route, and a
-		// title that is not that route, so "home" below can only come from the
-		// page rather than from chrome.
-		addPage(patternHome, "themed page", func(p *fakePage) { p.oneLayer = true }).
-		addPage(patternRecords, "records page", func(p *fakePage) { p.oneLayer = true }).
+		// noLayers routes the page's own View() content through the shell's
+		// wrapping layer, which is what a plain string page does. "home body" is
+		// then page output only: chrome never renders it, and the records page
+		// renders "records body", so a stale or dropped page cannot pass.
+		addPage(patternHome, "themed page", func(p *fakePage) { p.noLayers = true }).
+		addPage(patternRecords, "records page", func(p *fakePage) { p.noLayers = true }).
 		addDialogSpec(spec)
 
 	app := newTestApp(t, patternHome, mod)
@@ -173,7 +174,10 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	send(t, app, tea.BackgroundColorMsg{Color: color.White})
 	content := goldentest.Normalize(app.View().Content)
 	if !strings.Contains(content, "home body") {
-		t.Errorf("page content lost across a theme flip:\n%s", content)
+		t.Errorf("active page content lost across a theme flip:\n%s", content)
+	}
+	if strings.Contains(content, "records body") {
+		t.Errorf("the retained page leaked into the active frame:\n%s", content)
 	}
 }
 

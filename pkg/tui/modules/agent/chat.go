@@ -118,10 +118,15 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 
 	case tea.KeyPressMsg:
+		// While the draft owns the keyboard, a plain letter is text. keyInfo is
+		// "i", so matching it first made typing the letter i navigate to the info
+		// page — the draft lost that character and everything typed after it.
+		// esc and alt+enter are not characters the editor consumes, so they
+		// stay commands in both states.
 		switch {
 		case key.Matches(msg, keyBack):
 			return p, core.GoTo(RouteSessions, nil)
-		case key.Matches(msg, keyInfo):
+		case key.Matches(msg, keyInfo) && !p.textarea.Focused():
 			return p, core.GoTo(RouteInfo, map[string]string{"sid": string(p.sid)})
 		case key.Matches(msg, keySendDraft):
 			if p.draft == "" {
