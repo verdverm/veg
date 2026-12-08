@@ -14,7 +14,7 @@ import (
 	"github.com/verdverm/veg/pkg/env/dag"
 )
 
-func (le *localEnviron) git(repo string) *dagger.GitRef {
+func (le *localEnviron) git(repo string) *dagger.GitRepository {
 	opts := dagger.GitOpts{}
 	if sock := os.Getenv("SSH_AUTH_SOCK"); sock != "" {
 		opts.SSHAuthSocket = le.dag.Host().UnixSocket(sock)
