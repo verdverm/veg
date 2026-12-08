@@ -44,7 +44,7 @@ type ExecResults struct {
 const defaultTimeout = 5 * time.Minute
 
 func batchTimeout(seconds int) time.Duration {
-	if seconds <= 0 || seconds > int(defaultTimeout/time.Second) {
+	if seconds <= 0 {
 		return defaultTimeout
 	}
 	return time.Duration(seconds) * time.Second
