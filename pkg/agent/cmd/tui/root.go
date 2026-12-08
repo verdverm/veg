@@ -156,6 +156,9 @@ type Model struct {
 	activePromptID string
 	promptSub      *aruntime.PromptSubscription
 	promptSubSid   string
+
+	// sid to load on startup, set from the CLI (--sid)
+	initialSid string
 }
 
 // SetProgram wires the running tea.Program into the model. Must be called
@@ -245,7 +248,14 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	cmd := tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	if m.initialSid != "" {
+		m.currSid = m.initialSid
+		m.initialSid = ""
+		loadCmd := m.requestSessionLoad(m.currSid)
+		return tea.Batch(cmd, loadCmd)
+	}
+	return cmd
 }
 
 // lookupModelInfo resolves the rich metadata for a configured model name,
@@ -768,13 +778,10 @@ func (m *Model) currDims() {
 	m.subheight = m.height
 }
 
-// RequestSessionLoad loads an existing session by id.
-func (m *Model) RequestSessionLoad(sid string) tea.Cmd {
-	if sid == "" || m.currSid == sid {
-		return nil
-	}
-	m.currSid = sid
-	return m.requestSessionLoad(sid)
+// RequestSessionLoad loads an existing session by id once the program
+// loop is running; the returned cmd is delivered by Init().
+func (m *Model) RequestSessionLoad(sid string) {
+	m.initialSid = sid
 }
 
 // CreateSession starts a session from the current options.

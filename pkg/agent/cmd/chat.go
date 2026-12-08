@@ -50,9 +50,7 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	m.SetProgram(p)
 
 	if cflags.Sid != "" {
-		if cmd := m.RequestSessionLoad(cflags.Sid); cmd != nil {
-			_ = cmd()
-		}
+		m.RequestSessionLoad(cflags.Sid)
 	} else if err := m.CreateSession(); err != nil {
 		return err
 	}
