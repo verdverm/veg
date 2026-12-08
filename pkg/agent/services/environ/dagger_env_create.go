@@ -119,9 +119,9 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 		if strings.HasPrefix(repo, "git@") {
 			r := le.dag.Git(repo)
 			if hasRef {
-				d = r.Ref(ref).Tree()
+				d = r.Ref(ref, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
 			} else {
-				d = r.Head().Tree()
+				d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
 			}
 		} else {
 			suri, err := url.Parse(opts.SrcUri)
@@ -133,17 +133,17 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			case "git", "http", "https":
 				r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
 				if suri.Fragment == "" {
-					d = r.Head().Tree()
+					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
 				} else {
-					d = r.Ref(suri.Fragment).Tree()
+					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
 				}
 
 			case "ssh":
 				r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
 				if suri.Fragment == "" {
-					d = r.Head().Tree()
+					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
 				} else {
-					d = r.Ref(suri.Fragment).Tree()
+					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
 				}
 
 			case "file":
