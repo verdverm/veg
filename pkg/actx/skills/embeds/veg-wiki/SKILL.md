@@ -1,19 +1,19 @@
-# GMD Wiki Operator
+# veg Wiki Operator
 
 ## Description
-Operate a Karpathy-style LLM Wiki using GMD's search and indexing infrastructure.
+Operate a Karpathy-style knowledge wiki using veg's search and indexing infrastructure.
 Maintains a compounding knowledge base: ingest sources, query the wiki,
 lint for health, and export results. Follows Open Knowledge Format (OKF) v0.1.
 
 ## Required Tools
-- MCP: gmd_wiki_search, gmd_wiki_get, gmd_wiki_neighbors, gmd_wiki_update,
-       gmd_wiki_ingest, gmd_wiki_suggest, gmd_wiki_status
+- CLI: `veg wiki search`, `veg wiki get`, `veg wiki update`, `veg wiki status`,
+       `veg wiki lint`, `veg wiki export`
 - Filesystem: read_file, write_file (for wiki page authoring)
 
 ## Ingest Workflow
 When user provides a source to ingest:
 1. Read the source file (or fetch URL, save to raw/)
-2. Call gmd_wiki_search to find existing pages that overlap
+2. Run `veg wiki search` to find existing pages that overlap
 3. Read related wiki pages for context
 4. Extract entities, concepts, claims, contradictions
 5. Write/update wiki pages in appropriate directories:
@@ -23,13 +23,13 @@ When user provides a source to ingest:
    - sources/  # summaries of ingested content
 6. Update index.md with new/updated page entries
 7. Append entry to log.md
-8. Call gmd_wiki_update to re-index
+8. Write `veg wiki update` for the user to run — do not run it yourself
 9. Report summary to user
 
 ## Query Workflow
 When user asks a question:
-1. Call gmd_wiki_search with the question
-2. Read top matching wiki pages with gmd_wiki_get
+1. Run `veg wiki search` with the question
+2. Read top matching wiki pages with `veg wiki get`
 3. Synthesize answer with citations using standard markdown links
 4. Offer to save answer to wiki/synthesis/
 
@@ -146,7 +146,7 @@ One-paragraph summary.
 | sources | Pages this page derives from | [source-page.md] |
 
 ## Lint & Maintenance
-Periodically run gmd_wiki_lint to:
+Periodically run `veg wiki lint` to:
 - Find orphan pages (zero inbound links)
 - Detect broken links (targets with no matching page)
 - Check index.md for stale entries

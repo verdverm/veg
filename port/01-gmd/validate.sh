@@ -25,11 +25,13 @@ echo "== gofmt"
 GOFMT=$(gofmt -l pkg/testutil pkg/chunking pkg/ts pkg/actx)
 [ -z "$GOFMT" ] || { echo "$GOFMT"; fail "gofmt"; }
 
-echo "== forbidden dependencies in ported packages"
-# Go code must not import the gmd module. Embedded .md assets are ported
-# VERBATIM as upstream reference and may name gmd commands; they are excluded.
-GMD_REF=$(grep -rn 'verdverm/gmd' pkg/testutil pkg/chunking pkg/ts pkg/actx --include='*.go' || true)
-[ -z "$GMD_REF" ] || { echo "$GMD_REF"; fail "gmd module imports remain"; }
+echo "== branding sweep: no gmd references in ported packages"
+# Allowed exception: `.veg/gmd.cue` is the interim project config path the owner
+# named in the port plan. Everything else must read as veg.
+GMD_LEFT=$(grep -rin 'gmd' pkg/testutil pkg/chunking pkg/ts pkg/actx 2>/dev/null \
+  | grep -v '\.veg/gmd\.cue' \
+  | grep -v 'integrity sha' || true)
+[ -z "$GMD_LEFT" ] || { echo "$GMD_LEFT"; fail "gmd references remain"; }
 # typesense is allowed only inside pkg/ts (the client it wraps)
 TS_LEAK=$(grep -rln 'typesense-go' pkg/testutil pkg/chunking pkg/actx --include='*.go' || true)
 [ -z "$TS_LEAK" ] || { echo "$TS_LEAK"; fail "typesense imported outside pkg/ts"; }
