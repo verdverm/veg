@@ -271,8 +271,8 @@ mechanical copy.
 
 Required dependency decisions are now narrow:
 
-- Add `github.com/typesense/typesense-go/v4` at the upstream-tested version unless a compatibility review
-  selects a newer release. This is a required new direct dependency for the retained index.
+- `github.com/typesense/typesense-go/v4` — required new direct dependency for the retained index, at
+  `v4.0.0-rc.1`.
 - Reuse existing `doublestar/v4` and `yaml.v3`.
 - Goldmark is already present indirectly; promote/update only through normal module resolution and verify the
   chunker tests.
@@ -374,7 +374,7 @@ section is the orientation summary.
 
 | Commit | Content |
 |---|---|
-| `499df4a` | Phase 1 (`pkg/testutil`, `pkg/chunking`, `pkg/ts` + tapes/testserver) and the Phase 2 package layer (`pkg/actx`). Deps: `typesense-go/v4 v4.0.0-alpha2` direct, `goldmark` promoted; `echo/v4` 4.12→4.15.1 via MVS only. |
+| `499df4a` | Phase 1 (`pkg/testutil`, `pkg/chunking`, `pkg/ts` + tapes/testserver) and the Phase 2 package layer (`pkg/actx`). Deps: `typesense-go/v4` direct, `goldmark` promoted; `echo/v4` 4.12→4.15.1 via MVS only. |
 | `6d3111c` | Branding sweep: actx embedded assets rewritten for the veg surface as port-owned overlay files; `gmd-wiki` → `veg-wiki`; validate gate inverted to fail on any `gmd` string in ported packages. |
 
 ### Done / not done against §7
@@ -390,7 +390,7 @@ section is the orientation summary.
 
 ```sh
 bash port/01-gmd/copy.sh                 # wipe slice-owned dirs → copy manifest → sed rewrites → overlay → patches
-go get github.com/typesense/typesense-go/v4@v4.0.0-alpha2 && go mod tidy   # once; copy.sh never touches go.mod
+go get github.com/typesense/typesense-go/v4@v4.0.0-rc.1 && go mod tidy  # once; copy.sh never touches go.mod
 go install ./cmd/veg && veg version
 bash port/01-gmd/validate.sh             # full gate; prints SLICE-1 CHECKS PASSED
 ```
@@ -407,8 +407,8 @@ content owned by the port (rewritten assets) goes in `port/01-gmd/overlay/` and 
 
 - Embedded assets are **port-owned**, not upstream copies. Upstream `agentsmd/*.md` and the skill file
   document dropped surfaces (agent harness/tmux/worktrees, `serve`, `mcp`, `llm` providers/profiles) and
-  GMD's config shape, so they were rewritten against the target surface, with "port status" caveats where
-  commands aren't wired yet. Phase 7/10 will refine them against real behavior.
+  GMD's config shape, so they were rewritten against the target surface. They describe that surface as it
+  should read, with no port-phase or wiring-status prose. Phase 7/10 will refine them against real behavior.
 - `.veg/gmd.cue` stays as the interim project config filename (owner-named in §3.4). It is the only allowed
   `gmd` string in ported packages, and validate.sh enforces exactly that exception.
 - Two upstream test defects fixed, not hidden: `Replay_Demo.json` → `replay_demo.json` (failing upstream),

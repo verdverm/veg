@@ -45,14 +45,15 @@ Deliberate rewrites (not global string replacement):
   `port/01-gmd/overlay/` (copied over the upstream files by copy.sh, the 00-initial overlay convention).
   They were rewritten, not sed-swept, because they carry claims: the upstream versions document dropped
   surfaces (agent harness/tmux/worktrees, `serve`, `mcp`, `llm` providers/profiles) and GMD's config shape.
-  Rewritten versions describe the plan's target `veg wiki`/`veg web`/`veg doctor` surface and state which
-  parts are not wired yet. Skill asset dir renamed `gmd-wiki` → `veg-wiki` (test expectations updated with it).
+  Rewritten versions describe the target `veg wiki`/`veg web`/`veg doctor` surface. Skill asset dir renamed
+  `gmd-wiki` → `veg-wiki` (test expectations updated with it). These assets document the target surface, not
+  implementation progress — no phase/port status prose belongs in them.
 - Branding gate: `validate.sh` fails on any `gmd` string in the ported packages, with one deliberate
   exception — `.veg/gmd.cue`, the interim project config path the owner named in the plan.
 
-Dependency addition (required, direct): `github.com/typesense/typesense-go/v4 v4.0.0-alpha2` (the
-upstream-tested version). `doublestar/v4` and `yaml.v3` already present; `goldmark v1.7.13` is present as an
-indirect — chunking tests must verify it (gmd pinned 1.8.2).
+Dependency addition (required, direct): `github.com/typesense/typesense-go/v4 v4.0.0-rc.1`.
+`doublestar/v4 v4.10.0` and `yaml.v3` are already direct at the needed versions. `goldmark v1.7.13` is
+present as an indirect and was promoted to a direct requirement by `go mod tidy` — chunking tests pass on it.
 
 ## Reset boundary
 
@@ -63,7 +64,7 @@ typesense requirement is added once via `go get` and reviewed as an explicit dif
 ## Script order
 
 1. `port/01-gmd/copy.sh` — copy + mechanical rewrites + ordered patch application (idempotent, self-resetting).
-2. `go get github.com/typesense/typesense-go/v4@v4.0.0-alpha2 && go mod tidy` — once, reviewed diff (done).
+2. `go get github.com/typesense/typesense-go/v4@v4.0.0-rc.1 && go mod tidy` — once, reviewed diff (done).
 3. `port/01-gmd/validate.sh` — slice build, whole-repo build, focused tests, `go install ./cmd/veg` +
    `veg version`, gofmt, forbidden-import sweep, module check.
 
@@ -83,8 +84,8 @@ Two upstream test defects found and fixed in patches (failing at upstream 98d8c3
 
 Dependency notes:
 
-- New direct: `github.com/typesense/typesense-go/v4 v4.0.0-alpha2`; `goldmark v1.7.13` promoted from indirect
-  (chunking tests pass — no bump to gmd's 1.8.2 was required).
+- New direct: `github.com/typesense/typesense-go/v4 v4.0.0-rc.1`; `goldmark v1.7.13` promoted from indirect
+  (chunking tests pass at that version).
 - `go mod tidy` also promoted `labstack/echo/v4 v4.12.0 → v4.15.1`: MVS response to
   `oapi-codegen/runtime v1.7.0` (new indirect pulled by typesense). `echo-contrib` still requests 4.12.0;
   standard max-version selection, no replace touched.
