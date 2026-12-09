@@ -5,9 +5,6 @@ and an OpenAI-compatible embedding endpoint.
 
 For setup requirements and quick start, see [setup](setup.md).
 
-Port status: this surface lands in phases. `veg context` / `veg actx` is live; `veg wiki`, `veg web`,
-and root `veg doctor` arrive with their phases.
-
 ## Complete Command Reference
 
 ### Indexing and Status

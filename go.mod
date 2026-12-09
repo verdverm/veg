@@ -63,7 +63,7 @@ require (
 	github.com/spf13/viper v1.18.2
 	github.com/stretchr/testify v1.12.1
 	github.com/tiktoken-go/tokenizer v0.10.0
-	github.com/typesense/typesense-go/v4 v4.0.0-alpha2
+	github.com/typesense/typesense-go/v4 v4.0.0-rc.1
 	github.com/yuin/goldmark v1.7.13
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
