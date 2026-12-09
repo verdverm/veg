@@ -43,7 +43,7 @@ GMD_PATH=$(grep -rn '"\.gmd"' pkg/actx --include='*.go' || true)
 [ -z "$GMD_PATH" ] || { echo "$GMD_PATH"; fail ".gmd paths remain in pkg/actx"; }
 
 echo "== module check: typesense is a direct requirement"
-grep -q 'typesense/typesense-go/v4 v4.0.0-alpha2' go.mod || fail "typesense direct dep missing"
+grep -q 'typesense/typesense-go/v4 v4.0.0-rc.1' go.mod || fail "typesense direct dep missing"
 
 echo
 echo "SLICE-1 CHECKS PASSED"

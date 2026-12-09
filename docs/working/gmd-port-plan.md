@@ -95,8 +95,8 @@ Whole tree is a behavioral spec. The 91 `Flags()`/`PersistentFlags()` registrati
 |---|---|---|---|---|---|
 | `pkg/config` | 6 + 3 embeds | 2,736 | Hand-rolled Go config: global+project CUE unify (`config.go` 978), CUE-driven **edit/write-back** of `.gmd/config.cue` (`edit.go` 956), envfile loader, project-root sentinel `.gmd` | Collides with `pkg/config`. `edit.go` (write CUE back while preserving comments) is the interesting, hard part. 3 embedded CUE: `types.cue` (291), `pipeline.cue` (48), `config.cue` (8) → candidate to move to `schemas/` | ? |
 | `pkg/runtime` | 1 | 106 | Thin owner of the Typesense client; maps config field types → Typesense field types | Collides with `pkg/runtime` (veg's core). Very small — likely folded away | ? |
-| `pkg/ts` | 6 + testserver + 17 testdata | 3,256 | Typesense client (`client.go` 982): chunks/documents collections, CRUD, text/vector/hybrid search, links, distinct-by-path; `schema.go` | **New dependency** `typesense/typesense-go/v4 v4.0.0-alpha2` (not in veg go.mod). Testdata = recorded HTTP tapes | ? |
-| `pkg/chunking` | 2 | 829 | Heading-aware markdown chunker (goldmark), weights, overlap, token targets | Self-contained, clean port. `goldmark` already in veg go.mod (indirect v1.7.13; gmd pins v1.8.2) | ? |
+| `pkg/ts` | 6 + testserver + 17 testdata | 3,256 | Typesense client (`client.go` 982): chunks/documents collections, CRUD, text/vector/hybrid search, links, distinct-by-path; `schema.go` | **New dependency** `typesense/typesense-go/v4`, a veg direct dep. Testdata = recorded HTTP tapes | ? |
+| `pkg/chunking` | 2 | 829 | Heading-aware markdown chunker (goldmark), weights, overlap, token targets | Self-contained, clean port. `goldmark` already in veg go.mod, promoted to direct | ? |
 | `pkg/indexer` | 2 | 1,087 | Scan (doublestar globs) → hash → chunk → embed → upsert; wiki-aware | `doublestar/v4` **already a direct veg dep at the same version**. Depends on config/llm/ts/wiki | ? |
 | `pkg/search` | 2 + embed | 911 | Hybrid pipeline: expansion → text+vector → RRF fusion → LLM rerank → position blend; `embeds/expansion.md` | Pure logic + prompts. Pipeline knobs are gmd CUE defaults | ? |
 | `pkg/llm` | 9 + auth + 3 testdata | 1,680 | `openai_model.go` (238) + `openai_convert.go` (455) hand-written adapter on **ADK v0-era `model.LLM` + `genai`**; `embed.go` (84), `rerank.go` (71), `registry.go` (311 role→provider resolver), `auth/` (77, apikey/service-account), `chat.go` | **Directly contradicts veg's ADK decision** (v2.8.0 + upstream `openaimodel`, no hand-written adapter, no Google auth). Needs a rewrite onto veg's model path, keeping only registry/embed/rerank concepts | ? |
@@ -162,20 +162,19 @@ Embedded assets: 18 files (`config/embeds/*.cue` ×3, `search/embeds`, `wiki/emb
 | `.opencode/commands/docs-doctor.md` | opencode slash command | ? |
 | `models/**` | Local model serving: gomodel config, vllm serve script, 4 systemd units | ? |
 | `k8s/typesense.yaml` + README | Typesense on k8s | ? |
-| `go.mod`/`go.sum` | gmd pins go 1.25.6, CUE v0.16.1, cobra 1.10.2, `openai-go/v3 v3.37.0`, `goldmark v1.8.2`, `typesense-go/v4 v4.0.0-alpha2`, `replace google.golang.org/adk => ./.extern/adk-go` (**dir not present**) | ? |
 
-### 4.6 Dependency delta (veg go.mod, as of this baseline)
+### 4.6 Dependency delta (veg go.mod)
 
-| gmd dep | veg status |
+| dep | veg status |
 |---|---|
-| `github.com/bmatcuk/doublestar/v4 v4.10.0` | ✅ already direct, same version |
-| `github.com/spf13/cobra v1.10.2`, `pflag` | ✅ already (generated CLI) |
-| `gopkg.in/yaml.v3 v3.0.1` | ✅ already direct |
-| `github.com/yuin/goldmark` | ⚠️ indirect v1.7.13 vs gmd v1.8.2 — promote/decide |
-| `github.com/openai/openai-go/v3` | ⚠️ indirect v3.99.0 vs gmd v3.37.0 — but veg's rule is to stop hand-rolling OpenAI calls |
-| `github.com/typesense/typesense-go/v4 v4.0.0-alpha2` | ❌ new. Alpha dependency — needs an explicit accept |
-| `google.golang.org/adk` (old) + `google.golang.org/genai` | ❌ **must not enter veg.** veg is ADK v2 only, no Google auth |
-| `golang.org/x/oauth2` | ⚠️ check whether still indirect |
+| `github.com/bmatcuk/doublestar/v4` | already direct |
+| `github.com/spf13/cobra`, `pflag` | already present (generated CLI) |
+| `gopkg.in/yaml.v3` | already direct |
+| `github.com/yuin/goldmark` | promoted to direct at v1.7.13 — chunking tests pass |
+| `github.com/openai/openai-go/v3` | indirect — veg's rule is to stop hand-rolling OpenAI calls |
+| `github.com/typesense/typesense-go/v4` | new direct at `v4.0.0-rc.1` |
+| `google.golang.org/adk` (old) + `google.golang.org/genai` | **must not enter veg.** veg is ADK v2 only, no Google auth |
+| `golang.org/x/oauth2` | check whether still indirect |
 
 ---
 
@@ -269,7 +268,7 @@ Deliverables for the new phase, in this order. Each is new mechanics — there i
    names, which drop? (`update`, `status`, `serve`, `get`, `ls`, `doctor`, `init`, `env`, `mcp`, `agent`,
    `context`, `llm`, `web`, `wiki`, `collection`, `query`, `search`, `vsearch`, `embed`, `cleanup`)
 3. New `pkg/` root name(s) for this subsystem — required before any rename map can be written.
-4. Accept `typesense-go/v4 v4.0.0-alpha2` as a direct veg dependency?
+4. ~~Accept `typesense-go/v4` as a direct veg dependency?~~ — accepted; veg carries `v4.0.0-rc.1`.
 5. Is gmd's `.gmd/config.cue` project config a **second** config system next to veg's, or does it unify into
    `.veg`/`pkg/runtime` load? (The two have incompatible semantics today: gmd unifies global+project files and
    writes config back with `edit.go`; veg loads CUE at a repo root with `#veg` nodes and pflagpoles.)

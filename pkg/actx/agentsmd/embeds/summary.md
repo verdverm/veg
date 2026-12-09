@@ -4,9 +4,6 @@ veg is the CUE-centric developer experience. Its wiki subsystem indexes local ma
 provides full-text and vector search. Typesense backs the index; an OpenAI-compatible endpoint
 supplies embeddings.
 
-Port status: the wiki/web surface is landing in phases. Read-only actx commands are live; the wiki
-and web command groups arrive with their port phases.
-
 ## Essential Commands
 
 ```sh
