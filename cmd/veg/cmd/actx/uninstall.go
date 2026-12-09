@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
+	actxlib "github.com/verdverm/veg/pkg/actx"
 )
 
 var uninstallLong = `remove skill templates from agent discovery paths`
@@ -18,11 +19,7 @@ func init() {
 }
 
 func UninstallRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return actxlib.Uninstall(os.Stdout, flags.ActxPflags.Global, flags.Actx__UninstallFlags.Target)
 }
 
 var UninstallCmd = &cobra.Command{
@@ -32,6 +29,7 @@ var UninstallCmd = &cobra.Command{
 	Short: "remove skill templates from agent discovery paths",
 
 	Long: uninstallLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 

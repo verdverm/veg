@@ -5,16 +5,22 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/actx/skills"
 )
 
 var listLong = `list agent skill templates`
 
 func ListRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	names, err := skills.ListSkillNames()
+	if err != nil {
+		return err
+	}
+	fmt.Println("Available skills:")
+	for _, name := range names {
+		fmt.Printf("  %s\n", name)
+	}
+	return nil
 }
 
 var ListCmd = &cobra.Command{
@@ -24,6 +30,7 @@ var ListCmd = &cobra.Command{
 	Short: "list agent skill templates",
 
 	Long: listLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 
