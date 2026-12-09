@@ -5,9 +5,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var searchLong = `search configured web providers`
+var searchLong = `Search the web across multiple providers in parallel. Results are merged and deterministically deduplicated.`
+
+func init() {
+
+	flags.SetupWeb__SearchFlags(SearchCmd.Flags(), &(flags.Web__SearchFlags))
+
+}
 
 func SearchRun(args []string) (err error) {
 

@@ -376,18 +376,21 @@ section is the orientation summary.
 |---|---|
 | `499df4a` | Phase 1 (`pkg/testutil`, `pkg/chunking`, `pkg/ts` + tapes/testserver) and the Phase 2 package layer (`pkg/actx`). Deps: `typesense-go/v4` direct, `goldmark` promoted; `echo/v4` 4.12→4.15.1 via MVS only. |
 | `6d3111c` | Branding sweep: actx embedded assets rewritten for the veg surface as port-owned overlay files; `gmd-wiki` → `veg-wiki`; validate gate inverted to fail on any `gmd` string in ported packages. |
+| `8f76baf` | Phase 2 completion: `design/cmds/actx.cue`, generated handlers wired to `pkg/actx`, runtime project-root/global baseDir resolution. |
 
 ### Done / not done against §7
 
 - **Phase 0** — manifest + baselines recorded in `port/01-gmd/phase.md`.
 - **Phase 1 — done**, gate green. `ts` is decoupled from GMD config via a local `FrontmatterField`.
-- **Phase 2 — package and CLI scaffold done.** `pkg/actx/{agents,agentsmd,skills}` + assets ported and green.
-  `design/cmds/actx.cue` defines root `veg actx` with status/install/uninstall/list/show, nested
-  agents/agentsmd/skills list/show, `--global`, and `--target`. Root registration and generated command/flag
-  scaffolding are present. Remaining work: handler wiring and project-root/baseDir resolution.
-- **Phases 3–10 — implementation pending.** Generated CLI scaffolds are present for root `veg doctor`,
-  `veg web {search,fetch,crawl}`, and the full mechanical `veg wiki` tree from §3.2. Package wiring, behavior,
-  and phase exit conditions remain.
+- **Phase 2 — done.** `pkg/actx/{agents,agentsmd,skills}` + assets ported, `design/cmds/actx.cue` and generated
+  handlers wired (`veg actx` status/install/uninstall/list/show + nested agents/agentsmd/skills list/show).
+- **Phase 3 — done, gate green.** `pkg/web` mechanical vertical: core (config/provider/registry/errors/slug),
+  `builders`, `persist`, `fusion` (deterministic only — LLM synthesizer/dedup removed via patch 0005), and
+  the four providers with replay tapes. `design/cmds/web.cue` + generated handlers wired through
+  `pkg/web/cli` (settings from provider env vars, `.veg/web` persistence). `web agent/research` and
+  `web agent.go`/`prompts.go`/`embeds/`/`exa/` are absent, not stubbed.
+- **Phases 4–10 — implementation pending.** Generated CLI scaffolds are present for root `veg doctor`
+  and the full mechanical `veg wiki` tree from §3.2. Package wiring, behavior, and phase exit conditions remain.
 
 ### Pipeline (reproduce from clean baseline)
 
@@ -401,7 +404,7 @@ bash port/01-gmd/tests.sh      # focused tests, no tree reset
 Same pipeline shape as 00-initial: nothing is a manual step, and module state is derived by the one
 `go mod tidy` at the end of `rewrite.sh` (intentional pin carried just above it).
 
-Ownership boundary: copy.sh wipes **only** `pkg/{testutil,chunking,ts,actx}`. Nothing else. Never widen it
+Ownership boundary: copy.sh wipes **only** `pkg/{testutil,chunking,ts,actx,web}`. Nothing else. Never widen it
 without recording it in `phase.md`.
 
 Mechanism split (same as 00-initial): copy + directory renames + overlay in `copy.sh`; content rewrites and
