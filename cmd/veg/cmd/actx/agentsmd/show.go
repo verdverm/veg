@@ -3,18 +3,30 @@ package cmdagentsmd
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/actx/agentsmd"
 )
 
 var showLong = `output an AGENTS.md reference document`
 
 func ShowRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	detail := "summary"
+	if len(args) > 0 {
+		detail = strings.ToLower(args[0])
+	}
+	content, err := agentsmd.GetContent(detail)
+	if err != nil {
+		valid, validErr := agentsmd.ValidNames()
+		if validErr == nil {
+			return fmt.Errorf("invalid detail %q - valid details: %s", detail, strings.Join(valid, ", "))
+		}
+		return err
+	}
+	fmt.Println(content)
+	return nil
 }
 
 var ShowCmd = &cobra.Command{
@@ -24,6 +36,7 @@ var ShowCmd = &cobra.Command{
 	Short: "output an AGENTS.md reference document",
 
 	Long: showLong,
+	Args: cobra.MaximumNArgs(1),
 
 	Run: func(cmd *cobra.Command, args []string) {
 

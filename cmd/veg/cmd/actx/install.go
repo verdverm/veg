@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
+	actxlib "github.com/verdverm/veg/pkg/actx"
 )
 
 var installLong = `write skill templates to agent discovery paths`
@@ -18,11 +19,7 @@ func init() {
 }
 
 func InstallRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return actxlib.Install(os.Stdout, flags.ActxPflags.Global, flags.Actx__InstallFlags.Target)
 }
 
 var InstallCmd = &cobra.Command{
@@ -32,6 +29,7 @@ var InstallCmd = &cobra.Command{
 	Short: "write skill templates to agent discovery paths",
 
 	Long: installLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 

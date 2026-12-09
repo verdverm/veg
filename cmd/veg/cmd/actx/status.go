@@ -5,16 +5,15 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
+	actxlib "github.com/verdverm/veg/pkg/actx"
 )
 
 var statusLong = `show installed skills and available context items`
 
 func StatusRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return actxlib.Status(os.Stdout, flags.ActxPflags.Global)
 }
 
 var StatusCmd = &cobra.Command{
@@ -24,6 +23,7 @@ var StatusCmd = &cobra.Command{
 	Short: "show installed skills and available context items",
 
 	Long: statusLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 
