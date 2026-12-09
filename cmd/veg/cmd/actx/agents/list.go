@@ -5,16 +5,15 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
+	actxlib "github.com/verdverm/veg/pkg/actx"
 )
 
 var listLong = `list agent role definitions`
 
 func ListRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return actxlib.ListAgents(os.Stdout, flags.ActxPflags.Global)
 }
 
 var ListCmd = &cobra.Command{
@@ -24,6 +23,7 @@ var ListCmd = &cobra.Command{
 	Short: "list agent role definitions",
 
 	Long: listLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 

@@ -5,16 +5,19 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/actx/skills"
 )
 
 var showLong = `output an agent skill template`
 
 func ShowRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	content, err := skills.GetSkillContent(args[0])
+	if err != nil {
+		return err
+	}
+	fmt.Println(content)
+	return nil
 }
 
 var ShowCmd = &cobra.Command{
@@ -24,6 +27,7 @@ var ShowCmd = &cobra.Command{
 	Short: "output an agent skill template",
 
 	Long: showLong,
+	Args: cobra.ExactArgs(1),
 
 	Run: func(cmd *cobra.Command, args []string) {
 

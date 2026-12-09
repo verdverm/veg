@@ -5,16 +5,22 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/pkg/actx/agentsmd"
 )
 
 var listLong = `list AGENTS.md reference documents`
 
 func ListRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	names, err := agentsmd.ValidNames()
+	if err != nil {
+		return err
+	}
+	fmt.Println("Available detail levels:")
+	for _, name := range names {
+		fmt.Printf("  %s\n", name)
+	}
+	return nil
 }
 
 var ListCmd = &cobra.Command{
@@ -24,6 +30,7 @@ var ListCmd = &cobra.Command{
 	Short: "list AGENTS.md reference documents",
 
 	Long: listLong,
+	Args: cobra.NoArgs,
 
 	Run: func(cmd *cobra.Command, args []string) {
 
