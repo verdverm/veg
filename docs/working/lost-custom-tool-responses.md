@@ -2,6 +2,12 @@
 
 Branch: `fix/exec-interrupt-timeout`
 
+Where ownership is not obvious, a symbol is marked:
+
+- 🥕 defined in this repo
+- 🪼 declared by ADK, so changing it costs an ADK patch
+- 🪼🥕 ADK-declared, Veg-implemented
+
 ## The problem in one example
 
 1. The model calls `exec` with a batch of scripts.
@@ -184,7 +190,8 @@ if !event.LLMResponse.Partial && !hasInlineData(event) {
 
 At this point `iCtx` is canceled.
 
-Veg's session service passes that context into GORM:
+`AppendEvent` is the boundary: 🪼🥕 declared on ADK's `session.Service`, implemented
+by Veg's session service. That implementation passes the canceled context into GORM:
 
 ```go
 err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -339,19 +346,20 @@ When `applyEvent` receives an event:
 ```text
 find the most recently stored event in the session
 
-if that event is partial and has the same Author:
+if that event is partial and has the same Author:   # 🪼 event fields
     merge the incoming content and state into it
 else:
     insert a new event
 
 if inserting a non-partial event:
-    if Interrupted:
+    if Interrupted:                                # 🪼 event field
         mark matching stored partials terminal; keep their content
     else:
         delete matching stored partials; the final response replaces them
 ```
 
-Important details:
+The merge decision is 🥕 code reading 🪼 field names, which is why these details
+matter:
 
 - Partial merging compares **Author**, not content role.
 - ADK tool responses and model responses can both have the agent name as Author.
@@ -380,6 +388,8 @@ No option is selected yet.
 Allow event appends to finish even when their caller's context was canceled:
 
 ```diff
+ // 🥕 Veg's own session service: the receiver and session type are local,
+ // the event parameter is ADK's type. Only the GORM context changes.
  func (s *databaseService) applyEvent(
      ctx context.Context,
      sess *localSession,

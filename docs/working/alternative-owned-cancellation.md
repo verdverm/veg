@@ -17,6 +17,12 @@ are also modifiable when that is the right boundary, but those changes add
 upgrade and upstream-maintenance cost. The designs below distinguish those
 costs rather than treating ADK as untouchable.
 
+Symbols that cross the boundary are marked where they first matter:
+
+- 🥕 defined and owned in this repo
+- 🪼 declared by ADK, so changing it costs an ADK patch
+- 🪼🥕 an ADK-declared thing that Veg implements and controls at runtime
+
 ## What this approach is trying to achieve
 
 When the user interrupts a prompt:
@@ -130,13 +136,14 @@ Therefore, a successful callback does not prove that its payload was persisted.
 The repair pass is still needed unless one of the storage-detachment options is
 also adopted.
 
-Model callbacks have additional limits:
+Model callbacks have additional limits. Each is a 🪼 type: Veg installs the
+handler, ADK decides whether and when it runs.
 
-- `OnModelErrorCallback` runs only when the model iterator actually returns an
+- 🪼 `OnModelErrorCallback` runs only when the model iterator actually returns an
   error to the flow. Cancellation may instead end the stream.
-- `AfterModelCallback` is not guaranteed to run after abrupt cancellation.
+- 🪼 `AfterModelCallback` is not guaranteed to run after abrupt cancellation.
 - Neither callback owns Veg's accumulated partial-event state.
-- `OnAgentError` is notification-only and ADK deliberately suppresses ordinary
+- 🪼 `OnAgentError` is notification-only and ADK deliberately suppresses ordinary
   cancellation errors there.
 
 Use callbacks as adaptation points, not as the complete cancellation mechanism.
@@ -157,7 +164,7 @@ WebSocket session.cancel
 
 Runtime.InterruptPrompt
     pkg/agent/runtime/prompt.go
-        lookup Session.StopFunc
+        lookup Session.StopFunc   # 🥕 field, typed ADK's context.CancelFunc
         invoke StopFunc
         this stays in Veg; StopFunc cancels runCtx shared with ADK
 
@@ -259,7 +266,7 @@ invocationID + NUL + functionCallID
 
 ADK tool contexts expose both required values:
 
-`InvocationID()` and `FunctionCallID()` are defined in `.extern/adk/agent/context.go`.
+- 🪼 `InvocationID()` and `FunctionCallID()` from `.extern/adk/agent/context.go`
 
 The call ID belongs to the actual ADK tool invocation, not to tool construction.
 Tools are built once per prompt, but the model can invoke the same tool multiple
@@ -429,7 +436,7 @@ smuggle a UI error string into the partial assistant response.
 
 References:
 
-`pkg/agent/runtime/prompt_execution.go`:
+- `pkg/agent/runtime/prompt_execution.go`:
   - `executeAgent`
   - `mergePartialEvent`
   - `finalizeInterruptedPartials`
@@ -455,9 +462,9 @@ if run context ended because this execution was interrupted:
         Veg writes through its session service; ADK is no longer active
 
     storedEvents = reload session
-    answered = index all stored FunctionResponses by invocation + call ID
+    answered = index all stored 🪼 FunctionResponses by invocation + call ID
 
-    for each relevant stored FunctionCall:
+    for each relevant stored 🪼 FunctionCall:
         skip long-running calls according to existing behavior
 
         if answered contains invocation + call ID:
@@ -475,7 +482,7 @@ if run context ended because this execution was interrupted:
         preserve its terminal group even though it has no response parts
 
     for each terminal group:
-        append event with Interrupted = true and TurnComplete = true
+        append event with 🪼 Interrupted = true and 🪼 TurnComplete = true
         publish that event to history subscribers
 
     release process-local interruption state
@@ -545,15 +552,16 @@ The desired presentation can use events that already exist:
 
 - The original tool-call event renders the tool call.
 - The detailed function-response event supplies the ordinary expandable output.
-- The terminal event has `Interrupted = true` and `TurnComplete = true`.
-- Prompt failure/status provides the separate one-line status path.
+- The terminal event has 🪼 `Interrupted = true` and 🪼 `TurnComplete = true`.
+- Prompt failure/status provides the separate one-line status path, which is 🥕
+  `PromptUpdate`.
 
 Relevant UI code:
 
-`pkg/agent/runtime/handlers/ws/chat.go`:
+- `pkg/agent/runtime/handlers/ws/chat.go`:
   - sends `chat.event` for session events
   - sends `chat.event.error` for `PromptUpdate.Err`
-`pkg/agent/runtime/prompt.go`:
+- `pkg/agent/runtime/prompt.go`:
   - defines `PromptUpdate`
 
 The history label and one-line status should be renderings of the same
@@ -626,14 +634,14 @@ unrelated partial with the same author.
 
 References:
 
-`pkg/agent/services/session/service.go`:
-  - `AppendEvent`
+- `pkg/agent/services/session/service.go`:
+  - `AppendEvent` is 🪼🥕: declared by ADK's `session.Service`, implemented here
   - `applyEvent`
   - partial merge predicate
   - interrupted partial finalization
   - `lockCanonical`
 
-## What this approach owns—and what it does not
+## What this approach owns, and what it does not
 
 Veg owns:
 
