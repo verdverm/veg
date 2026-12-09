@@ -3,7 +3,7 @@
 This is an alternative to the storage-detachment options in
 [`lost-custom-tool-responses.md`](lost-custom-tool-responses.md).
 Read that document first for the current failure sequence. This document focuses
-on a design where Veg owns the interruption from the user signal through final
+on a design where 🥕 Veg owns the interruption from the user signal through final
 persistence and presentation.
 
 No implementation or concrete data schema is prescribed here. The pseudocode
@@ -49,7 +49,7 @@ Create one interruption owner for each active prompt execution. Give that owner
 two responsibilities:
 
 1. Receive and classify the user-interrupt signal.
-2. Connect tool/model execution outcomes with Veg's existing repair pass.
+2. Connect tool/model execution outcomes with 🥕 Veg's existing repair pass.
 
 The owner is process-local and lives only for the active prompt. It is not a new
 durable event stream and not a replacement for session storage.
@@ -92,21 +92,21 @@ presentation
     derive cancellation labels from terminal interruption state
 ```
 
-This keeps Veg's finalizer as the sole writer for responses that could not be
+This keeps 🥕 Veg's finalizer as the sole writer for responses that could not be
 stored after cancellation. It does not require globally detaching session
-appends or patching ADK's runner.
+appends or patching 🪼 ADK's runner.
 
-## Why callbacks alone are insufficient
+## Why 🪼 ADK callbacks alone are insufficient
 
-ADK callbacks can classify or replace results, but they do not control the
+🪼 ADK callbacks can classify or replace results, but they do not control the
 subsequent session append.
 
 For a tool response, the order remains:
 
 ```text
-OnToolError / AfterTool callback produces a response
-ADK builds a FunctionResponse event
-ADK runner calls AppendEvent using the canceled invocation context
+🪼 OnToolError / AfterTool callback produces a response
+🪼 ADK builds a FunctionResponse event
+🪼 ADK runner calls AppendEvent using the canceled invocation context
 session storage rejects the append
 ```
 
@@ -116,11 +116,11 @@ also adopted.
 
 Model callbacks have additional limits:
 
-- `OnModelErrorCallback` runs only when the model iterator actually returns an
+- 🪼 `OnModelErrorCallback` runs only when the model iterator actually returns an
   error to the flow. Cancellation may instead end the stream.
-- `AfterModelCallback` is not guaranteed to run after abrupt cancellation.
+- 🪼 `AfterModelCallback` is not guaranteed to run after abrupt cancellation.
 - Neither callback owns Veg's accumulated partial-event state.
-- `OnAgentError` is notification-only and ADK deliberately suppresses ordinary
+- 🪼 `OnAgentError` is notification-only and ADK deliberately suppresses ordinary
   cancellation errors there.
 
 Use callbacks as adaptation points, not as the complete cancellation mechanism.
@@ -131,21 +131,21 @@ Veg already has the necessary top-level connection:
 
 ```text
 TUI ctrl+x
-    🥕 /cmd/tui/chat.go
-        Runtime.InterruptPrompt
+    🥕 `pkg/agent/cmd/tui/chat.go`
+        🥕 Runtime.InterruptPrompt
 
 WebSocket session.cancel
-    🥕 /runtime/handlers/ws/chat.go
-        sessionCancel
-        Runtime.InterruptPrompt
+    🥕 `pkg/agent/runtime/handlers/ws/chat.go`
+        🥕 sessionCancel
+        🥕 Runtime.InterruptPrompt
 
-Runtime.InterruptPrompt
-    🥕 /runtime/prompt.go
+🥕 Runtime.InterruptPrompt
+    🥕 `pkg/agent/runtime/prompt.go`
         lookup Session.StopFunc
         invoke StopFunc
 
 executePrompt
-    🥕 /runtime/prompt_execution.go
+    🥕 `pkg/agent/runtime/prompt_execution.go`
         runCtx, cancel := context.WithCancel(parent)
         Session.StopFunc = cancel
 ```
@@ -185,25 +185,25 @@ run-scoped wiring point; no process-global mutable registry is needed.
 Existing construction path:
 
 ```text
-Runtime.executeAgent
-    🥕 /runtime/prompt_execution.go
+🥕 Runtime.executeAgent
+    🥕 `pkg/agent/runtime/prompt_execution.go`
 
-agents.BuildAgentWithSystemPrompt
-    🥕 /agents/cue.go
+🥕 agents.BuildAgentWithSystemPrompt
+    🥕 `pkg/agent/agents/cue.go`
 
-buildAgentWithPrompt
-    builds llmagent.Config
+🥕 buildAgentWithPrompt
+    builds 🪼 llmagent.Config
     builds built-in tools
     builds MCP toolsets
     installs callbacks
 
-buildTools
-    🥕 /agents/cue.go
-    exec.Exec(...), filesys constructors, agent tools
+🥕 buildTools
+    🥕 `pkg/agent/agents/cue.go`
+    🥕 exec.Exec(...), filesys constructors, agent tools
 
-addCallbacks
-    🥕 /agents/cue.go
-    BeforeTool / AfterTool / OnModelError / other callbacks
+🥕 addCallbacks
+    🥕 `pkg/agent/agents/cue.go`
+    🪼 BeforeTool / AfterTool / OnModelError / other callbacks
 ```
 
 The owner can be made available through the existing paths without prescribing
@@ -223,13 +223,13 @@ can execute on different goroutines.
 
 Tool and sub-agent construction needs an audit before implementation:
 
-- `buildAgentWithPrompt` creates sub-agents through `BuildAgent`.
-- `buildTools` creates agent-as-tool agents through `BuildAgent`.
+- 🥕 `buildAgentWithPrompt` creates sub-agents through 🥕 `BuildAgent`.
+- 🥕 `buildTools` creates agent-as-tool agents through 🥕 `BuildAgent`.
 - Those paths currently rebuild agents rather than forwarding the parent's
-  `Session` argument.
-- `buildMcp` initializes MCP toolsets independently of built-in constructors.
+  🥕 `Session` argument.
+- 🥕 `buildMcp` initializes MCP toolsets independently of built-in constructors.
 
-Do not assume that injecting only into `exec.Exec` covers the whole agent tree.
+Do not assume that injecting only into 🥕 `exec.Exec` covers the whole agent tree.
 
 ## Associating details with the correct call
 
@@ -239,12 +239,12 @@ The existing finalizer identifies a response by:
 invocationID + NUL + functionCallID
 ```
 
-ADK tool contexts expose both required values:
+🪼 ADK tool contexts expose both required values:
 
 🪼 `.extern/adk/agent/context.go` — `InvocationID()`
 🪼 `.extern/adk/agent/context.go` — `FunctionCallID()`
 
-The call ID belongs to the actual ADK tool invocation, not to tool construction.
+The call ID belongs to the actual 🪼 ADK tool invocation, not to tool construction.
 Tools are built once per prompt, but the model can invoke the same tool multiple
 times, including in parallel.
 
@@ -285,7 +285,7 @@ rather than supporting both unnecessarily.
 ### Shape A: tool returns its detailed result directly
 
 ```text
-exec handler:
+🥕 exec handler:
     run batch with child timeout context
 
     if work ended because user interrupted:
@@ -301,29 +301,29 @@ exec handler:
         return the actual failure
 ```
 
-A common tool wrapper or `AfterToolCallback` can perform the publishing step so
+A common tool wrapper or 🪼 `AfterToolCallback` can perform the publishing step so
 individual tools do not each need to know about finalization.
 
 ### Shape B: tool returns a recognizable interruption carrying its result
 
 ```text
-exec handler:
+🥕 exec handler:
     run batch
 
     if user interrupted:
         stop with an interruption outcome that retains detailed execution facts
 
-OnToolError / AfterTool adapter:
+🪼 OnToolError / AfterTool adapter:
     if this is the execution's own user interruption:
         recover the detailed execution facts
         publish them for possible repair
         return them as the function-response payload
 
     otherwise:
-        preserve normal ADK error behavior
+        preserve normal 🪼 ADK error behavior
 ```
 
-Relevant ADK flow:
+Relevant 🪼 ADK flow:
 
 🪼 `.extern/adk/internal/llminternal/base_flow.go`
   - `callTool`
@@ -332,11 +332,11 @@ Relevant ADK flow:
   - `invokeAfterToolCallbacks`
 🪼 `.extern/adk/tool/functiontool/function.go` — `Run`
 
-The current exec behavior follows Shape A, so `OnToolErrorCallback` does not run
+The current 🥕 exec behavior follows Shape A, so 🪼 `OnToolErrorCallback` does not run
 for its interrupted result. Introducing an error solely to activate that
 callback is not inherently better; it is an implementation choice.
 
-In either shape, ADK will normally construct and yield a response event. The
+In either shape, 🪼 ADK will normally construct and yield a response event. The
 repair pass must be prepared for that event's database append to fail.
 
 ## Correct the exec result before relying on it
@@ -369,24 +369,24 @@ execution path. Do not claim it is available until the container API behavior
 on cancellation has been verified. Completed output is the immediate reliable
 minimum; safely recoverable in-flight output is desirable.
 
-The current exec branch also ignores `ExecBatch`'s returned error whenever
+The current 🥕 exec branch also ignores `ExecBatch`'s returned error whenever
 `execCtx.Err()` is non-nil. The owned signal path should not discard a genuine
 Dagger failure merely because cancellation occurred nearby.
 
 ## Model messages and thinking
 
-The existing runtime already accumulates streamed events in `executeAgent`:
+The existing runtime already accumulates streamed events in 🥕 `executeAgent`:
 
 - Partials with the same event ID are merged in memory.
 - Non-partial events mark matching partial IDs as finalized.
-- Unfinalized partials are returned to `executePrompt`.
-- `finalizeInterruptedPartials` re-appends them on the repair context.
+- 🥕 Unfinalized partials are returned to `executePrompt`.
+- 🥕 `finalizeInterruptedPartials` re-appends them on the repair context.
 - The terminal interrupted event finalizes their stored records in place.
 
 That machinery should remain the owner of partial message/thinking recovery.
 
 ```text
-if model cancellation reaches OnModelErrorCallback:
+if 🪼 model cancellation reaches `OnModelErrorCallback`:
     classify it using the prompt interruption owner
     do not insert UI prose into model content
     do not assume a replacement response will persist
@@ -424,7 +424,7 @@ response exists. The main change is the source of the payload used when storage
 has no response.
 
 ```text
-executePrompt after executeAgent returns:
+🥕 executePrompt after 🥕 executeAgent returns:
 
 if run context ended because this execution was interrupted:
     repairCtx = existing context without cancellation
@@ -466,7 +466,7 @@ This ordering is intentional:
 4. Drop run-scoped state only after persistence succeeds or failure is reported.
 
 The existing responded-set logic must remain. It provides idempotency and also
-handles cases where ADK did manage to store the response, such as a timeout on a
+handles cases where 🪼 ADK did manage to store the response, such as a timeout on a
 still-live invocation context.
 
 `RecoverPrompts` in 🥕 `pkg/agent/runtime/prompt.go` has no process-local owner from
@@ -474,16 +474,16 @@ the previous process. It must continue to use stored events and the generic
 fallback. Durable history cannot depend on recovering in-memory payloads after a
 crash.
 
-## Handling ADK's expected append error
+## Handling 🪼 ADK's expected append error
 
-`executeAgent` currently publishes every iterator error immediately. On the
-owned-interrupt path, ADK may emit an error like `failed to add event to session`
-for the response that Veg is about to repair.
+🥕 `executeAgent` currently publishes every iterator error immediately. On the
+owned-interrupt path, 🪼 ADK may emit an error like `failed to add event to session`
+for the response that 🥕 Veg is about to repair.
 
 Conceptual handling:
 
 ```text
-for each error returned by ADK:
+for each error returned by 🪼 ADK:
 
     if this execution is known to be user-interrupted
        and the error is the expected cancellation of session append:
@@ -562,7 +562,7 @@ The implementation must define these behaviors before coding is complete:
 ### Interrupt while a tool is starting or finishing
 
 - A call may finish successfully just before cancellation.
-- Cancellation may occur after the tool returns but before ADK appends.
+- Cancellation may occur after the tool returns but before 🪼 ADK appends.
 - The recorded result should reflect what the tool actually observed, not merely
   the fact that an interrupt was requested later.
 
@@ -576,7 +576,7 @@ The implementation must define these behaviors before coding is complete:
 
 ### Finalizer timing
 
-Normally `executePrompt` starts repair after `executeAgent` returns, and tools
+Normally 🥕 `executePrompt` starts repair after 🥕 `executeAgent` returns, and tools
 return before that. The design should not depend on an unbounded wait for a tool
 that ignores cancellation. If late results are possible, state whether they are
 ignored, persisted separately, or awaited with a bound.
@@ -586,7 +586,7 @@ ignored, persisted separately, or awaited with a bound.
 - The first user interrupt should establish the reason.
 - Repeated ctrl+x/session.cancel calls should not replace execution details or
   launch duplicate repair passes.
-- Queued prompts remain untouched, matching `InterruptPrompt`'s current contract.
+- Queued prompts remain untouched, matching 🥕 `InterruptPrompt`'s current contract.
 
 ### Cleanup
 
@@ -612,24 +612,24 @@ References:
 
 ## What this approach owns—and what it does not
 
-Veg owns:
+🥕 Veg owns:
 
 - classifying the user signal
 - propagating cancellation with a meaningful cause
 - collecting detailed tool outcomes
 - preserving accumulated model partials
-- repairing missing responses after ADK returns
+- repairing missing responses after 🪼 ADK returns
 - terminal interruption state
 - concise versus detailed presentation
 
-ADK continues to own:
+🪼 ADK continues to own:
 
 - model/tool callback sequencing
 - function-call and function-response event construction
 - parallel tool response merging
 - normal event persistence while the invocation context is live
 
-This approach does **not** make ADK callbacks reliable post-cancel writers. It
+This approach does **not** make 🪼 ADK callbacks reliable post-cancel writers. It
 also does not eliminate the need for the exec batch fix or the partial-merge
 audit.
 
@@ -637,9 +637,9 @@ audit.
 
 Advantages:
 
-- Keeps cancellation policy in Veg rather than spreading it across ADK and SQL.
+- Keeps cancellation policy in 🥕 Veg rather than spreading it across 🪼 ADK and SQL.
 - Does not change cancellation behavior for every session append.
-- Does not increase the local ADK patch surface.
+- Does not increase the local 🪼 ADK patch surface.
 - Gives tools a common route for detailed partial responses.
 - Uses the existing finalizer and recovery model.
 - Keeps UI status, model content, and execution output conceptually separate.
@@ -651,9 +651,9 @@ Costs:
 - Generic tools without custom interruption outcomes still need a fallback.
 - Detailed behavior for built-ins, MCP tools, and sub-agents needs consistent
   wiring.
-- Expected ADK cancellation errors must be classified without hiding real
+- Expected 🪼 ADK cancellation errors must be classified without hiding real
   failures.
-- RecoverPrompts still cannot recover output that only existed in a dead
+- 🥕 RecoverPrompts still cannot recover output that only existed in a dead
   process.
 
 ## Suggested implementation sequence
@@ -669,7 +669,7 @@ Costs:
    semantics.
 6. Drain detailed outcomes in the repair pass while retaining the responded-set
    guard.
-7. Handle expected ADK canceled-append errors narrowly.
+7. Handle expected 🪼 ADK canceled-append errors narrowly.
 8. Preserve partial-only behavior and verify no same-author partial merge.
 9. Verify the TUI derives both labels from the persisted/live
    interruption state without inserting UI prose into content.
@@ -691,7 +691,7 @@ Costs:
 - Interrupt a text-only stream; preserve message and thinking content and append
   one terminal interruption event.
 - Exercise a batch timeout separately; do not label it as a user cancellation.
-- Trigger a genuine storage or Dagger failure near cancellation; preserve the
+- Trigger a genuine storage or 🥕 Dagger failure near cancellation; preserve the
   real failure.
 - Restart with a running prompt; `RecoverPrompts` still produces a valid
   terminal fallback without process-local details.

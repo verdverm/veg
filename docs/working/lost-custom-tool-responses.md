@@ -12,8 +12,8 @@ Annotations: 🥕 = veg code, 🪼 = ADK (`.extern/adk`).
    - `status: "interrupted"`
    - the cancellation cause
    - stdout, stderr, and exit codes from completed scripts
-4. ADK tries to save that response using the canceled invocation context. The database rejects the write.
-5. Veg's interrupt cleanup saves a fallback response using a context that still works:
+4. 🪼 ADK tries to save that response using the canceled invocation context. The database rejects the write.
+5. 🥕 Veg's interrupt cleanup saves a fallback response using a context that still works:
 
 ```json
 {
@@ -32,7 +32,7 @@ The intended result is a normal-looking tool call in message history, with all r
 | --- | --- |
 | `🥕 pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
 | `🥕 pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
-| ADK runner and flow | Runs tools, creates events, and appends them to the session |
+| 🪼 ADK runner and flow | Runs tools, creates events, and appends them to the session |
 | `🥕 pkg/agent/services/session` | Stores events in SQLite through GORM |
 
 Two terms used below:
@@ -46,30 +46,30 @@ Two terms used below:
 User presses ctrl+x
     |
     v
-Runtime.InterruptPrompt calls StopFunc
+🥕 Runtime.InterruptPrompt calls StopFunc
     |
     v
 runCtx and its child contexts are canceled
     |
     v
-exec observes cancellation
+🥕 exec observes cancellation
     +-- builds detailed ExecResults
     +-- returns (results, nil)
     |
     v
-ADK wraps results in a FunctionResponse event
+🪼 ADK wraps results in a FunctionResponse event
     |
     v
-ADK calls AppendEvent(iCtx, event)
+🪼 ADK calls AppendEvent(iCtx, event)
     +-- iCtx is already canceled
     +-- GORM cannot begin the transaction
     +-- detailed response is NOT stored
     |
     v
-executeAgent returns to executePrompt
+🥕 executeAgent returns to 🥕 executePrompt
     |
     v
-executePrompt runs interrupt cleanup with repairCtx
+🥕 executePrompt runs interrupt cleanup with repairCtx
     +-- saves unfinished partial model output
     +-- finds no stored FunctionResponse for the tool call
     +-- stores the generic interrupted FunctionResponse
@@ -86,7 +86,7 @@ runCtx, cancel := context.WithCancel(parent)
 s.StopFunc = cancel
 ```
 
-`session.cancel` reaches `Runtime.InterruptPrompt`, which calls that function. ADK receives `runCtx`, so its invocation context is canceled too.
+`session.cancel` reaches 🥕 `Runtime.InterruptPrompt`, which calls that function. 🪼 ADK receives `runCtx`, so its invocation context is canceled too.
 
 There are two related entry points:
 
@@ -112,7 +112,7 @@ if errors.Is(execCtx.Err(), context.Canceled) ||
 }
 ```
 
-Returning a `nil` error is intentional: ADK should treat this as a normal tool result, not convert it into a generic tool error.
+Returning a `nil` error is intentional: 🪼 ADK should treat this as a normal tool result, not convert it into a generic tool error.
 
 `interruptedResults` produces this shape:
 
@@ -134,9 +134,9 @@ Returning a `nil` error is intentional: ADK should treat this as a normal tool r
 
 Location: 🥕 `pkg/agent/tools/exec/exec.go` — `Exec` and `interruptedResults`.
 
-## Step 3: ADK creates the response event, but storage rejects it
+## Step 3: 🪼 ADK creates the response event, but storage rejects it
 
-ADK does not save the result inside the tool. After the tool returns, its flow:
+🪼 ADK does not save the result inside the tool. After the tool returns, its flow:
 
 ```text
 call the tool
@@ -146,7 +146,7 @@ merge parallel tool-response events if necessary
 yield the event to the runner
 ```
 
-Relevant ADK code:
+Relevant 🪼 ADK code:
 
 🪼 `.extern/adk/internal/llminternal/base_flow.go`
   - `runOneStep` yields the tool-call event before running tools
@@ -164,7 +164,7 @@ if !event.LLMResponse.Partial && !hasInlineData(event) {
 
 At this point `iCtx` is canceled.
 
-Veg's session service passes that context into GORM:
+🥕 Veg's session service passes that context into GORM:
 
 ```go
 err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -218,7 +218,7 @@ if _, ok := responses[event.InvocationID+"\x00"+call.ID]; ok {
 
 The finalizer is therefore **not overwriting** the custom response. It checks storage, finds nothing because Step 3 failed, and correctly concludes that the call still needs a response.
 
-`RecoverPrompts` uses the same finalizer after a server restart. It passes no invocation filter, so it repairs unanswered calls left by an earlier process without access to any in-memory tool state.
+🥕 `RecoverPrompts` uses the same finalizer after a server restart. It passes no invocation filter, so it repairs unanswered calls left by an earlier process without access to any in-memory tool state.
 
 Locations:
 
@@ -268,7 +268,7 @@ Currently `executePrompt` rewrites cancellation-only errors to `prompt interrupt
 
 ### Timeouts are not proven to fail the same way
 
-`exec` handles `context.DeadlineExceeded` and `context.Canceled` identically when constructing its result. Storage may behave differently:
+🥕 `exec` handles `context.DeadlineExceeded` and `context.Canceled` identically when constructing its result. Storage may behave differently:
 
 - User interrupt cancels the invocation context itself, so ADK's append fails.
 - A batch timeout cancels only the child `execCtx`.
@@ -312,7 +312,7 @@ Locations:
 
 ## Partial-event constraints
 
-Veg intentionally stores partial events for crash durability. ADK normally discards them; Veg must preserve them during interruption.
+🥕 Veg intentionally stores partial events for crash durability. 🪼 ADK normally discards them; Veg must preserve them during interruption.
 
 When `applyEvent` receives an event:
 
@@ -455,11 +455,11 @@ This does not solve the current delivery problem by itself: the payload must fir
 
 Rejecting a tool call or replacing its response normally happens on a **live** context. ADK can save that response, so the lost-write bug does not apply.
 
-Existing ADK hooks:
+Existing 🪼 ADK hooks:
 
-- `BeforeToolCallback`: return a non-nil result to skip the tool and use that result as its response.
-- `AfterToolCallback`: replace the result after the tool runs.
-- `OnToolErrorCallback`: replace a tool error response.
+- 🪼 `BeforeToolCallback`: return a non-nil result to skip the tool and use that result as its response.
+- 🪼 `AfterToolCallback`: replace the result after the tool runs.
+- 🪼 `OnToolErrorCallback`: replace a tool error response.
 
 Veg already installs these callback slots in 🥕 `pkg/agent/agents/cue.go` — `addCallbacks`; they currently make no policy decisions.
 
