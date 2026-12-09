@@ -5,16 +5,15 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
+	actxlib "github.com/verdverm/veg/pkg/actx"
 )
 
 var showLong = `output the full content of a context item`
 
 func ShowRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	fmt.Println("not implemented")
-
-	return err
+	return actxlib.Show(os.Stdout, args[0], flags.ActxPflags.Global)
 }
 
 var ShowCmd = &cobra.Command{
@@ -24,6 +23,7 @@ var ShowCmd = &cobra.Command{
 	Short: "output the full content of a context item",
 
 	Long: showLong,
+	Args: cobra.ExactArgs(1),
 
 	Run: func(cmd *cobra.Command, args []string) {
 
