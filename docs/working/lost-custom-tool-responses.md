@@ -2,528 +2,506 @@
 
 Branch: `fix/exec-interrupt-timeout`
 
-## Summary
-
-A tool that detects its own cancellation and returns a detailed, custom
-function response has that response discarded. What survives to the session,
-and what the model sees on the next turn, is the hardcoded generic string in
-`finalizeInterruptedCalls`.
-
-The custom response is produced correctly. It is lost on the write.
-
-> **Finding (scope).** Requirement 1 covers *all* interrupted responses, not only tool
-> responses. There are two sites that currently emit no custom content:
->
-> 1. The tool-call fallback at `prompt_execution.go:295` — the hardcoded
->    `{"status": "interrupted", "error": ...}` map. Any per-turn custom message has to
->    become a lookup with this string as fallback, same shape as option 2.
-> 2. The **partial-only group** at `prompt_execution.go:258-267` — when an interrupt
->    hits a turn with *no* pending tool call, `finalizeInterruptedCalls` still builds a
->    group from the stored partial and appends a terminal event with **zero parts**
->    (`group.parts` is only populated in the second loop at `:286-295`, which requires a
->    `FunctionCall`). So a text-only interrupted turn currently persists a terminal
->    event with `Interrupted: true, TurnComplete: true` and empty content — no message
->    slot exists at all for the non-tool case. Whatever carry mechanism is chosen must
->    feed both sites, or the "all interrupted responses" requirement is only half met.
->
-> Note also `finalizeInterruptedPartials` (`:175-178`) appends the raw partial with
-> no message of any kind, and `runErr` is rewritten to the generic
-> `"prompt interrupted: %w"` at `prompt_execution.go:75` — the surfaced error text to
-> the UI is generic too, if the custom message is meant to reach the user and not just
-> the model.
-
-This is not the finalizer overwriting the tool. The finalizer already stands
-down when a response exists. The response never reaches storage, because ADK
-appends it after the tool returns, using the invocation context that the
-interrupt just canceled.
-
-## The two writes
-
-### Write 1 — the tool's custom response (dies)
-
-Producer: `/work/pkg/agent/tools/exec/exec.go`
-
-- `:102` `execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))`
-- `:105` `resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)`
-- `:106` `if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {`
-- `:109` `return interruptedResults(resp, execCtx.Err()), nil`
-
-`interruptedResults` (`exec.go:55`) builds `ExecResults` with:
-
-- `Status: "interrupted"` (`:72`)
-- `Error: fmt.Sprintf("exec was interrupted: %v", cause)` (`:73`)
-- per-request `Results` carrying `Index`, `ExitCode`, `Stdout`, `Stderr`, `Status`
-  for every request that finished before the cut (`:57-69`)
-
-It returns a nil error deliberately, so the value flows to ADK as a normal
-function result rather than a tool error.
-
-Handoff into ADK — `/work/.extern/adk/internal/llminternal/base_flow.go`:
-
-- `:1677` `result = f.callTool(toolCtx, funcTool, args)` — the custom map lands here
-- `:1691` `parts := []*genai.Part{{FunctionResponse: &genai.FunctionResponse{ID: fnCall.ID, Name: fnCall.Name, Response: result}}}`
-- `:1721` `ev := session.NewEvent(ctx, ctx.InvocationID())` — event built, carries the custom `result`
-- `:1758` `platform.RunTasks(ctx, tasks)` — completion barrier for the parallel calls
-- `:1759` `mergedEvent, err = mergeParallelFunctionResponseEvents(fnResponseEvents)`
-
-Return to the step loop, same file:
-
-- `:905` `func (f *Flow) runOneStep(...)`
-- `:976` `modelResponseEvent := f.finalizeModelResponseEvent(...)`
-- `:977` `if !yield(modelResponseEvent, nil)` — **the tool CALL event is yielded and
-  appended first**
-- `:986` `ev, err := f.handleFunctionCalls(ctx, tools, resp.LLMResponse, nil, nil)` — tools run inside
-- `:999` comment: *"Yield function responses before confirmation and credential
-  requests so consumers that pause for the user still persist completed tool
-  results."*
-- `:1001` `if !yieldWithAuthRequest(ctx, ev, yield)` — **the response event is yielded
-  after the tools finish**
-
-Persistence: `/work/.extern/adk/runner/runner.go`
-
-- `:1293-1294`
-
-  ```go
-  if !event.LLMResponse.Partial && !hasInlineData(event) {
-      if err := r.sessionService.AppendEvent(iCtx, storedSession, event); err != nil {
-  ```
-
-  `iCtx` is the invocation context. `ctrl+x` calls the runtime's `StopFunc`,
-  which is the `cancel` from
-  `/work/pkg/agent/runtime/prompt_execution.go:29` `runCtx, cancel := context.WithCancel(parent)`.
-  So `iCtx` is canceled at exactly the moment this append matters.
-
-Rejection: `/work/pkg/agent/services/session/service.go`
-
-- `:724` `func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Session, event *session.Event) error`
-- `:773` `func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, event *session.Event) error`
-- `:775` `err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {`
-
-GORM propagates the context to the driver. `sql` rejects a canceled context on
-the transaction's very first `BeginTx`. `applyEvent` returns before any of its
-queries run, `AppendEvent` propagates the error, and the runner yields
-`"failed to add event to session"`.
-
-Net effect: the custom response is constructed, handed to ADK, yielded, and
-then thrown away by the database layer.
-
-### Write 2 — the finalizer's generic response (survives)
-
-`/work/pkg/agent/runtime/prompt_execution.go`
-
-- `:66` `if runCtx.Err() != nil {`
-- `:67` `repairCtx := context.WithoutCancel(runCtx)` — **detached**
-- `:68` `r.finalizeInterruptedPartials(repairCtx, prompt, partials)`
-- `:71` `r.finalizeInterruptedCalls(repairCtx, prompt, invocations)`
-
-`finalizeInterruptedCalls` (`:241`) reads stored events and builds a
-responded-set:
-
-- `:250-256` — indexes `part.FunctionResponse.ID` per `event.InvocationID + "\x00" + part.FunctionResponse.ID`
-- `:286` `if _, ok := responses[event.InvocationID+"\x00"+call.ID]; ok { continue }` — **already conditional**
-- `:295` the fallback, reached only when no stored response exists:
-
-  ```go
-  group.parts = append(group.parts, &genai.Part{FunctionResponse: &genai.FunctionResponse{
-      ID: call.ID, Name: call.Name,
-      Response: map[string]any{"status": "interrupted", "error": "Tool execution was interrupted by the user"},
-  }})
-  ```
-
-- `:296` marks it responded, making the pass idempotent
-- `:299-311` appends the group event with `Interrupted: true, TurnComplete: true`,
-  on `repairCtx` — writes succeed
-
-Second call site, same function, on a detached context:
-
-- `/work/pkg/agent/runtime/prompt.go:167` `r.finalizeInterruptedCalls(context.WithoutCancel(ctx), prompt, nil)`
-  in `RecoverPrompts`, for rows left running by a previous process
-
-## Why only the generic survives
-
-Every write during cancellation except `repairCtx` is issued on a context that
-is already done:
-
-| Write | Context | Outcome |
-| --- | --- | --- |
-| ADK tool-call event, `runner.go:1294` | `iCtx` (canceled) | lost — often already stored pre-cancel for the streaming turn |
-| ADK tool-response event, `runner.go:1294` | `iCtx` (canceled) | **lost — this is the custom response** |
-| `finalizeInterruptedPartials`, `prompt_execution.go:68` | `repairCtx` | survives |
-| `finalizeInterruptedCalls`, `prompt_execution.go:71` | `repairCtx` | survives |
-
-The one write path guaranteed to reach the database is the one holding the
-hardcoded string. Its `:286` conditional is real, but it reads storage, and the
-custom response never got there. The guard can only stand down for a response
-that already landed.
-
-This also means the bug is deterministic for tool responses, not a race: the
-response append is always downstream of the cancel.
-
-## Timeout takes the same path
-
-`exec.go:106` treats `context.DeadlineExceeded` the same as `context.Canceled`,
-and the tool's parent chain reaches the same `runner.go:1294` append.
-
-A batch that hits the 5m `defaultTimeout` (`exec.go:42`) or an explicit
-`timeoutSeconds` produces the same custom `interruptedResults` — with the
-completed requests' stdout and stderr attached — and loses it the same way.
-The partial progress `interruptedResults` was written to preserve is exactly
-what gets dropped.
-
-Whether a timeout cancels `iCtx` is a separate question from an interrupt: a
-leaf `WithTimeout` child expiring does not cancel its parent, so the step may
-continue to the next model call and the append may land on a live context. If
-so, timeouts behave differently from interrupts and `:286` does its job. This
-needs to be established, not assumed — the two paths may need separate fixes.
-
-## Related defect: batch truncation on error paths
-
-`/work/pkg/agent/services/environ/dagger_exec.go`
-
-- `:56` `resp.Results = make([]ExecResponse, len(scripts))` — full length, zero-valued
-- `:78` `resp.Results = resp.Results[:i+1]` — trims to completed count, but only at the
-  end of a **successful** iteration
-- `:66`, `:71`, `:74`, `:77` — each error path does `return resp, fmt.Errorf(...)` with the
-  **untruncated** slice
-
-A canceled context is the most common cause of those errors. On the interrupt
-path `exec.go:106` checks `execCtx.Err()` and ignores `err`, then passes `resp`
-to `interruptedResults`, which reports one `ExecResult` per entry
-(`exec.go:57-69`). Trailing entries are zero-valued: `ExitCode: 0`, `Status: ""`.
-
-So a batch interrupted at request 2 of 5 currently describes 5 results, three
-of which read as clean successes. Two consequences for any fix that makes this
-response survive:
-
-1. Fixing delivery without fixing truncation preserves a wrong payload.
-2. Truncating at the failing index attributes nothing to the request that was
-   actually running. It is neither complete nor cleanly attributable, and a
-   consumer keying on `Status == "ok"` cannot tell it apart from the completed ones.
-
-Also note `exec.go:106` gates on `execCtx.Err()` only. A genuine Dagger
-infrastructure failure that happens to carry a cancellation cause takes the
-interrupted branch, and its wrapped error is dropped in favour of
-`execCtx.Err()`.
-
-## Constraint: the partial event machinery
-
-Partial event preservation is intentional. ADK discards partials; veg keeps
-them for crash durability. Any fix must not disturb it, and cancellation must
-not introduce new partial-state problems.
-
-`/work/pkg/agent/services/session/service.go`
-
-- `:736-738` comment: *"veg persists partial events for crash durability: a system
-  recovering from downtime wants the most recent state it can get, and the
-  final event finalizes the stored records."*
-- `:816-821` accumulation probe: last stored event for the session, by
-  `timestamp DESC`
-- `:823` `if isPartial && lastEvent.Author == event.Author {` — merge predicate
-- `:826` `merged = true` — content parts appended (`:829-843`), state deltas merged
-  (`:846-860`), timestamp advanced, and `Interrupted`/`TurnComplete` propagated
-  only when set (`:867-870`)
-- `:903-920` finalize-on-terminal, inside `if !merged`:
-
-  ```go
-  if !event.Partial {
-      partials := tx.Where("... author = ? AND invocation_id = ? AND partial = ?", ...)
-      if event.Interrupted {
-          updated := partials.Model(&storageEvent{}).Updates(map[string]any{
-              "partial": false, "turn_complete": true, "interrupted": true})
-      } else {
-          deleted := partials.Delete(&storageEvent{})
-      }
-  }
-  ```
-
-Interruption selects `Updates` over `Delete`: no completed model response
-exists to replace the partials, so they are preserved and marked terminal.
-
-Relevant shapes:
-
-- The tool-response event ADK appends is non-partial, `Role: genai.RoleUser`
-  (`base_flow.go:1691-1697` sets the content role to `"user"`), and **`Author` is the
-  agent name** — `base_flow.go:1729`-ish sets `ev.Author = ctx.Agent().Name()`. Author
-  and Role differ. The merge predicate at `:823` compares **Author**.
-- A function response event from the same agent as a live partial stream would
-  satisfy `lastEvent.Author == event.Author` and merge into the partial record
-  instead of creating its own. This is a live hazard for anything that changes
-  when tool responses are appended, independent of cancellation. Confirm against
-  the current tree before relying on it.
-
-Constraints any option must satisfy:
-
-1. Tool responses survive cancellation, custom content intact.
-2. Partials are never deleted by an interrupted turn. Guard: `:908` only runs for
-   `event.Interrupted` on a non-partial, non-merged event.
-3. A tool response must not merge into an unrelated partial record.
-4. `finalizeInterruptedCalls:286` must still see a delivered response so the generic
-   string stops firing, rather than producing a second response for the same
-   call ID.
-5. `RecoverPrompts` (`prompt.go:167`), which runs with a `nil` invocation set, still
-   finalizes calls from an earlier process. It has no tool-side state available.
-6. Ordering: `finalizeInterruptedPartials` runs before `finalizeInterruptedCalls`
-   (`prompt_execution.go:68` then `:71`). Writes made after a cancel must not land
-   out of order relative to that pair, since `:816-821` picks "last event" by
-   timestamp.
-
-Serialization available to any option: `lockCanonical`
-(`/work/pkg/agent/services/session/service.go:121`) holds `opMu` per session across
-`AppendEvent`, and `applyEvent` wraps its work in one transaction.
-
----
-
-> **Finding (constraint 6 revisited).** With the partial-only group empty-parts gap
-> above, ordering still holds: the empty-parts event is the terminal record either
-> way. But any fix that adds *content* to that event changes what the next model turn
-> sees after an interrupt of a text-only response — today the model sees nothing for
-> that turn. This is a behavior change to state explicitly, not a side effect.
-
-## Options
-
-None of these is endorsed. They are the paths available, with what each
-changes and breaks.
-
-### Option 1 — detach cancellation at the storage boundary
-
-Stop the DB layer from rejecting writes whose context was canceled by the
-interrupt, so the append ADK already issues succeeds.
-
-Sites:
-
-- `/work/pkg/agent/services/session/service.go:775` `applyEvent`: `s.db.WithContext(ctx).Transaction(...)`
-- `/work/pkg/agent/services/session/service.go:724` `AppendEvent`, which also calls
-  `fetchStorageAppState`/equivalents via `applyEvent` and `sess.appendEvent(event)` at `:768`
-
-Shape:
-
-```go
-func (s *databaseService) applyEvent(ctx context.Context, sess *localSession, event *session.Event) error {
-    err := s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+## The problem in one example
+
+1. The model calls `exec` with a batch of scripts.
+2. Some scripts finish; the user presses `ctrl+x` while another is running.
+3. `exec` returns a detailed response containing:
+   - `status: "interrupted"`
+   - the cancellation cause
+   - stdout, stderr, and exit codes from completed scripts
+4. ADK tries to save that response using the canceled invocation context. The database rejects the write.
+5. Veg's interrupt cleanup saves a fallback response using a context that still works:
+
+```json
+{
+  "status": "interrupted",
+  "error": "Tool execution was interrupted by the user"
+}
 ```
 
-Variants, narrowing outward:
+The custom response is created successfully but never reaches session storage. The generic response is what later model turns and the persisted message history receive.
 
-- **1a** — at the top of `AppendEvent` only. Covers every event append, which is
-  what the ADK path needs. Leaves `Get`/`List`/`Delete` (`:198`, `:256`, `:271`,
-  `:329`, `:416`, `:472`, `:504`, `:611`) honoring cancellation normally.
-- **1b** — inside `applyEvent` only. Same reach for appends, since it is the sole
-  caller path that needs it.
-- **1c** — conditional, keyed on something identifying the event as a terminal
-  record for an interrupted turn. Needs a predicate; nothing currently available
-  on the event distinguishes it, since `event.Interrupted` is false on the ADK
-  tool-response event.
+The intended result is a normal-looking tool call in message history, with all recoverable output and an additional `cancelled by user` indication. Only the separate one-line error/status display should be reduced to `prompt interrupted by user`.
 
-Properties:
+## Components involved
 
-- No registry, no tool changes, no ADK change.
-- One line at each chosen site; `WithoutCancel` preserves values, so anything
-  downstream reading context values still sees them.
-- Applies to all sessions and all callers of `AppendEvent`, not just
-  interrupted turns.
-- In-flight queries are not affected — `WithoutCancel` detaches from the
-  cancel signal, it does not abort what is running.
-- Bounded by `lockCanonical` + the single transaction, so a detached append
-  cannot interleave mid-transaction with the finalizer's writes.
-- Unbounded duration is possible: a detached transaction no longer aborts on
-  cancel and has no deadline of its own. A replacement bound is a decision,
-  not a default.
-- Partial machinery untouched: the merge and finalize predicates never read
-  ctx. Delivery ordering does shift, since a response previously lost now
-  creates a stored row where none existed. That is the point of the option, and
-  it interacts with constraint 3.
-- Also repairs the timeout path if that path is in fact losing appends.
+| Component | Responsibility |
+| --- | --- |
+| `pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
+| `pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
+| ADK runner and flow | Runs tools, creates events, and appends them to the session |
+| `pkg/agent/services/session` | Stores events in SQLite through GORM |
 
-Open questions:
+Two terms used below:
 
-- Which of 1a/1b is the intended blast radius.
-- Whether a detached write needs a deadline.
-- Whether any non-append caller relies on `AppendEvent` aborting on cancel.
-- Whether constraint 3 (author collision with a live partial) is reachable on
-  this branch.
+- **Invocation context (`runCtx` / `iCtx`)**: the context for the active prompt. `ctrl+x` cancels it.
+- **Repair context (`repairCtx`)**: a copy with cancellation removed. Cleanup uses it so database writes can still succeed.
 
-### Option 2 — per-invocation carry, drained by the finalizer
+## End-to-end sequence
 
-Keep the finalizer as the sole writer on cancellation, and give it the custom
-payload instead of the constant.
+```text
+User presses ctrl+x
+    |
+    v
+Runtime.InterruptPrompt calls StopFunc
+    |
+    v
+runCtx and its child contexts are canceled
+    |
+    v
+exec observes cancellation
+    +-- builds detailed ExecResults
+    +-- returns (results, nil)
+    |
+    v
+ADK wraps results in a FunctionResponse event
+    |
+    v
+ADK calls AppendEvent(iCtx, event)
+    +-- iCtx is already canceled
+    +-- GORM cannot begin the transaction
+    +-- detailed response is NOT stored
+    |
+    v
+executeAgent returns to executePrompt
+    |
+    v
+executePrompt runs interrupt cleanup with repairCtx
+    +-- saves unfinished partial model output
+    +-- finds no stored FunctionResponse for the tool call
+    +-- stores the generic interrupted FunctionResponse
+```
 
-The tool context carries both keys the finalizer needs —
-`/work/.extern/adk/agent/context.go:78` `InvocationID()` and `:158` `FunctionCallID()`
-(the latter on the tool `Context` section, documented at `:156-158`; the callback
-context logs and returns empty for `FunctionCallID`, per
-`/work/.extern/adk/agent/callback_context_wrapper.go:157-161`).
+This is deterministic for the user-interrupt path: the response append happens after cancellation.
 
-Shape:
+## Step 1: `ctrl+x` cancels the active prompt
 
-- A map keyed by `invocationID + "\x00" + callID`, value the tool's custom
-  `map[string]any`, held somewhere shared between the tool and the runtime.
-- Tool publishes before returning its interrupted result.
-- `prompt_execution.go:295` becomes a lookup with the current string as the
-  fallback.
+`executePrompt` creates the cancelable context and exposes its cancel function as `StopFunc`:
 
-Properties:
+```go
+runCtx, cancel := context.WithCancel(parent)
+s.StopFunc = cancel
+```
 
-- Storage behaviour unchanged: the finalizer stays the only cancellation writer.
-- Tool must know about the carrier; every tool wanting custom interrupt detail
-  needs wiring.
-- Needs lifetime rules: when entries are pruned, who owns the map, and what
-  happens when the finalizer runs before the tool returns (the normal ordering,
-  since the finalizer runs after `executeAgent` returns but each tool returns
-  earlier). Also `RecoverPrompts` (`prompt.go:167`), where no entries exist.
-- Keying has to match the finalizer's own key format at `:286` exactly, or the
-  lookup silently misses and the generic string is kept — a failure indistinguishable
-  from today's.
+`session.cancel` reaches `Runtime.InterruptPrompt`, which calls that function. ADK receives `runCtx`, so its invocation context is canceled too.
 
-### Option 3 — minimal ADK patch
+There are two related entry points:
 
-Fix the append site in the source tree we already maintain a patch against.
+- Terminal `ctrl+x` triggers the same cancellation through the agent UI.
+- WebSocket clients send `session.cancel`, handled by `sessionCancel`.
 
-Site: `/work/.extern/adk/runner/runner.go:1294` `r.sessionService.AppendEvent(iCtx, storedSession, event)`.
+Locations:
 
-ADK already establishes this precedent in its own tree — detached contexts for
-terminate-persistence paths:
+- `pkg/agent/runtime/prompt_execution.go` — `executePrompt`
+- `pkg/agent/runtime/prompt.go` — `InterruptPrompt`
+- `pkg/agent/runtime/handlers/ws/chat.go` — `sessionCancel`
 
-- `/work/.extern/adk/runner/runner.go:479` `AppendEvent(repairCtx, current, repair)`
-- `/work/.extern/adk/runner/runner.go:1315` `AppendEvent(flushCtx, storedSession, bufferedEvent)`,
-  at `:1310`: *"Detach cancellation so session teardown can still persist that
-  buffer."*
-- `/work/.extern/adk/internal/llminternal/compaction_processor.go:169` `AppendEvent(repairCtx, sess, repair)`
+## Step 2: `exec` builds the custom response
+
+The exec tool creates a child context with a batch timeout, then runs the batch:
+
+```go
+execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
+resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
+if errors.Is(execCtx.Err(), context.Canceled) ||
+    errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+    return interruptedResults(resp, execCtx.Err()), nil
+}
+```
+
+Returning a `nil` error is intentional: ADK should treat this as a normal tool result, not convert it into a generic tool error.
+
+`interruptedResults` produces this shape:
+
+```json
+{
+  "results": [
+    {
+      "index": 0,
+      "exitCode": 0,
+      "stdout": "output from the completed script",
+      "stderr": "",
+      "status": "ok"
+    }
+  ],
+  "status": "interrupted",
+  "error": "exec was interrupted: context canceled"
+}
+```
+
+Location: `pkg/agent/tools/exec/exec.go` — `Exec` and `interruptedResults`.
+
+## Step 3: ADK creates the response event, but storage rejects it
+
+ADK does not save the result inside the tool. After the tool returns, its flow:
+
+```text
+call the tool
+wrap the returned map in FunctionResponse{ID, Name, Response}
+create a session event containing that FunctionResponse
+merge parallel tool-response events if necessary
+yield the event to the runner
+```
+
+Relevant ADK code:
+
+- `.extern/adk/internal/llminternal/base_flow.go`
+  - `runOneStep` yields the tool-call event before running tools
+  - `handleFunctionCalls` runs tools and constructs response events
+  - response events have content role `"user"` and the agent name as `Author`
+- `.extern/adk/runner/runner.go` — the runner persists non-partial events:
+
+```go
+if !event.LLMResponse.Partial && !hasInlineData(event) {
+    if err := r.sessionService.AppendEvent(iCtx, storedSession, event); err != nil {
+        // ...
+    }
+}
+```
+
+At this point `iCtx` is canceled.
+
+Veg's session service passes that context into GORM:
+
+```go
+err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+    // database work
+})
+```
+
+The SQL driver rejects the canceled context when the transaction begins. No event is inserted, and the runner reports `failed to add event to session`.
+
+Location: `pkg/agent/services/session/service.go` — `AppendEvent` and `applyEvent`.
+
+## Step 4: interrupt cleanup writes the generic response
+
+After `executeAgent` returns, `executePrompt` notices cancellation and deliberately detaches cleanup from the canceled context:
+
+- The two finalizer calls need their returned errors handled; error handling is omitted from this excerpt.
+
+```go
+if runCtx.Err() != nil {
+    repairCtx := context.WithoutCancel(runCtx)
+    r.finalizeInterruptedPartials(repairCtx, prompt, partials)
+    r.finalizeInterruptedCalls(repairCtx, prompt, invocations)
+}
+```
+
+`finalizeInterruptedCalls` works entirely from stored events:
+
+```text
+load all session events
+
+record every existing FunctionResponse as:
+    invocationID + NUL + functionCallID
+
+for each stored FunctionCall without a matching response:
+    skip long-running calls
+    create the generic interrupted FunctionResponse
+    mark that call ID as answered
+
+append one terminal event per invocation/author/branch/scope group:
+    Interrupted  = true
+    TurnComplete = true
+```
+
+The check for an existing response is already present:
+
+```go
+if _, ok := responses[event.InvocationID+"\x00"+call.ID]; ok {
+    continue
+}
+```
+
+The finalizer is therefore **not overwriting** the custom response. It checks storage, finds nothing because Step 3 failed, and correctly concludes that the call still needs a response.
+
+`RecoverPrompts` uses the same finalizer after a server restart. It passes no invocation filter, so it repairs unanswered calls left by an earlier process without access to any in-memory tool state.
+
+Locations:
+
+- `pkg/agent/runtime/prompt_execution.go` — `executePrompt`, `finalizeInterruptedPartials`, `finalizeInterruptedCalls`
+- `pkg/agent/runtime/prompt.go` — `RecoverPrompts`
+
+## Which writes survive?
+
+| Write | Context used during interrupt | Stored? |
+| --- | --- | --- |
+| ADK tool-call event | Invocation context | Usually already stored before cancellation |
+| ADK custom tool-response event | Canceled invocation context | **No** |
+| Accumulated partial model output | Repair context | Yes |
+| Finalizer's generic tool response | Repair context | Yes |
+
+## Additional behavior to account for
+
+### Interrupted text-only turns get an empty terminal event
+
+`finalizeInterruptedCalls` creates groups for two reasons:
+
+1. A stored partial model response needs a terminal interrupted event.
+2. An unanswered tool call needs a synthetic response.
+
+Only reason 2 adds content parts. Therefore an interrupted text-only turn gets:
+
+```json
+{
+  "content": { "role": "user", "parts": [] },
+  "interrupted": true,
+  "turnComplete": true
+}
+```
+
+That event finalizes the stored partial, but it contains no custom message. If custom interrupt content must cover **all interrupted responses**, not just tools, this path needs handling too. Adding content would change what the next model turn sees; today it sees no message for that interrupted turn.
+
+### The one-line UI error is separate from message history
+
+There are two distinct presentation paths:
+
+- **One-line error/status display:** show only `prompt interrupted by user`. It does not need a wrapped cause, `%w` detail, or file path because the user initiated the interruption.
+- **Persisted message history:** show the interrupted tool call like a normal tool call, retain every completed result and any safely recoverable in-flight stdout/stderr, and add a `cancelled by user` indication. Do not hide the detailed response merely to keep the one-line error concise.
+
+The same detailed response must remain available to the model. Persisting it once should supply both message history and subsequent model turns.
+
+Currently `executePrompt` rewrites cancellation-only errors to `prompt interrupted: %w`, so the one-line wording may still need a small, separate cleanup. That cleanup must not strip detail from the stored tool response or message history.
+
+### Timeouts are not proven to fail the same way
+
+`exec` handles `context.DeadlineExceeded` and `context.Canceled` identically when constructing its result. Storage may behave differently:
+
+- User interrupt cancels the invocation context itself, so ADK's append fails.
+- A batch timeout cancels only the child `execCtx`.
+- Canceling that child does **not** cancel ADK's parent invocation context.
+
+Therefore a timeout response may already persist normally. Verify this before changing timeout behavior; do not assume interrupts and timeouts need the same fix.
+
+## Separate data bug: interrupted batches can contain fake successes
+
+`localEnviron.ExecBatch` preallocates one result per requested script:
+
+```go
+resp.Results = make([]ExecResponse, len(scripts))
+```
+
+After each successful iteration it truncates the slice:
+
+```go
+resp.Results = resp.Results[:i+1]
+```
+
+Every early error return skips that truncation. If script 2 of 5 is canceled, the returned slice can still contain five entries. The final three are zero values:
+
+```json
+{ "exitCode": 0, "stdout": "", "stderr": "" }
+```
+
+`interruptedResults` converts every entry into an `ExecResult`. Those unused entries consequently look like successful commands.
+
+Two decisions are needed before making the custom response durable:
+
+- Truncate results so unfinished and unstarted scripts are not reported as successes.
+- Decide how to represent the script that was running when cancellation happened; its output is incomplete and not cleanly attributable as either success or failure.
+
+There is also an error-classification issue: `exec` checks only `execCtx.Err()`. A Dagger infrastructure failure that occurs while the context is canceled takes the interruption branch and discards the wrapped infrastructure error.
+
+Locations:
+
+- `pkg/agent/services/environ/dagger_exec.go` — `ExecBatch`
+- `pkg/agent/tools/exec/exec.go` — cancellation handling and `interruptedResults`
+
+## Partial-event constraints
+
+Veg intentionally stores partial events for crash durability. ADK normally discards them; Veg must preserve them during interruption.
+
+When `applyEvent` receives an event:
+
+```text
+find the most recently stored event in the session
+
+if that event is partial and has the same Author:
+    merge the incoming content and state into it
+else:
+    insert a new event
+
+if inserting a non-partial event:
+    if Interrupted:
+        mark matching stored partials terminal; keep their content
+    else:
+        delete matching stored partials; the final response replaces them
+```
+
+Important details:
+
+- Partial merging compares **Author**, not content role.
+- ADK tool responses and model responses can both have the agent name as Author.
+- A tool response could therefore merge into an unrelated live partial if one is the latest event. Confirm whether this is reachable on the current branch.
+- `lockCanonical` serializes appends per session, and `applyEvent` uses one transaction.
+- `finalizeInterruptedPartials` runs before `finalizeInterruptedCalls`; any new write must preserve that ordering.
+
+Location: `pkg/agent/services/session/service.go` — `applyEvent`.
+
+## Requirements for a fix
+
+1. Persist the tool's custom response and every safely recoverable detail for both message history and subsequent model turns.
+2. Never delete partial model output while finalizing an interrupted turn.
+3. Do not merge a tool response into an unrelated partial event.
+4. Store exactly one response per call ID; the finalizer's existing-response check must suppress its generic fallback.
+5. Keep `RecoverPrompts` working when no tool-side memory exists.
+6. Preserve event ordering relative to partial finalization.
+7. Correct the batch-result shape so durable responses do not report unrun scripts as successful.
+
+## Implementation options
+
+No option is selected yet.
+
+### Option 1: detach cancellation in Veg's session storage
+
+Allow event appends to finish even when their caller's context was canceled:
+
+```diff
+ func (s *databaseService) applyEvent(
+     ctx context.Context,
+     sess *localSession,
+     event *session.Event,
+ ) error {
+-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
++	err := s.db.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+```
+
+Placement choices:
+
+- **1a:** detach at the start of `AppendEvent`; all append callers get the behavior, while reads and deletes still honor cancellation.
+- **1b:** detach only in `applyEvent`; narrower implementation site with effectively the same append coverage.
+- **1c:** detach only for interrupted terminal events; currently impractical because ADK's tool-response event has `Interrupted == false`.
+
+Tradeoffs:
+
+- No tool registry or ADK patch required.
+- `WithoutCancel` retains context values but removes cancellation and deadlines.
+- The session lock and transaction keep finalizer writes serialized.
+- A detached write has no time bound unless one is added explicitly.
+- This changes cancellation semantics for **all** session appends, not only interrupts.
+- It should also fix timeout appends if they are actually failing.
+
+Open decisions: 1a vs. 1b, whether to add a write deadline, and whether any caller depends on canceled appends failing.
+
+### Option 2: carry custom responses to the finalizer in memory
+
+Keep the finalizer as the only cancellation-time writer, but give it the custom payload.
+
+```text
+tool returns from an interrupted call:
+    registry[invocationID + NUL + functionCallID] = customResponse
+    return customResponse
+
+finalizer handles an unanswered call:
+    if registry contains its key:
+        response = registry[key]
+    else:
+        response = genericInterruptedResponse
+    append response using repairCtx
+```
+
+ADK tool contexts provide `InvocationID()` and `FunctionCallID()`, so the tool and finalizer can construct the same key.
+
+Tradeoffs:
+
+- Session append behavior remains unchanged.
+- Every tool wanting custom interruption details must publish to the registry.
+- Registry ownership, synchronization, and entry cleanup need definitions.
+- Keys must exactly match the finalizer's format or the generic response silently remains.
+- Recovery after process restart has no registry entries and must use the generic fallback.
+- The same mechanism could carry custom content for interrupted non-tool responses.
+
+### Option 3: detach cancellation at ADK's append site
+
+Change the ADK runner to append the response with `context.WithoutCancel(iCtx)`.
+
+ADK already uses detached contexts for compaction repair and buffered-event teardown, so this follows an existing pattern in that tree.
 
 Variants:
 
-- **3a** — detach at the single append site `:1294`.
-- **3b** — detach at all three live-path appends (`:1267`, `:1278`, `:1294`),
-  matching ADK's own flush treatment.
-- **3c** — the option-1 equivalent placed at the append site instead of the
-  storage layer.
+- **3a:** detach only at the main non-partial append.
+- **3b:** detach at all live-path append sites.
+- **3c:** apply Option 1's behavior at the ADK boundary rather than in Veg storage.
 
-Properties:
+Tradeoffs:
 
-- Does not require an upstream PR; `.extern/adk` is a local tree with an
-  existing patch.
-- Grows the patch surface that must be re-applied on every ADK version bump.
-- Same runtime effect as option 1 for this path, differing in which layer the
-  detach lives.
+- Runtime effect is similar to Option 1 for this path.
+- No upstream PR is required because `.extern/adk` is already a locally patched tree.
+- It increases the patch surface maintained across ADK upgrades.
 
-### Option 4 — tool persists its own terminal response
+### Option 4: let the tool save its own response
 
-The tool writes its interrupted response directly through the session service
-on a detached context before returning.
+The tool would construct and append its terminal response on a detached context before returning.
 
-Properties:
+Tradeoffs:
 
-- Keeps the decision local to the tool that has the detail.
-- Bypasses the ADK response event entirely, so the event does not get ADK's
-  `Actions` handling (`base_flow.go:1732` and the `Compaction = nil` reset) or
-  `mergeParallelFunctionResponseEvents` (`:1759`).
-- Runs mid-step, ahead of `finalizeInterruptedPartials` (`prompt_execution.go:68`),
-  changing what "last event" is at `service.go:816-821`.
-- ADK's own append still fails, and the runner still yields
-  `"failed to add event to session"`, unless suppressed elsewhere.
-- `:286` does suppress the generic response once the tool's row exists, so
-  double-answer avoidance holds.
-- Per-tool: each tool wanting this writes it again.
+- The tool that owns the details controls persistence.
+- Each tool must implement the behavior separately.
+- It bypasses ADK's response-event construction, action handling, and parallel-response merging.
+- It runs before Veg's partial finalizer, changing which event is considered latest.
+- ADK still attempts its own append and still reports a storage error unless that path is changed too.
+- Once the tool's row exists, the finalizer suppresses its generic response.
 
-### Option 5 — carry on the event, append in the repair pass
+### Option 5: store the payload in event state for repair
 
-The finalizer already reads stored events and can see the tool call at
-`prompt_execution.go:278-290`. A variant of option 2 stores the custom payload
-in event state rather than a separate map, so the repair pass reconstructs it
-from session data.
+Instead of a separate registry, reconstruct the custom response from event data during finalization.
 
-Properties:
+This does not solve the current delivery problem by itself: the payload must first reach storage, which is exactly what the canceled append prevents. Temporary state deltas are also trimmed before persistence. It would require another successful delivery route and has the same key-matching concerns as Option 2.
 
-- No new long-lived state.
-- Requires the payload to reach storage, which is the thing currently failing;
-  so this only works for payloads that land by some other route (temp state
-  deltas are trimmed before persisting, `AppendEvent` `:746` `trimTempDeltaState`).
-- Same key-matching requirement as option 2.
+## Custom tool rejection is a separate feature
 
----
+Rejecting a tool call or replacing its response normally happens on a **live** context. ADK can save that response, so the lost-write bug does not apply.
 
-## Establish before implementing
+Existing ADK hooks:
 
-> **Finding (requirement 2 — reject tool call or response with a custom message).**
-> This is largely **orthogonal to the lost-write bug in this doc**, because rejection
-> happens on a *live* invocation context: no cancel is involved, so ADK's
-> `runner.go:1294` append succeeds and nothing is thrown away at the DB boundary.
->
-> What already exists, at the ADK layer (`/work/.extern/adk/agent/llmagent/llmagent.go:464-486`):
->
-> - **Reject a tool call**: `BeforeToolCallback` — *"If a callback returns a non-nil
->   result or an error: execution of remaining callbacks stops, the actual tool call
->   is skipped, the returned result is used as the tool result."* A custom rejection
->   message is therefore just a non-nil `map[string]any` returned from the callback.
->   The tool never runs; the function-response event carries the custom message and
->   persists normally.
-> - **Reject/replace a tool response**: `AfterToolCallback` — a non-nil result and/or
->   error *replaces the final tool output* after the tool ran. `OnToolErrorCallback`
->   (`llmagent.go:473`) similarly replaces a tool error response.
->
-> Veg already has the wiring point: `pkg/agent/agents/cue.go:302 addCallbacks` installs
-> all callback slots (`:345` `BeforeToolCallbacks`, `:356` `AfterToolCallbacks`),
-> currently no-op passthroughs. So the mechanism "works already" in the sense that
-> the hook points exist and the write survives — what's missing is the *decision
-> plumbing*: nothing in veg decides *when* to reject or supplies the custom text.
->
-> Open design questions, matching "very open and undetermined":
->
-> 1. Who rejects and when — a policy callback (token budget, file-read count) wired
->    through `addCallbacks` needs no ADK change at all. A *user*-initiated reject
->    (pause, review, reject) does not exist as a message type: the only client
->    control surface today is `session.cancel` in
->    `pkg/agent/runtime/handlers/ws/chat.go:65-75`, which is the interrupt path, not a
->    reject path. There is no confirm/decision protocol between the client and the
->    flow, despite `base_flow.go:999`'s comment about consumers that "pause for the
->    user" — the yield ordering anticipates one, but veg implements none of it.
-> 2. Rejected-response persistence: a `BeforeToolCallback` rejection result still
->    creates a normal function-response event on a live `iCtx`, so the model sees the
->    custom message on the next turn with no involvement of the finalizer or the
->    repair pass. Constraint 4's idempotency guard is untouched.
-> 3. Interaction with this doc's bug is only at the edges: if a user reject is
->    implemented as *cancel + custom finalizer content* (the cheapest UI path, since
->    `session.cancel` already exists), then it lands squarely on the interrupt
->    machinery above and the options in this doc apply verbatim — the custom reject
->    message becomes another payload the finalizer must be able to carry (option 2's
->    registry, extended beyond tools to match requirement 1). If instead reject is
->    implemented as a synchronous pre-tool gate, none of this doc's fixes are needed
->    for it.
->
-> Net: rejecting a call/response with custom content is supported today by ADK
-> callbacks and requires only veg-side decision logic; the changes in this doc are
-> involved **only if** reject rides the interrupt/cancel path rather than the
-> callback path.
+- `BeforeToolCallback`: return a non-nil result to skip the tool and use that result as its response.
+- `AfterToolCallback`: replace the result after the tool runs.
+- `OnToolErrorCallback`: replace a tool error response.
 
-1. **Is the tool-response loss deterministic on this branch?** The `iCtx` is
-   canceled before the response append in every interrupt, so it reads as
-   deterministic. Confirm by interrupting a long-running exec and inspecting
-   stored events for a `FunctionResponse` matching the call ID.
-2. **Does the timeout path also lose the append?** A leaf `WithTimeout` child
-   expiring does not cancel `iCtx`, so `runner.go:1294` may still write. If so,
-   timeout and interrupt need different treatment.
-3. **Is constraint 3 reachable?** Does a tool-response event ever merge into a
-   live partial at `service.go:823`, given both carry the agent name as Author?
-4. **Are partials correct today on interrupt?** `finalizeInterruptedPartials`
-   re-appends with `Partial = true`, `Interrupted = false`, `TurnComplete = false`
-   (`prompt_execution.go:175-178`), then `finalizeInterruptedCalls`' terminal event
-   flips them via `:908-912`. Confirm a second response event arriving between
-   those two does not retrigger `:903-920` differently.
-5. **Batch shape** — decide the truncation and in-flight-attribution questions
-   in `dagger_exec.go:78` / `exec.go:57-69` before delivering a payload that is
-   wrong in a new way.
+Veg already installs these callback slots in `pkg/agent/agents/cue.go` — `addCallbacks`; they currently make no policy decisions.
 
-## Verification
+What is missing is Veg-side behavior:
 
-- testscript coverage for CLI behaviour; focused Go tests for package behaviour.
-- Existing partial/interrupt tests to keep green:
-  `/work/pkg/agent/services/session/service_test.go:478` `Test_databaseService_AppendEvent`,
-  `:815` `Test_databaseService_AppendEvent_RejectsZeroTimestamp`,
-  `:843` `Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps`,
-  `/work/pkg/agent/services/session/two_writers_test.go:31`
-  `Test_databaseService_AppendEvent_TwoWritersShareCanonicalSession`.
-- No current test covers `finalizeInterruptedCalls` behaviour (`pkg/agent/runtime`
-  has no matching test).
-- Focused test target: an interrupted exec batch asserting the stored
-  `FunctionResponse` carries `Status: "interrupted"`, the cause, and the completed
-  requests' output, and that no generic response was appended for the same call ID.
-- `go test -race ./pkg/agent/...` for the detached-write and lock interaction.
+- rules for when to reject or replace a call
+- the custom response text
+- a client protocol if rejection is user-initiated rather than policy-initiated
+
+Today the client exposes `session.cancel`, not a separate reject/decision operation.
+
+If rejection is implemented as a synchronous callback, none of the interrupt fixes are needed. If it is implemented as **cancel plus a custom finalizer message**, it uses the machinery described in this document and Option 2 becomes relevant.
+
+## Verify before implementing
+
+1. **Interrupt loss:** interrupt a long-running exec and confirm no stored `FunctionResponse` with the custom payload exists for that call ID.
+2. **Timeout behavior:** expire only `execCtx` and check whether ADK's append succeeds on the live parent context.
+3. **Partial collision:** determine whether a same-author tool response can merge into a live partial in `applyEvent`.
+4. **Partial finalization:** confirm the sequence of re-appending partials and adding the terminal event leaves the intended records, including if another response arrives between those steps.
+5. **Batch shape:** define completed, in-flight, and unstarted result semantics before fixing delivery.
+
+## Tests to add or preserve
+
+Add focused coverage for:
+
+- an interrupted exec storing its custom status, cause, and completed output
+- no second generic response for the same invocation and call ID
+- correct results for completed, in-flight, and unstarted scripts
+- interrupted text-only turns
+- timeout behavior, once its expected semantics are confirmed
+- no tool-response merge into an unrelated partial
+- process recovery without in-memory custom responses
+
+Existing session tests to keep passing:
+
+- `Test_databaseService_AppendEvent`
+- `Test_databaseService_AppendEvent_RejectsZeroTimestamp`
+- `Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps`
+- `Test_databaseService_AppendEvent_TwoWritersShareCanonicalSession`
+
+There is currently no matching `finalizeInterruptedCalls` test in `pkg/agent/runtime`.
+
+For detached-write and locking changes, run:
+
+```sh
+go test -race ./pkg/agent/...
+```
