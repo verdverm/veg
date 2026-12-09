@@ -84,16 +84,22 @@ cp "$SRC/pkg/context/skills/skills_test.go"             pkg/actx/skills/
 cp "$SRC/pkg/context/skills/skills_integration_test.go" pkg/actx/skills/
 cp -r "$SRC/pkg/context/skills/embeds/."                pkg/actx/skills/embeds/
 
-# embedded assets (agentsmd/*.md, skills/*/SKILL.md) are copied VERBATIM.
-# They describe the upstream GMD CLI; they are not string-rewritten to veg
-# because the commands they name do not exist in veg yet. Their content is
-# upstream reference until the wiki/web verticals make it true.
+# embedded assets (agentsmd/*.md, skills/*/SKILL.md) are PORT-OWNED: the
+# upstream copies are dropped and the overlay versions (written for the veg
+# surface) are the ones shipped. See port/01-gmd/overlay/.
 
 # ---------- deliberate rewrites ----------
 # module import path + package dir rename (context -> actx)
 for f in $(find pkg/actx -type f -name '*.go'); do
   sed -i 's|github\.com/verdverm/gmd/pkg/context/|github.com/verdverm/veg/pkg/actx/|g' "$f"
 done
+
+# skill asset dir: gmd-wiki -> veg-wiki (the overlay owns its content)
+mv pkg/actx/skills/embeds/gmd-wiki pkg/actx/skills/embeds/veg-wiki
+sed -i 's|gmd-wiki|veg-wiki|g' pkg/actx/skills/skills_test.go pkg/actx/skills/skills_integration_test.go
+
+# ---------- overlay: port-owned files (replace upstream assets) ----------
+cp -r "$DST/port/01-gmd/overlay/." "$DST/"
 
 # ---------- patches: post-copy hand edits, applied in order ----------
 # Generated against the POST-COPY tree (diff -u with a/ b/ labels).

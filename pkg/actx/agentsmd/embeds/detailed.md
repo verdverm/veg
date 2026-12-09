@@ -1,240 +1,132 @@
-# GMD — Markdown Search Engine (Detailed Reference)
+# veg — Wiki and Search (Detailed Reference)
 
-GMD indexes local markdown files and provides full-text, vector, and hybrid search. Built in Go, backed by Typesense, powered by any OpenAI-compatible LLM API.
+veg's wiki subsystem indexes local markdown and provides full-text and vector search. Go, Typesense,
+and an OpenAI-compatible embedding endpoint.
 
-For setup requirements and quick start instructions, see [setup](setup.md).
+For setup requirements and quick start, see [setup](setup.md).
+
+Port status: this surface lands in phases. `veg context` / `veg actx` is live; `veg wiki`, `veg web`,
+and root `veg doctor` arrive with their phases.
 
 ## Complete Command Reference
 
-### Indexing & Status
+### Indexing and Status
 
 | Command | Description |
 |---|---|
-| `gmd init` | Create `.gmd/config.cue` in current directory |
-| `gmd update` | Scan, chunk, embed, and index all collections |
-| `gmd embed` | Re-embed all documents (use when embedding model changes) |
-| `gmd status` | Show index health and per-collection document counts |
-| `gmd cleanup` | Remove stale entries for files that have been deleted (both chunks and documents) |
+| `veg wiki init` | Create `.veg/gmd.cue` and optionally the requested source directories/files |
+| `veg wiki update` | Scan → hash → chunk → optional embed → index, for selected or all sources; reconciles the source set |
+| `veg wiki embed` | Re-embed/reindex embedding-related content |
+| `veg wiki status` | Per-source files/documents/chunks and index health |
+| `veg wiki cleanup` | Remove index documents/chunks for deleted files |
 
 ### Search
 
 | Command | Description |
 |---|---|
-| `gmd query <query>` | Full pipeline: expansion → hybrid → RRF → rerank → blend |
-| `gmd search <query>` | Text-only keyword search (no LLM) |
-| `gmd vsearch <query>` | Vector similarity search (no LLM) |
+| `veg wiki search <terms>` | Local full-text search, scoped to the selected source/wiki |
+| `veg wiki query <question>` | Local search plus synthesis with citations |
 
-Search flags:
-- `-c, --collection` — collection(s) to search (default: auto-detect from CWD)
-- `-n, --limit` — max results (default: 5)
-- `-f, --format` — output format: `cli` (default) or `json`
+Local search modes share one implementation with root `veg search`. Vector and hybrid modes require
+the embedding endpoint. Web search is separate — no combined web+local mode.
 
 ### Document Retrieval
 
 | Command | Description |
 |---|---|
-| `gmd get <path>` | Get full document content by relative path or glob pattern |
-| `gmd ls [collection]` | List all indexed documents (paths and chunk counts) |
+| `veg wiki get <path>` | Retrieve indexed content by exact path or glob, optionally scoped to a source |
 
-### Collections
-
-| Command | Description |
-|---|---|
-| `gmd collection list` | List all configured collections and wikis with paths, patterns, and references |
-| `gmd collection show <name>` | Show collection details and chunk count |
-| `gmd collection create <name> --path <dir> --patterns <globs>` | Create a new collection in config |
-| `gmd collection remove <name>` | Remove a collection from config |
-| `gmd collection rename <old> <new>` | Rename a collection |
-| `gmd collection include <name> <patterns...>` | Add file-matching patterns (append, or --replace-all) |
-| `gmd collection exclude <name> <patterns...>` | Add ignore patterns (append, or --replace-all) |
-
-### Context Management
+### Sources (collections and wikis unified)
 
 | Command | Description |
 |---|---|
-| `gmd context status` | Show installed skills and available context items |
-| `gmd context install` | Install skills to agent discovery paths |
-| `gmd context uninstall` | Uninstall skills from agent discovery paths |
-| `gmd context list` | List all context items across categories |
-| `gmd context show <name>` | Show content of a context item by name |
-| `gmd context agentsmd [list\|show]` | AGENTS.md reference documents |
-| `gmd context skills [list\|show]` | Agent skill templates |
-| `gmd context agents [list\|show]` | Agent role definitions |
+| `veg wiki list` | List all sources, with paths, patterns, and references |
+| `veg wiki show <name>` | Show resolved source configuration |
+| `veg wiki create <name>` | Create a source; explicit option for wiki layout/OKF scaffolding |
+| `veg wiki remove <name>` | Remove config; distinguishes config removal from deleting user content/index data |
+| `veg wiki rename <old> <new>` | Rename a source |
+| `veg wiki include <name> <patterns...>` | Add file-matching patterns |
+| `veg wiki exclude <name> <patterns...>` | Add ignore patterns |
+| `veg wiki ref add\|list\|rm <name> [source]` | Wiki aggregation references, with cycle validation |
 
-### LLM Providers & Profiles
-
-| Command | Description |
-|---|---|
-| `gmd llm status` | Health check all LLM providers and roles |
-| `gmd llm providers` | List configured LLM providers |
-| `gmd llm profiles` | List configured LLM profiles |
-| `gmd llm show <name>` | Show role→provider mappings for a profile |
-| `gmd llm test <provider>` | Quick chat test against a provider |
-
-### Servers & Diagnostics
+### Wiki Operations
 
 | Command | Description |
 |---|---|
-| `gmd serve [--port] [--host]` | Start REST API server (default: `:8181`) |
-| `gmd mcp [--http]` | Start MCP server for AI agent integration |
-| `gmd doctor` | Run system diagnostics |
-| `gmd env` | Print resolved config with secrets masked |
-| `gmd context agentsmd show [oneline|summary|detailed|full]` | Output AGENTS.md content for AI coding assistants |
+| `veg wiki export <name>` | OKF bundle export with wikilink conversion |
+| `veg wiki graph <name>` | Link graph as dot, mermaid, or JSON |
+| `veg wiki lint <name>` | Structural/content checks and OKF validation, no agent required |
+| `veg wiki doctor <name>` | Wiki diagnostics; root `veg doctor` reuses the same checks |
 
-### Agent Harness
+### Agent Context
 
-| Command | Description |
-|---|---|
-| `gmd agent [task] [message]` | Launch external AI agent harness |
-| `gmd agent list` | List configured agent harnesses and profiles |
-| `gmd agent profile list` | List configured agent profiles |
-| `gmd agent profile show <name>` | Show resolved configuration for a profile |
-| `gmd agent session list` | List active tmux sessions and git workspaces |
-| `gmd agent session kill <name>` | Kill tmux session and remove its workspace |
-| `gmd agent session merge <name>` | Merge a workspace into the current branch |
-
-Launch flags:
-- `-p, --profile <name>` — profile or harness name to launch
-- `-m, --message <text>` — message/prompt for the agent
-- `--config <path>` — path to harness-specific config file
-- `--cwd <path>` — working directory
-- `--tmux` — launch inside a named tmux session
-- `--tmux-conf <path>` — path to tmux config file
-- `--workspace` — create a git worktree before launching
-- `--workspace-base <ref>` — git ref for worktree (default: current branch)
-- `--async` — don't block; return after launching
-- `--dry-run` — print resolved command without executing
-- `--flag KEY=VAL` — extra flag for the harness (repeatable)
-- `--env KEY=VAL` — extra env var (repeatable)
-- `--args VAL` — extra positional args (repeatable)
-
-### Web Search
-
-Three-tier spectrum for searching the live web via multiple providers (EXA, Cloudflare,
-Tavily, SearXNG). Configure provider groups in CUE config or override per-command:
-
-| Tier | Command | Description |
-|---|---|---|
-| 1 | `gmd web search <query>` | Multi-provider web search: parallel fan-out → merge → dedup → LLM synthesis |
-| 1 | `gmd web fetch <url> [url2 ...]` | Clean content extraction from URLs |
-| 1 | `gmd web crawl <url>` | Crawl a site from seed URL (Cloudflare or local) |
-| 2 | `gmd web agent <query>` | Multi-step LLM-orchestrated research agent |
-| 3 | `gmd web research <query>` | Deep structured research pipeline |
-
-Tier 1 search runs all configured providers in parallel, merges results, deduplicates (URL-based
-or LLM), and synthesizes a cited answer via the summarizer LLM (enabled by default, disable with
-`--no-synthesize`).
-
-**Provider groups** use list syntax for search: `search: ["exa", "tavily"]`. All listed
-providers are queried in parallel. Configure dedup/synthesis defaults via `web.search`.
-
-**Credentials** (set via env vars or env files, never in CUE config): `EXA_API_KEY`,
-`TAVILY_API_KEY`, `CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID`, `SEARXNG_BASE_URL`.
-SearXNG is self-hosted (no API key). Use `gmd env` to verify your resolved config.
-
-**CLI flags:** `--provider-group <name>` (select a named group), `--search-provider a,b`
-(comma-separated providers override), `--browser-provider <name>` (override browser role),
-`--dedup heuristic|llm|none`, `--synthesize` / `--no-synthesize`, `--synthesis-prompt <path>`.
-
-### LLM Wiki
+`veg context`, alias `veg actx` — one command tree, two names.
 
 | Command | Description |
 |---|---|
-| `gmd wiki create <name> [--path] [--wiki-dir] [--raw-dir] [--skills]` | Scaffold wiki directory structure + CUE config entry |
-| `gmd wiki list` | List all wikis |
-| `gmd wiki show <name>` | Show wiki config details + chunk count |
-| `gmd wiki remove <name>` | Remove wiki + Typesense chunks |
-| `gmd wiki rename <old> <new>` | Rename wiki in config |
-| `gmd wiki include <name> <patterns...>` | Add file glob patterns to a wiki |
-| `gmd wiki exclude <name> <patterns...>` | Add ignore patterns to a wiki |
-| `gmd wiki ref add <name> <source>` | Add source reference to a wiki |
-| `gmd wiki ref list <name>` | List source references for a wiki |
-| `gmd wiki ref rm <name> <source>` | Remove source reference from a wiki |
-| `gmd wiki ingest <name> <src>` | LLM reads source, extracts entities/concepts/claims, writes wiki pages |
-| `gmd wiki query <name> "<question>" [--save]` | RAG search over wiki → LLM synthesis with citations |
-| `gmd wiki graph <name> [--format]` | Export link graph as dot, mermaid, or JSON |
-| `gmd wiki lint <name>` | Structure checks (orphans, broken links) + OKF conformance + LLM content analysis |
-| `gmd wiki export <name> [--output <dir>]` | Export wiki as a self-contained directory |
-| `gmd wiki doctor <name> [--fix]` | Diagnostics + auto-configure MCP servers for detected agents |
+| `veg context status` | Installed skills and available context items |
+| `veg context install` | Write skill templates to agent discovery paths |
+| `veg context uninstall` | Remove skill templates from agent discovery paths |
+| `veg context list` | Flat list of all context items across categories |
+| `veg context show <name>` | Content of a named context item |
+| `veg context agentsmd [list\|show]` | AGENTS.md reference documents |
+| `veg context skills [list\|show]` | Agent skill templates |
+| `veg context agents [list\|show]` | Agent role definitions |
 
-### REST API Endpoints (`gmd serve`)
+`--global` targets home-directory scope instead of project-local. Read-only commands never write.
 
-| Endpoint | Method | Description |
-|---|---|---|
-| `/health` | GET | Liveness check |
-| `/status` | GET | Index and collection health |
-| `/search` | POST | Full-text search |
-| `/vsearch` | POST | Vector search |
-| `/query` | POST | Full hybrid pipeline |
-| `/documents/{path}` | GET | Get document by path |
-| `/collections` | GET | List collections |
-| `/update` | POST | Trigger reindex |
+### Diagnostics
 
-## Search Pipeline Detail
+| Command | Description |
+|---|---|
+| `veg doctor` | Config/project discovery, configured wiki/source paths, Typesense connectivity/schema/chunk counts, per-source counts |
+| `veg wiki doctor <name>` | The same wiki checks, scoped |
 
-```
-gmd query "deploy config"
-       │
-       ▼
-Strong signal check ──── if score ≥ 0.85 and gap ≥ 0.15 ────► use query directly
-       │
-       ▼
-LLM query expansion ──── generates lex / vec / hyde variants
-       │
-       ▼
-For each variant ──────── embed → Typesense hybrid search (text + vector, grouped by doc)
-       │
-       ▼
-RRF fusion ────────────── Σ(w / (k + rank)) across all variants
-       │
-       ▼
-LLM reranking ─────────── /v1/rerank endpoint (skipped if unsupported)
-       │
-       ▼
-Position blending ─────── top/middle/bottom tiers with configurable weights
-       │
-       ▼
-Results
-```
+### Web
+
+| Command | Description |
+|---|---|
+| `veg web search <query>` | Multi-provider search, parallel fan-out, deterministic merge/dedup |
+| `veg web fetch <url>` | Provider-backed page fetch/browser behavior |
+| `veg web crawl <url>` | Mechanical crawl and persistence |
+
+Provider credentials are environment-only, never in config files: `EXA_API_KEY`, `TAVILY_API_KEY`,
+`CLOUDFLARE_API_KEY` + `CLOUDFLARE_ACCOUNT_ID`, `SEARXNG_BASE_URL`. Secrets are never printed.
 
 ## Architecture
 
 ```
-cmd/gmd/          CLI entry point (cobra commands)
-pkg/config/       CUE config loading, validation, project detection, CUE AST editing
-pkg/chunking/     Markdown chunker (heading-aware breakpoints)
-pkg/indexer/      File scanning + SHA-256 dedup + chunk → embed → upsert + full doc storage
-pkg/search/       Search pipeline: signal detection, expansion, RRF fusion, rerank, blend
-pkg/ts/           Typesense client wrapper (chunks + documents collections, search, CRUD)
-pkg/llm/          OpenAI-compatible API client (embeddings, chat, rerank)
-pkg/output/       Result formatting (CLI, JSON)
-pkg/runtime/      Runtime struct — owns Typesense client lifecycle
-pkg/agent/        Agent harness launcher: config resolution, tmux, workspace, session management
-pkg/wiki/         LLM Wiki: scaffold, built-in agent, graph, lint, skills (via context)
-pkg/mcp/          MCP server tools (wiki-aware tools)
-pkg/web/          Web providers: shared interfaces, registry, agent, prompts, fusion
-pkg/web/providers/ Provider implementations: exa, cloudflare, local, tavily, searxng
-pkg/web/fusion/    Multi-provider parallel search, dedup, LLM synthesis
+pkg/actx/       agents, agentsmd, skills + embedded assets
+pkg/chunking/   markdown chunker (heading-aware breakpoints)
+pkg/ts/         Typesense client wrapper: chunks + documents collections, search, CRUD, schema diff
+pkg/wiki/       unified source model, indexing orchestration, frontmatter, graph, OKF, lint, diagnostics
+pkg/search/     local text/vector/hybrid mechanics over pkg/ts
+pkg/web/        provider abstraction, registry, providers/{exa,tavily,searxng,cloudflare}, fusion
+pkg/testutil/   tape record/replay transport
 ```
+
+`pkg/search` and `pkg/web` are ordinary Go libraries: they do not import `pkg/veg` and do not
+require a #veg node. The CLI/runtime adapter resolves #veg-backed wiki configuration into their
+request types. Wiki configuration itself participates in #veg.
 
 ## Key Design Decisions
 
-- **No operational DB.** Typesense is the sole data store. Filesystem is source of truth.
-- **Content-addressable dedup.** SHA-256 hash stored on every chunk and full document; unchanged files skip re-processing.
-- **External embeddings.** Embeddings computed in Go via API, stored in Typesense.
-- **No CGO.** `CGO_ENABLED=0` enforced. No tree-sitter, no sqlite.
-- **CUE config only.** No YAML. Global + project-local CUE files unified at load time.
-- **OpenAI-compatible, not OpenAI-specific.** Any provider via `base_url`. API keys via env vars.
-- **Two Typesense collections.** `chunks` for vector/hybrid search (with embeddings), `documents` for full-content retrieval (`gmd get`). `group_by=collection,path` on chunks collapses to document level.
+- **No operational DB for search.** Typesense is the index; the filesystem owns content. Searchable
+  document contents never go into veg's Gorm database.
+- **Content-addressable skip.** Hash per file; unchanged files skip re-processing.
+- **One source model.** Collections and wikis are configurations, not two public types.
+- **Two Typesense collections.** `chunks` for text/vector/hybrid search, `documents` for full-content
+  retrieval. `group_by=collection,path` collapses chunks to document level.
+- **Service lifecycle is veg's.** Typesense is wired through veg's existing service/runtime
+  initialization and container mechanisms, managed or external. Commands do not secretly start
+  services.
+- **CUE config only**, loaded by veg's existing runtime. No separate sentinel directory, no parallel
+  config loader, no independent root finder.
 
-## Important Rules for AI Agents Using GMD
+## Important Rules for AI Agents
 
-- **Never run `gmd update`, `gmd embed`, or `gmd collection create` automatically.** Write the command for the user to run.
-- **Never modify CUE config files or the Typesense index directly** without being asked.
-- Use `gmd query` for general questions — it provides the best results through the full pipeline.
-- Use `gmd search` when you need fast keyword results without LLM overhead.
-- Use `gmd get <path>` to retrieve full document content after finding relevant files.
-- Use `gmd ls` to see what documents are currently indexed.
-- If `gmd query` returns no results, check `gmd status` to verify the index is populated.
-- The `-f json` flag is useful for parsing results programmatically.
-- Collection auto-detection works by matching CWD against collection paths — run `gmd query` from within a collection's directory.
+- **Never run `veg wiki update`, `veg wiki embed`, or `veg wiki create` automatically.** Write the
+  command for the user to run.
+- **Never modify CUE config or the Typesense index directly** without being asked.
+- Use `veg wiki get <path>` for full content after a search identifies files.
+- If a search returns nothing, check `veg wiki status` to confirm the index is populated.
