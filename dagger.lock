@@ -14,5 +14,6 @@
 ["","git-sha",["github.com/muesli/reflow","master"],"83f63799117108248750298720ed34dd55d5201a"]
 ["","git-sha",["github.com/verdverm/adk-go","veg"],"bd45719cabea15a3822bec1553867974bb506b41"]
 ["","git-sha",["github.com/verdverm/dagger","patches"],"6db86d69d33d80450e3ad39d11d2c4f8dac1761f"]
+["","git-sha",["github.com/verdverm/gmd","main"],"98d8c3be14c01820fe299c131958e35b09b25587"]
 ["","oci-sha",["docker.io/library/debian:13-slim"],"sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2"]
 ["","oci-sha",["docker.io/library/docker:29-cli"],"sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25"]

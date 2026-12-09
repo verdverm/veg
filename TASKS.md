@@ -64,6 +64,16 @@ dialogs:
 
 ## Backlog
 
+Bug?:
+
+- [ ] do we need to be better about having a go context tree instead of a giant shared one? (maybe that is at play in the tool call interrupt issues?)
+- [ ] are we still constructing a "fresh agent per prompt" (I think the clanker means message?) Used to do this, but thought we stopped. We want to have a stable state, but also what if we return to a session, we would need to construct the equivalent anyway, so maybe not a bug. What we don't want is to have the system prompt change, so we should only generate that once and use whatever is in the DB from there forward.
+
+--- at the end of some turns
+complete prompt: prompt "54f68964-a2b2-43b2-9f2f-2a925ba27308" is not running
+fail prompt: prompt "54f68964-a2b2-43b2-9f2f-2a925ba27308" is not running
+---
+
 Major porting tasks:
 
 - [x] update ADK for given code
@@ -95,6 +105,7 @@ Minor side quests:
 - [ ] (agent): title (small) model config and usage
 - [ ] (auth): setup some way to tell which header and env key to supply to openai config
 - [ ] (auth): extra provider headers, like OpenCode session ID for routing/cache
+- [ ] (agent/tui): use OTEL to stream exec, how to stream write? Use the real final when actually done
 
 Major side quests:
 

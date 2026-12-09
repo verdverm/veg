@@ -41,6 +41,7 @@ ctr: {
 			env.Dir & {path: "/work/.extern/adk", source: root.src.adk.disk},
 			env.Dir & {path: "/work/.extern/cue", source: root.src.extern.cue},
 			env.Dir & {path: "/work/.extern/dagger", source: root.src.extern.dagger},
+			env.Dir & {path: "/work/.extern/gmd", source: root.src.extern.gmd},
 			env.Dir & {path: "/work/.extern/opencode", source: root.src.extern.oc},
 			env.Dir & {path: "/work/.extern/pi", source: root.src.extern.pi},
 			env.Dir & {path: "/work/.extern/charm/bubbles", source: root.src.extern.charm.bubbles},

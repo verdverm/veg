@@ -28,6 +28,7 @@ src: {
 	extern: {
 		cue: env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master"}
 		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main"}
+		gmd: env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main"}
 		oc: env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev"}
 		pi: env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main"}
 		charm: {
