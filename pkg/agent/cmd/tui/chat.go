@@ -98,6 +98,11 @@ Type a message and press Enter to send.`)
 
 	// ta.KeyMap.InsertNewline.SetEnabled(false)
 
+	// select-all and copy with ctrl+a / ctrl+c inside the textarea
+	ta.KeyMap.LineStart.SetKeys("home")
+	ta.KeyMap.SelectAll.SetKeys("ctrl+a", "ctrl+g")
+	ta.KeyMap.CopySelection.SetKeys("ctrl+c", "ctrl+shift+c")
+
 	return &chatModel{
 		root:       root,
 		keymap:     chatKeymapDefaults,
@@ -279,6 +284,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keymap.copy):
 			if m.sel.has() {
 				return m, m.sel.copyCmd(&m.viewport)
+			}
+			if m.textarea.Focused() {
+				if cmd := m.textarea.CopySelection(); cmd != nil {
+					return m, cmd
+				}
 			}
 
 		case key.Matches(msg, m.keymap.back) && m.sel.has():
@@ -562,7 +572,8 @@ func (m *chatModel) HelpText() string {
   drag             select history text
   shift+drag       extend selection
   v with selection toggle block selection
-  ctrl+c           copy selection
+  ctrl+a           select all in input
+  ctrl+c           copy selection (input or history)
   ctrl+o     cycle tool output: compact / preview / full
   ctrl+T     cycle thinking and file content: line / preview / full
 
@@ -577,7 +588,7 @@ Commands
 Dialogs
   ctrl+p  settings
   ctrl+m  models
-  ctrl+a  agents
+  ctrl+a  agents (when input is not focused; ctrl+a in the input selects all)
   ctrl+t  history
 
 Application

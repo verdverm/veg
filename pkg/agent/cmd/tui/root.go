@@ -503,7 +503,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, m.dialogs.update(msg)
 		}
-		if spec := dialogForKey(dialogSpecsForView(m.curr), msg); spec != nil {
+		// dialogs don't fire while the chat input is focused, so keys like
+		// ctrl+a reach the textarea (select all) instead of the agents dialog
+		chatInputFocused := m.currName == "chat" && m.chat != nil && m.chat.textarea.Focused()
+		if spec := dialogForKey(dialogSpecsForView(m.curr), msg); spec != nil && !chatInputFocused {
 			m.openDialog(spec)
 			return m, nil
 		}
