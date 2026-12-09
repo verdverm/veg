@@ -1,0 +1,41 @@
+--- a/pkg/actx/agents/agents_test.go
++++ b/pkg/actx/agents/agents_test.go
+@@ -8,7 +8,7 @@
+ 
+ func TestAgents_ProjectAgentsDir(t *testing.T) {
+ 	got := ProjectAgentsDir("/project/root")
+-	expected := filepath.Join("/project/root", ".gmd", "agents")
++	expected := filepath.Join("/project/root", ".veg", "agents")
+ 	if got != expected {
+ 		t.Errorf("ProjectAgentsDir = %q, want %q", got, expected)
+ 	}
+@@ -23,8 +23,8 @@
+ 		if dir == "" {
+ 			t.Fatal("expected non-empty global dir")
+ 		}
+-		home, _ := os.UserHomeDir()
+-		expected := filepath.Join(home, ".config", "gmd", "agents")
++		configDir, _ := os.UserConfigDir()
++		expected := filepath.Join(configDir, "veg", "agents")
+ 		if dir != expected {
+ 			t.Errorf("global dir = %q, want %q", dir, expected)
+ 		}
+@@ -35,7 +35,7 @@
+ 		if err != nil {
+ 			t.Fatalf("unexpected error: %v", err)
+ 		}
+-		expected := filepath.Join("/project", ".gmd", "agents")
++		expected := filepath.Join("/project", ".veg", "agents")
+ 		if dir != expected {
+ 			t.Errorf("project dir = %q, want %q", dir, expected)
+ 		}
+@@ -177,6 +177,9 @@
+ 	})
+ 
+ 	t.Run("unreadable file in agent dir", func(t *testing.T) {
++		if os.Geteuid() == 0 {
++			t.Skip("mode-0000 files are readable as root")
++		}
+ 		dir := t.TempDir()
+ 		agentsDir := ProjectAgentsDir(dir)
+ 		agentDir := filepath.Join(agentsDir, "broken-agent")
