@@ -4,9 +4,17 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/verdverm/veg/cmd/veg/cmd/web"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
 var webLong = `Search, fetch, and crawl web content through configured providers.`
+
+func init() {
+
+	flags.SetupWebPflags(WebCmd.PersistentFlags(), &(flags.WebPflags))
+
+}
 
 var WebCmd = &cobra.Command{
 

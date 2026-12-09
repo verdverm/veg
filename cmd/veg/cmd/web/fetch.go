@@ -1,20 +1,50 @@
 package cmdweb
 
 import (
+	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
+	weblib "github.com/verdverm/veg/pkg/web/cli"
 )
 
-var fetchLong = `fetch a web page`
+var fetchLong = `Fetch clean, readable content from one or more URLs through the configured browser provider.`
+
+func init() {
+
+	flags.SetupWeb__FetchFlags(FetchCmd.Flags(), &(flags.Web__FetchFlags))
+
+}
 
 func FetchRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	if len(args) < 1 {
+		return fmt.Errorf("fetch requires at least one URL argument")
+	}
 
-	return err
+	settings := weblib.LoadSettings()
+	fl := weblib.Flags{
+		ProviderGroup:   flags.WebPflags.ProviderGroup,
+		SearchProvider:  flags.WebPflags.SearchProvider,
+		BrowserProvider: flags.WebPflags.BrowserProvider,
+		NoPersist:       flags.WebPflags.NoPersist,
+		PersistDir:      flags.WebPflags.PersistDir,
+		Caller:          flags.WebPflags.Caller,
+	}
+	params := weblib.FetchParams{
+		URLs:     args,
+		Format:   flags.Web__FetchFlags.Format,
+		MaxChars: flags.Web__FetchFlags.MaxChars,
+		Output:   flags.Web__FetchFlags.Output,
+		Outdir:   flags.Web__FetchFlags.Outdir,
+		JSON:     flags.Web__FetchFlags.JSON,
+		MaxAge:   flags.Web__FetchFlags.MaxAge,
+	}
+
+	return weblib.Fetch(context.Background(), os.Stdout, os.Stderr, settings, fl, params)
 }
 
 var FetchCmd = &cobra.Command{
