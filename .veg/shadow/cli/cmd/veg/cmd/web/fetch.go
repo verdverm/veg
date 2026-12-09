@@ -5,9 +5,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var fetchLong = `fetch a web page`
+var fetchLong = `Fetch clean, readable content from one or more URLs through the configured browser provider.`
+
+func init() {
+
+	flags.SetupWeb__FetchFlags(FetchCmd.Flags(), &(flags.Web__FetchFlags))
+
+}
 
 func FetchRun(args []string) (err error) {
 

@@ -1,0 +1,404 @@
+--- a/pkg/web/fusion/fusion_test.go
++++ b/pkg/web/fusion/fusion_test.go
+@@ -3,7 +3,6 @@
+ import (
+ 	"context"
+ 	"errors"
+-	"fmt"
+ 	"testing"
+ 
+ 	"github.com/verdverm/veg/pkg/web"
+@@ -207,37 +206,6 @@
+ 	}
+ }
+ 
+-func TestFusion_ParseKeepIndices(t *testing.T) {
+-	tests := []struct {
+-		input  string
+-		maxIdx int
+-		want   []int
+-	}{
+-		{"[0, 2, 5]", 10, []int{0, 2, 5}},
+-		{"[0,2,5]", 10, []int{0, 2, 5}},
+-		{"```json\n[0, 2]\n```", 10, []int{0, 2}},
+-		{"```\n[1,3]\n```", 10, []int{1, 3}},
+-		{"not an array", 10, nil},
+-		{"[0, 999]", 5, []int{0}},
+-		{"[]", 10, nil},
+-	}
+-
+-	for _, tt := range tests {
+-		t.Run(fmt.Sprintf("%q", tt.input), func(t *testing.T) {
+-			got := parseKeepIndices(tt.input, tt.maxIdx)
+-			if len(got) != len(tt.want) {
+-				t.Errorf("expected %v, got %v", tt.want, got)
+-				return
+-			}
+-			for i, v := range got {
+-				if v != tt.want[i] {
+-					t.Errorf("at index %d: expected %d, got %d", i, tt.want[i], v)
+-				}
+-			}
+-		})
+-	}
+-}
+-
+ func TestFusion_TruncateStr(t *testing.T) {
+ 	if got := truncateStr("hello", 3); got != "hel..." {
+ 		t.Errorf("expected 'hel...', got %q", got)
+
+--- a/pkg/web/fusion/fusion_integration_test.go
++++ b/pkg/web/fusion/fusion_integration_test.go
+@@ -4,14 +4,10 @@
+ 
+ import (
+ 	"context"
+-	"fmt"
+ 	"net/http"
+ 	"os"
+-	"strings"
+ 	"testing"
+ 
+-	"github.com/verdverm/veg/pkg/config"
+-	"github.com/verdverm/veg/pkg/llm"
+ 	"github.com/verdverm/veg/pkg/testutil"
+ 	"github.com/verdverm/veg/pkg/web"
+ 	exaprovider "github.com/verdverm/veg/pkg/web/providers/exa"
+@@ -116,27 +112,6 @@
+ 	return providers
+ }
+ 
+-func requireLLMClient(t *testing.T) llm.ChatModel {
+-	t.Helper()
+-
+-	cfg, err := config.Load(".")
+-	if err != nil {
+-		t.Fatalf("config load failed: %v", err)
+-	}
+-
+-	reg, err := llm.NewRegistry(context.Background(), cfg)
+-	if err != nil {
+-		t.Fatalf("LLM registry build failed: %v", err)
+-	}
+-
+-	chat := reg.Model(llm.RoleSummarizing)
+-	if chat == nil {
+-		t.Fatal("no LLM model configured for summarizing")
+-	}
+-
+-	return chat
+-}
+-
+ func TestIntegrationFusion_MultiSearch(t *testing.T) {
+ 	exaTape := maybeNewTape(t, "testdata/Fusion_Exa.json", "https://api.exa.ai")
+ 	tavilyTape := maybeNewTape(t, "testdata/Fusion_Tavily.json", "https://api.tavily.com")
+@@ -218,7 +193,7 @@
+ 	result, err := Run(context.Background(), "react vs vue comparison",
+ 		providers,
+ 		web.SearchOptions{Query: "react vs vue comparison", NumResults: 5},
+-		Config{Dedup: "heuristic", Synthesize: false},
++		Config{Dedup: "heuristic"},
+ 	)
+ 	if err != nil {
+ 		t.Fatalf("Run: %v", err)
+@@ -243,97 +218,6 @@
+ 	t.Logf("no duplicate URLs found")
+ }
+ 
+-func TestIntegrationFusion_Synthesis(t *testing.T) {
+-	providers := availableSearchProviders(t)
+-	if len(providers) == 0 {
+-		t.Fatal("no search providers available")
+-	}
+-
+-	summarizer := requireLLMClient(t)
+-
+-	result, err := Run(context.Background(), "python vs javascript for web development",
+-		providers,
+-		web.SearchOptions{Query: "python vs javascript for web development", NumResults: 3},
+-		Config{Dedup: "heuristic", Synthesize: true, Summarizer: summarizer},
+-	)
+-	if err != nil {
+-		t.Fatalf("Run with synthesis: %v", err)
+-	}
+-
+-	if result.Answer == "" {
+-		t.Fatal("expected synthesized answer, got empty string")
+-	}
+-
+-	t.Logf("=== SYNTHESIZED ANSWER ===\n%s\n=== END ANSWER ===", result.Answer)
+-	t.Logf("based on %d deduped results", len(result.Results))
+-
+-	if len(result.Results) == 0 {
+-		t.Fatal("expected at least 1 result")
+-	}
+-}
+-
+-func TestIntegrationFusion_LLMDedup(t *testing.T) {
+-	providers := availableSearchProviders(t)
+-	if len(providers) == 0 {
+-		t.Fatal("no search providers available")
+-	}
+-
+-	summarizer := requireLLMClient(t)
+-
+-	result, err := Run(context.Background(), "rust programming language features",
+-		providers,
+-		web.SearchOptions{Query: "rust programming language features", NumResults: 3},
+-		Config{Dedup: "llm", Synthesize: false, Summarizer: summarizer},
+-	)
+-	if err != nil {
+-		t.Fatalf("Run with LLM dedup: %v", err)
+-	}
+-
+-	if len(result.Results) == 0 {
+-		t.Fatal("expected at least 1 result after LLM dedup")
+-	}
+-
+-	t.Logf("LLM deduped to %d results", len(result.Results))
+-	for _, r := range result.Results {
+-		t.Logf("  [%s] %s — %s", r.Extra["_provider"], r.Title, r.URL)
+-	}
+-}
+-
+-func TestIntegrationFusion_CustomSynthesisPrompt(t *testing.T) {
+-	providers := availableSearchProviders(t)
+-	if len(providers) == 0 {
+-		t.Fatal("no search providers available")
+-	}
+-
+-	summarizer := requireLLMClient(t)
+-
+-	customPrompt := `You are a concise search synthesizer. Answer in exactly 3 bullet points. Cite sources with [](url).`
+-
+-	result, err := Run(context.Background(), "typescript advantages",
+-		providers,
+-		web.SearchOptions{Query: "typescript advantages", NumResults: 3},
+-		Config{
+-			Dedup:           "heuristic",
+-			Synthesize:      true,
+-			SynthesisPrompt: customPrompt,
+-			Summarizer:      summarizer,
+-		},
+-	)
+-	if err != nil {
+-		t.Fatalf("Run with custom prompt: %v", err)
+-	}
+-
+-	if result.Answer == "" {
+-		t.Fatal("expected synthesized answer")
+-	}
+-
+-	t.Logf("=== CUSTOM PROMPT ANSWER ===\n%s\n=== END ===", result.Answer)
+-
+-	if !strings.Contains(result.Answer, "-") && !strings.Contains(result.Answer, "*") {
+-		t.Log("warning: answer doesn't look like bullet points (may still be valid)")
+-	}
+-}
+-
+ func TestIntegrationFusion_SingleProvider(t *testing.T) {
+ 	key := os.Getenv("EXA_API_KEY")
+ 	if key == "" {
+@@ -350,7 +234,7 @@
+ 	result, err := Run(context.Background(), "kubernetes basics",
+ 		[]web.SearchProvider{provider},
+ 		web.SearchOptions{Query: "kubernetes basics", NumResults: 3},
+-		Config{Dedup: "heuristic", Synthesize: false},
++		Config{Dedup: "heuristic"},
+ 	)
+ 	if err != nil {
+ 		t.Fatalf("Run with single provider: %v", err)
+@@ -377,7 +261,7 @@
+ 	result, err := Run(context.Background(), "docker containers",
+ 		providers,
+ 		web.SearchOptions{Query: "docker containers", NumResults: 3},
+-		Config{Dedup: "none", Synthesize: false},
++		Config{Dedup: "none"},
+ 	)
+ 	if err != nil {
+ 		t.Fatalf("Run with dedup=none: %v", err)
+
+--- a/pkg/web/persist/persist.go
++++ b/pkg/web/persist/persist.go
+@@ -140,12 +140,6 @@
+ 			return fmt.Errorf("writing result.json: %w", err)
+ 		}
+ 
+-		if result.Answer != "" {
+-			if err := os.WriteFile(filepath.Join(workDir, "answer.md"), []byte(result.Answer), 0644); err != nil {
+-				return fmt.Errorf("writing answer.md: %w", err)
+-			}
+-		}
+-
+ 		if len(result.Results) > 0 {
+ 			resultsDir := filepath.Join(workDir, "results")
+ 			if err := os.MkdirAll(resultsDir, 0755); err != nil {
+@@ -192,77 +186,6 @@
+ 			}
+ 		}
+ 	}
+-
+-	return writeMetadata(workDir, meta)
+-}
+-
+-// Agent saves agent multi-step search results.
+-// Creates: <dir>/agent/<timestamp>-<slug>/result.json, metadata.json, query.txt,
+-//
+-//	answer.md, steps/*.json, sources/*.md
+-//
+-//nolint:gocyclo
+-func Agent(dir string, query string, result *web.AgentResult, steps []json.RawMessage, meta Metadata) error {
+-	if meta.Timestamp == "" {
+-		meta.Timestamp = timestamp()
+-	}
+-	meta.Command = "agent"
+-	meta.Query = query
+-
+-	slug := web.Sluggify(query)
+-	workDir := filepath.Join(dir, "agent", timestampDir(meta.Timestamp, slug))
+-	if err := os.MkdirAll(workDir, 0755); err != nil {
+-		return fmt.Errorf("creating persist directory: %w", err)
+-	}
+-
+-	if err := os.WriteFile(filepath.Join(workDir, "query.txt"), []byte(query), 0644); err != nil {
+-		return fmt.Errorf("writing query.txt: %w", err)
+-	}
+-
+-	if result != nil {
+-		data, err := json.MarshalIndent(result, "", "  ")
+-		if err != nil {
+-			return fmt.Errorf("marshaling result: %w", err)
+-		}
+-		if err := os.WriteFile(filepath.Join(workDir, "result.json"), data, 0644); err != nil {
+-			return fmt.Errorf("writing result.json: %w", err)
+-		}
+-
+-		if result.Answer != "" {
+-			if err := os.WriteFile(filepath.Join(workDir, "answer.md"), []byte(result.Answer), 0644); err != nil {
+-				return fmt.Errorf("writing answer.md: %w", err)
+-			}
+-		}
+-
+-		if len(result.Sources) > 0 {
+-			sourcesDir := filepath.Join(workDir, "sources")
+-			if err := os.MkdirAll(sourcesDir, 0755); err != nil {
+-				return fmt.Errorf("creating sources directory: %w", err)
+-			}
+-			for i, s := range result.Sources {
+-				filename := fmt.Sprintf("%04d-%s.md", i+1, web.Sluggify(s.Title))
+-				if err := writeContentMD(sourcesDir, filename, s.URL, s.Title, meta.Timestamp, s.Text); err != nil {
+-					return err
+-				}
+-			}
+-		}
+-	}
+-
+-	if len(steps) > 0 {
+-		stepsDir := filepath.Join(workDir, "steps")
+-		if err := os.MkdirAll(stepsDir, 0755); err != nil {
+-			return fmt.Errorf("creating steps directory: %w", err)
+-		}
+-		for i, step := range steps {
+-			if step == nil {
+-				continue
+-			}
+-			filename := fmt.Sprintf("%04d-search.json", i+1)
+-			if err := os.WriteFile(filepath.Join(stepsDir, filename), step, 0644); err != nil {
+-				return fmt.Errorf("writing step %d: %w", i+1, err)
+-			}
+-		}
+-	}
+ 
+ 	return writeMetadata(workDir, meta)
+ }
+
+--- a/pkg/web/persist/persist_test.go
++++ b/pkg/web/persist/persist_test.go
+@@ -191,7 +191,6 @@
+ func TestPersist_Search(t *testing.T) {
+ 	dir := t.TempDir()
+ 	result := &fusion.Result{
+-		Answer: "Synthesized answer",
+ 		Results: []web.SearchResult{
+ 			{Title: "Result 1", URL: "https://a.com/1", Content: "Content 1", Score: 0.95},
+ 			{Title: "Result 2", URL: "https://b.com/2", Content: "Content 2", Score: 0.85},
+@@ -225,9 +224,6 @@
+ 	if _, err := os.Stat(filepath.Join(resultDir, "query.txt")); os.IsNotExist(err) {
+ 		t.Error("query.txt not found")
+ 	}
+-	if _, err := os.Stat(filepath.Join(resultDir, "answer.md")); os.IsNotExist(err) {
+-		t.Error("answer.md not found")
+-	}
+ 	if _, err := os.Stat(filepath.Join(resultDir, "metadata.json")); os.IsNotExist(err) {
+ 		t.Error("metadata.json not found")
+ 	}
+@@ -270,69 +266,6 @@
+ 	}
+ }
+ 
+-func TestPersist_Agent(t *testing.T) {
+-	dir := t.TempDir()
+-	result := &web.AgentResult{
+-		Answer: "Agent answer",
+-		Sources: []web.AgentSource{
+-			{Title: "Source 1", URL: "https://a.com", Text: "Text 1"},
+-			{Title: "Source 2", URL: "https://b.com", Text: "Text 2"},
+-		},
+-	}
+-	steps := []json.RawMessage{
+-		json.RawMessage(`{"results":[{"title":"R1","url":"https://a.com"}]}`),
+-		json.RawMessage(`{"results":[{"title":"R2","url":"https://b.com"}]}`),
+-	}
+-	meta := Metadata{Caller: "veg-agent"}
+-
+-	err := Agent(dir, "agent query", result, steps, meta)
+-	if err != nil {
+-		t.Fatalf("PersistAgentResult failed: %v", err)
+-	}
+-
+-	agentDir := filepath.Join(dir, "agent")
+-	subs, _ := os.ReadDir(agentDir)
+-	resultDir := filepath.Join(agentDir, subs[0].Name())
+-
+-	if _, err := os.Stat(filepath.Join(resultDir, "result.json")); os.IsNotExist(err) {
+-		t.Error("result.json not found")
+-	}
+-	if _, err := os.Stat(filepath.Join(resultDir, "query.txt")); os.IsNotExist(err) {
+-		t.Error("query.txt not found")
+-	}
+-	if _, err := os.Stat(filepath.Join(resultDir, "answer.md")); os.IsNotExist(err) {
+-		t.Error("answer.md not found")
+-	}
+-	if _, err := os.Stat(filepath.Join(resultDir, "metadata.json")); os.IsNotExist(err) {
+-		t.Error("metadata.json not found")
+-	}
+-
+-	stepsDir := filepath.Join(resultDir, "steps")
+-	stepFiles, _ := os.ReadDir(stepsDir)
+-	if len(stepFiles) != 2 {
+-		t.Errorf("expected 2 step files, got %d", len(stepFiles))
+-	}
+-
+-	sourcesDir := filepath.Join(resultDir, "sources")
+-	sourceFiles, _ := os.ReadDir(sourcesDir)
+-	if len(sourceFiles) != 2 {
+-		t.Errorf("expected 2 source files, got %d", len(sourceFiles))
+-	}
+-}
+-
+-func TestPersist_AgentResultEmptySteps(t *testing.T) {
+-	dir := t.TempDir()
+-	result := &web.AgentResult{
+-		Answer: "Quick answer",
+-	}
+-	meta := Metadata{Caller: "veg-agent"}
+-
+-	err := Agent(dir, "quick query", result, nil, meta)
+-	if err != nil {
+-		t.Fatalf("PersistAgentResult with empty steps failed: %v", err)
+-	}
+-}
+-
+ func TestPersist_WithCaller(t *testing.T) {
+ 	dir := t.TempDir()
+ 	result := &web.GetContentResult{
