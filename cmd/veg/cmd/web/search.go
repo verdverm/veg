@@ -1,20 +1,59 @@
 package cmdweb
 
 import (
+	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
+
+	weblib "github.com/verdverm/veg/pkg/web/cli"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var searchLong = `search configured web providers`
+var searchLong = `Search the web across multiple providers in parallel. Results are merged and deterministically deduplicated.`
+
+func init() {
+
+	flags.SetupWeb__SearchFlags(SearchCmd.Flags(), &(flags.Web__SearchFlags))
+
+}
 
 func SearchRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	if len(args) != 1 {
+		return fmt.Errorf("search requires exactly one query argument")
+	}
 
-	return err
+	settings := weblib.LoadSettings()
+	fl := weblib.Flags{
+		ProviderGroup:   flags.WebPflags.ProviderGroup,
+		SearchProvider:  flags.WebPflags.SearchProvider,
+		BrowserProvider: flags.WebPflags.BrowserProvider,
+		NoPersist:       flags.WebPflags.NoPersist,
+		PersistDir:      flags.WebPflags.PersistDir,
+		Caller:          flags.WebPflags.Caller,
+	}
+	params := weblib.SearchParams{
+		Query:             args[0],
+		Limit:             flags.Web__SearchFlags.Limit,
+		Type:              flags.Web__SearchFlags.Type,
+		Text:              flags.Web__SearchFlags.Text,
+		Highlights:        flags.Web__SearchFlags.Highlights,
+		MaxChars:          flags.Web__SearchFlags.MaxChars,
+		JSON:              flags.Web__SearchFlags.JSON,
+		NoAutoprompt:      flags.Web__SearchFlags.NoAutoprompt,
+		Domains:           flags.Web__SearchFlags.Domains,
+		ExcludeDomains:    flags.Web__SearchFlags.ExcludeDomains,
+		DateStart:         flags.Web__SearchFlags.DateStart,
+		DateEnd:           flags.Web__SearchFlags.DateEnd,
+		AdditionalQueries: flags.Web__SearchFlags.AdditionalQueries,
+		Category:          flags.Web__SearchFlags.Category,
+		Dedup:             flags.Web__SearchFlags.Dedup,
+	}
+
+	return weblib.Search(context.Background(), os.Stdout, os.Stderr, settings, fl, params)
 }
 
 var SearchCmd = &cobra.Command{

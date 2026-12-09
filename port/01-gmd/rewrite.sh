@@ -8,7 +8,7 @@ set -euo pipefail
 DST=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$DST"
 
-TARGETS=$(find pkg/testutil pkg/chunking pkg/ts pkg/actx -type f -name '*.go')
+TARGETS=$(find pkg/testutil pkg/chunking pkg/ts pkg/actx pkg/web -type f -name '*.go')
 
 # ---------- Go import paths: module + package dir rename (specific -> generic) ----------
 for f in $TARGETS; do
@@ -35,6 +35,20 @@ sed -i 's|testdata/Replay_Demo\.json|testdata/replay_demo.json|g' pkg/ts/client_
 
 # ---------- skill asset dir: test expectations follow the rename in copy.sh ----------
 sed -i 's|gmd-wiki|veg-wiki|g' pkg/actx/skills/skills_test.go pkg/actx/skills/skills_integration_test.go
+
+# ---------- web slice (plan §4.2) ----------
+# error identity: gmd/web -> veg/web (API surface, not a path)
+sed -i 's|gmd/web:|veg/web:|g' pkg/web/errors.go pkg/web/errors_test.go
+sed -i 's|gmd/web: cloudflare:|veg/web: cloudflare:|' pkg/web/providers/cloudflare/client.go
+sed -i 's|gmd/web: searxng:|veg/web: searxng:|' pkg/web/providers/searxng/client.go
+# searxng user agent
+sed -i 's|gmd/1\.0|veg/1.0|' pkg/web/providers/searxng/client.go
+# test-owned env var (veg-owned switch, same as pkg/ts)
+sed -i 's|GMD_NORECORD|VEG_NORECORD|g' pkg/web/providers/exa/search_integration_test.go \
+  pkg/web/providers/searxng/client_integration_test.go pkg/web/providers/tavily/client_integration_test.go \
+  pkg/web/fusion/fusion_integration_test.go
+# persist test attribution strings
+sed -i 's|gmd-agent|veg-agent|g' pkg/web/persist/persist_test.go
 
 # ---------- intentional go.mod pin ----------
 # Required, direct: Typesense client for pkg/ts (docs/working/gmd-port-plan-2.md §5).
