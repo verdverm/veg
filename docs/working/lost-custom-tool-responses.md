@@ -11,6 +11,27 @@ and what the model sees on the next turn, is the hardcoded generic string in
 
 The custom response is produced correctly. It is lost on the write.
 
+> **Finding (scope).** Requirement 1 covers *all* interrupted responses, not only tool
+> responses. There are two sites that currently emit no custom content:
+>
+> 1. The tool-call fallback at `prompt_execution.go:295` — the hardcoded
+>    `{"status": "interrupted", "error": ...}` map. Any per-turn custom message has to
+>    become a lookup with this string as fallback, same shape as option 2.
+> 2. The **partial-only group** at `prompt_execution.go:258-267` — when an interrupt
+>    hits a turn with *no* pending tool call, `finalizeInterruptedCalls` still builds a
+>    group from the stored partial and appends a terminal event with **zero parts**
+>    (`group.parts` is only populated in the second loop at `:286-295`, which requires a
+>    `FunctionCall`). So a text-only interrupted turn currently persists a terminal
+>    event with `Interrupted: true, TurnComplete: true` and empty content — no message
+>    slot exists at all for the non-tool case. Whatever carry mechanism is chosen must
+>    feed both sites, or the "all interrupted responses" requirement is only half met.
+>
+> Note also `finalizeInterruptedPartials` (`:175-178`) appends the raw partial with
+> no message of any kind, and `runErr` is rewritten to the generic
+> `"prompt interrupted: %w"` at `prompt_execution.go:75` — the surfaced error text to
+> the UI is generic too, if the custom message is meant to reach the user and not just
+> the model.
+
 This is not the finalizer overwriting the tool. The finalizer already stands
 down when a response exists. The response never reaches storage, because ADK
 appends it after the tool returns, using the invocation context that the
@@ -252,6 +273,12 @@ Serialization available to any option: `lockCanonical`
 
 ---
 
+> **Finding (constraint 6 revisited).** With the partial-only group empty-parts gap
+> above, ordering still holds: the empty-parts event is the terminal record either
+> way. But any fix that adds *content* to that event changes what the next model turn
+> sees after an interrupt of a text-only response — today the model sees nothing for
+> that turn. This is a behavior change to state explicitly, not a side effect.
+
 ## Options
 
 None of these is endorsed. They are the paths available, with what each
@@ -415,6 +442,57 @@ Properties:
 ---
 
 ## Establish before implementing
+
+> **Finding (requirement 2 — reject tool call or response with a custom message).**
+> This is largely **orthogonal to the lost-write bug in this doc**, because rejection
+> happens on a *live* invocation context: no cancel is involved, so ADK's
+> `runner.go:1294` append succeeds and nothing is thrown away at the DB boundary.
+>
+> What already exists, at the ADK layer (`/work/.extern/adk/agent/llmagent/llmagent.go:464-486`):
+>
+> - **Reject a tool call**: `BeforeToolCallback` — *"If a callback returns a non-nil
+>   result or an error: execution of remaining callbacks stops, the actual tool call
+>   is skipped, the returned result is used as the tool result."* A custom rejection
+>   message is therefore just a non-nil `map[string]any` returned from the callback.
+>   The tool never runs; the function-response event carries the custom message and
+>   persists normally.
+> - **Reject/replace a tool response**: `AfterToolCallback` — a non-nil result and/or
+>   error *replaces the final tool output* after the tool ran. `OnToolErrorCallback`
+>   (`llmagent.go:473`) similarly replaces a tool error response.
+>
+> Veg already has the wiring point: `pkg/agent/agents/cue.go:302 addCallbacks` installs
+> all callback slots (`:345` `BeforeToolCallbacks`, `:356` `AfterToolCallbacks`),
+> currently no-op passthroughs. So the mechanism "works already" in the sense that
+> the hook points exist and the write survives — what's missing is the *decision
+> plumbing*: nothing in veg decides *when* to reject or supplies the custom text.
+>
+> Open design questions, matching "very open and undetermined":
+>
+> 1. Who rejects and when — a policy callback (token budget, file-read count) wired
+>    through `addCallbacks` needs no ADK change at all. A *user*-initiated reject
+>    (pause, review, reject) does not exist as a message type: the only client
+>    control surface today is `session.cancel` in
+>    `pkg/agent/runtime/handlers/ws/chat.go:65-75`, which is the interrupt path, not a
+>    reject path. There is no confirm/decision protocol between the client and the
+>    flow, despite `base_flow.go:999`'s comment about consumers that "pause for the
+>    user" — the yield ordering anticipates one, but veg implements none of it.
+> 2. Rejected-response persistence: a `BeforeToolCallback` rejection result still
+>    creates a normal function-response event on a live `iCtx`, so the model sees the
+>    custom message on the next turn with no involvement of the finalizer or the
+>    repair pass. Constraint 4's idempotency guard is untouched.
+> 3. Interaction with this doc's bug is only at the edges: if a user reject is
+>    implemented as *cancel + custom finalizer content* (the cheapest UI path, since
+>    `session.cancel` already exists), then it lands squarely on the interrupt
+>    machinery above and the options in this doc apply verbatim — the custom reject
+>    message becomes another payload the finalizer must be able to carry (option 2's
+>    registry, extended beyond tools to match requirement 1). If instead reject is
+>    implemented as a synchronous pre-tool gate, none of this doc's fixes are needed
+>    for it.
+>
+> Net: rejecting a call/response with custom content is supported today by ADK
+> callbacks and requires only veg-side decision logic; the changes in this doc are
+> involved **only if** reject rides the interrupt/cancel path rather than the
+> callback path.
 
 1. **Is the tool-response loss deterministic on this branch?** The `iCtx` is
    canceled before the response append in every interrupt, so it reads as
