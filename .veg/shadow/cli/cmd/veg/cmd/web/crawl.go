@@ -5,9 +5,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var crawlLong = `crawl a web site and persist the results`
+var crawlLong = `Crawl a site starting from a seed URL. Discovers links and retrieves content recursively, bounded by depth and page count. Requires a browser provider that supports Crawl (Cloudflare).`
+
+func init() {
+
+	flags.SetupWeb__CrawlFlags(CrawlCmd.Flags(), &(flags.Web__CrawlFlags))
+
+}
 
 func CrawlRun(args []string) (err error) {
 
@@ -19,7 +27,7 @@ func CrawlRun(args []string) (err error) {
 
 var CrawlCmd = &cobra.Command{
 
-	Use: "crawl",
+	Use: "crawl <url>",
 
 	Short: "crawl a web site and persist the results",
 

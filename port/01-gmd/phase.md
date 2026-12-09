@@ -1,7 +1,7 @@
 # gmd → veg port — phase 01-gmd
 
-Status: **IN PROGRESS** — Phase 1 complete; Phase 2 package layer (`pkg/actx`) complete, its CLI/design
-half (`design/cmds/actx.cue`, root aliases) not started. Phases 3–10 not started.
+Status: **IN PROGRESS** — Phases 1–2 complete (gate green). Phase 3 (web mechanical vertical):
+package layer + CLI surface done, gate green. Phases 4–10 not started.
 
 Plan: `docs/working/gmd-port-plan-2.md` (owner-commentary-applied revision; its decisions supersede
 `gmd-port-plan.md`). This directory holds the phase scripts, manifest, and notes. It is temporary and is
@@ -13,7 +13,7 @@ deleted when the port completes.
   outputs, never from deleting existing hand-written trees.
 - Source (gmd): `.extern/gmd` @ `98d8c3be14c01820fe299c131958e35b09b25587` — clean.
 
-## Current slice: Phase 1 (leaf foundations) + Phase 2 package layer (actx)
+## Current slices: Phase 1 (leaf foundations) + Phase 2 (actx) + Phase 3 (web mechanical vertical)
 
 Copy manifest (source → destination), exact paths only:
 
@@ -25,6 +25,12 @@ Copy manifest (source → destination), exact paths only:
 | `pkg/ts/testserver/testserver.go` | `pkg/ts/testserver/` |
 | `pkg/ts/testdata/*.json` (16 tapes) | `pkg/ts/testdata/` |
 | `pkg/context/{agents,agentsmd,skills}` + embeds | `pkg/actx/` (package dir rename) |
+| `pkg/web/{config,provider,registry,errors,slug}.go` + `errors_test.go`, `registry_test.go` | `pkg/web/` |
+| `pkg/web/builders/builders.go` | `pkg/web/builders/` |
+| `pkg/web/persist/{persist.go,persist_test.go}` | `pkg/web/persist/` (Agent function dropped by patch 0005) |
+| `pkg/web/fusion/{fusion_test.go,fusion_replay_test.go,fusion_integration_test.go}` | `pkg/web/fusion/` (fusion.go is port-owned overlay; LLM surface removed by patch 0005) |
+| `pkg/web/fusion/testdata/{fusion_exa,fusion_tavily}.json` | `pkg/web/fusion/testdata/Fusion_{Exa,Tavily}.json` (recorder-name path mapping in copy.sh) |
+| `pkg/web/providers/{exa,tavily,searxng,cloudflare}` + testdata tapes | `pkg/web/providers/` |
 
 Deliberate rewrites (not global string replacement):
 
@@ -40,6 +46,18 @@ Deliberate rewrites (not global string replacement):
   - `0003` actx paths: project `.gmd/agents` → `.veg/agents`; global hardcoded `~/.config/gmd/agents` →
     `os.UserConfigDir()/veg/agents` (veg convention).
   - `0004` actx test expectations + root skip for the mode-0000 unreadable-file case.
+  - `0005` web LLM removal: drops the fusion `Summarizer`/`Synthesize`/`dedupLLM`/`parseKeepIndices` surface
+    and their tests, the persist `answer.md`/`Agent` function and its tests, and the LLM-dependent fusion
+    integration tests. `fusion.Config` is `Dedup: heuristic|none` only (plan §3.1: deterministic merge, no
+    LLM synthesis).
+- Web slice rewrites (deterministic, in `rewrite.sh`): error identity `gmd/web:` → `veg/web:`; searxng user
+  agent `gmd/1.0` → `veg/1.0`; `GMD_NORECORD` → `VEG_NORECORD` in the four web integration tests;
+  persist test caller `gmd-agent` → `veg-agent`.
+- **Port-owned web files (overlay)**: `pkg/web/fusion/fusion.go` (narrowed to the deterministic surface —
+  upstream carries the LLM synthesizer the plan drops) and `pkg/web/cli/cli.go` (new: CLI-facing adapter —
+  settings from provider env vars, group resolution, `veg web` output rendering, persistence to `.veg/web`,
+  the plan's §3.4 non-reserved location). Not copied from upstream: `pkg/web/agent.go`, `pkg/web/prompts.go`,
+  `pkg/web/embeds/`, `pkg/web/exa/` (duplicate legacy client), `pkg/web/fusion/prompts.go` + `fusion/embeds/`.
 - `GMD_NORECORD` env var → `VEG_NORECORD` (veg-owned test switch).
 - testserver container name `gmd-ts-integration` → `veg-ts-integration`.
 - Comment "for GMD operations" → "for veg wiki/index operations".
@@ -61,7 +79,7 @@ present as an indirect and was promoted to a direct requirement by `go mod tidy`
 
 ## Reset boundary
 
-`copy.sh` wipes and re-copies **only**: `pkg/testutil`, `pkg/chunking`, `pkg/ts`, `pkg/actx`. Nothing else is
+`copy.sh` wipes and re-copies **only**: `pkg/testutil`, `pkg/chunking`, `pkg/ts`, `pkg/actx`, `pkg/web`. Nothing else is
 owned or wiped by this phase. Unlike 00-initial, this phase does NOT reset `go.mod`/`go.sum` from the sources;
 `rewrite.sh` inserts the one intentional pin (only when absent) and derives everything else with the single
 `go mod tidy` at its end — 00-initial's dependency-patch-then-one-tidy pattern.
@@ -81,7 +99,11 @@ owned or wiped by this phase. Unlike 00-initial, this phase does NOT reset `go.m
 - **Slice 1 (testutil/chunking/ts)**: full gate passed.
 - **Slice 2 (actx)**: full validate gate passed (whole-repo build, focused tests green, `veg version`,
   gofmt, branding + forbidden-import sweep).
-- **Branding sweep**: no `gmd` strings remain in `pkg/{testutil,chunking,ts,actx}` except the `.veg/gmd.cue`
+- **Slice 3 (web)**: full validate gate + focused tests green. `pkg/web` mechanical vertical ported
+  (providers, registry, deterministic fusion, persistence, tapes); `veg web {search,fetch,crawl}` wired
+  through `design/cmds/web.cue` → `veg gen` → `cmd/veg/cmd/web` handlers calling `pkg/web/cli`. LLM surface
+  absent (validate.sh enforces). Exit condition met: replay-backed provider behavior, no LLM imports/options.
+- **Branding sweep**: no `gmd` strings remain in `pkg/{testutil,chunking,ts,actx,web}` except the `.veg/gmd.cue`
   config path (owner-named).
 
 Two upstream test defects found and fixed in patches (failing at upstream 98d8c3be / under root):
@@ -104,8 +126,8 @@ Dependency notes:
 |---|---|
 | 0. Manifest and baseline | This file |
 | 1. Leaf foundations (testutil, chunking, ts) | Done — validates green |
-| 2. Agent context (`pkg/actx`) | Package layer done + tests green; `design/cmds/actx.cue` + root aliases + runtime project-root wiring NOT started |
-| 3. Web mechanical vertical | Not started |
+| 2. Agent context (`pkg/actx`) | Done — CLI generated, wired, gate green |
+| 3. Web mechanical vertical | Done — providers/fusion/persist + `veg web` CLI, gate green |
 | 4. Config and #veg wiki model | Not started |
 | 5. Typesense service | Not started |
 | 6. Text index/search vertical | Not started |
