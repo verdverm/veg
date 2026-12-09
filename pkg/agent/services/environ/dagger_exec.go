@@ -55,10 +55,9 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 	base := working
 	resp.Results = make([]ExecResponse, len(scripts))
 
-	const scriptHeader = "#!/bin/sh\nset -euo pipefail\n\n"
 	for i, script := range scripts {
 		result, err := working.
-			WithExec([]string{"sh", "-c", scriptHeader + script}, dagger.ContainerWithExecOpts{
+			WithExec([]string{script}, dagger.ContainerWithExecOpts{
 				Expect:         dagger.ReturnTypeAny,
 				RedirectStdout: "/stdout.txt",
 				RedirectStderr: "/stderr.txt",

@@ -28,7 +28,7 @@ func TestPublishedImageExec(t *testing.T) {
 		image = daggerRef(config.Veg.RegistryHost + "/veg-dev:latest")
 	}
 	ctr := dagger.NewQuery(conn).Container().From(image, dagger.ContainerFromOpts{NoLock: true})
-	result, err := ctr.WithExec([]string{"sh", "-c", "#!/bin/sh\nset -euo pipefail\n\nprintf exec-ok"}, dagger.ContainerWithExecOpts{
+	result, err := ctr.WithExec([]string{"sh", "-c", "printf exec-ok"}, dagger.ContainerWithExecOpts{
 		Expect:         dagger.ReturnTypeAny,
 		RedirectStdout: "/stdout.txt",
 		RedirectStderr: "/stderr.txt",
