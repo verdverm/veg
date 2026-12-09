@@ -17,7 +17,7 @@ than preserving GMD's architecture.
 
 The retained additions are:
 
-1. Root `veg context` / `veg actx`, backed by `pkg/actx`.
+1. Root `veg actx`, backed by `pkg/actx`.
 2. Root `veg doctor`, initially covering GMD-derived dependencies and designed to grow into general veg diagnostics.
 3. Root `veg web` and `veg wiki`.
 4. Root local-index search commands.
@@ -99,7 +99,7 @@ narrow embedding capability and local configuration are in place.
 
 | veg surface | Behavior and disposition |
 |---|---|
-| `veg context`, `veg actx` | Aliases for the same command tree. Port status/install/uninstall/list/show and agents/agentsmd/skills list/show. Preserve project/global scope and explicit install/uninstall only; read-only commands must not write user directories. |
+| `veg actx` | Port status/install/uninstall/list/show and agents/agentsmd/skills list/show. Preserve project/global scope and explicit install/uninstall only; read-only commands must not write user directories. |
 | `veg doctor` | Add config/project discovery, configured wiki/source paths, Typesense connectivity/schema/chunk counts, and per-source count checks. Keep LLM endpoint checks out for now. Structure checks so unrelated veg diagnostics can be added later. |
 | `veg wiki` | The only local knowledge-source command tree. Includes ordinary collections and wikis as configurations of one subsystem. |
 | `veg web search` | Mechanical multi-provider search and deterministic result merging/deduplication; no LLM synthesis. |
@@ -226,7 +226,7 @@ Instead:
 | `web_search/fetch/crawl.go` | Port, minus LLM options and synthesis metadata. |
 | `web_agent.go`, `web_research.go` | Defer. |
 | `agent*.go`, `llm*.go`, `serve.go`, `mcp.go`, `env.go` | Drop. |
-| `context*.go` | Port behavior to `veg context` / `veg actx`. |
+| `context*.go` | Port behavior to `veg actx`. |
 | `cmd/gmd/embeds/init_config.cue` | Do not copy; generate the current unified schema shape instead. |
 
 ### 4.2 `pkg` — copy/reshape/drop
@@ -331,7 +331,7 @@ Each step should be independently reviewable; do not start with the full wiki ag
 |---|---|---|
 | 0. Manifest and baseline | Final reduced copy manifest, destination map, clean baseline, current upstream behavior notes | No ambiguous source destinations; dropped trees absent from manifest |
 | 1. Leaf foundations | `pkg/testutil`, `pkg/chunking`, `pkg/ts` decoupled from GMD config; tapes/test server | Packages build without GMD config/LLM/runtime imports |
-| 2. Agent context | `pkg/actx`, assets/tests, `design/cmds/actx.cue`, root aliases | Read operations work; writes are explicit and scoped |
+| 2. Agent context | `pkg/actx`, assets/tests, `design/cmds/actx.cue`, `design/main.cue` registration, generated handlers | Read operations work; writes are explicit and scoped |
 | 3. Web mechanical vertical | Providers, registry, deterministic fusion, persistence, `veg web search/fetch/crawl` | No LLM imports/options; replay-backed provider behavior |
 | 4. Config and #veg wiki model | Canonical schemas, `.veg/gmd.cue`, unified sources, runtime discovery/decode | One source model; no parallel GMD config loader |
 | 5. Typesense service | Shared client/schema lifecycle and managed/external service configuration | No GMD runtime; CLI does not secretly start services |
@@ -350,7 +350,7 @@ web+local search experience.
 1. No separate collection command or long-term dual collection/wiki public model.
 2. Wiki configuration participates in #veg; web and local search libraries do not require #veg.
 3. Root `search` means local indexed search, not web+wiki federation.
-4. Root context/actx and doctor are additions intended to expand beyond GMD later.
+4. Root actx is an addition intended to expand beyond GMD later. Command aliases must be explicitly approved.
 5. GMD agent/LLM/server/MCP/env code and active workflows are not ported.
 6. Web search/fetch/crawl and deterministic fusion are in scope; web agent/research and synthesis are not.
 7. GMD's runtime/config packages are integrated by behavior into veg, not copied as parallel systems.
@@ -381,10 +381,13 @@ section is the orientation summary.
 
 - **Phase 0** — manifest + baselines recorded in `port/01-gmd/phase.md`.
 - **Phase 1 — done**, gate green. `ts` is decoupled from GMD config via a local `FrontmatterField`.
-- **Phase 2 — package layer only.** `pkg/actx/{agents,agentsmd,skills}` + assets ported and green. Not done:
-  `design/cmds/actx.cue`, root `context`/`actx` aliases, generated handlers, and the project-root/baseDir
-  resolution the Cobra handlers performed via `getConfig()`. The package has no CLI surface yet — it is inert.
-- **Phases 3–10 — not started.**
+- **Phase 2 — package and CLI scaffold done.** `pkg/actx/{agents,agentsmd,skills}` + assets ported and green.
+  `design/cmds/actx.cue` defines root `veg actx` with status/install/uninstall/list/show, nested
+  agents/agentsmd/skills list/show, `--global`, and `--target`. Root registration and generated command/flag
+  scaffolding are present. Remaining work: handler wiring and project-root/baseDir resolution.
+- **Phases 3–10 — implementation pending.** Generated CLI scaffolds are present for root `veg doctor`,
+  `veg web {search,fetch,crawl}`, and the full mechanical `veg wiki` tree from §3.2. Package wiring, behavior,
+  and phase exit conditions remain.
 
 ### Pipeline (reproduce from clean baseline)
 
@@ -445,10 +448,9 @@ Patch regeneration baselines: `patches/orig/*.orig` + `diff -u ... --label a/...
   `design/cmds/feedback.cue` (aliases). Register the new command in `design/main.cue` `Commands` list, and in
   `RootCustomHelp` if it belongs in the root help listing. Generated handlers call into `pkg/` behavior; flag
   wiring lands in `cmd/veg/flags/`.
-- Remaining Phase 2 work: define the tree (status/install/uninstall/list/show + agents/agentsmd/skills
-  list/show, `--global`, `--target claude|codex|opencode|all`), wire handlers to `pkg/actx`, and resolve
-  baseDir (project root, else home when `--global` or no project) using veg's runtime rather than GMD's
-  `getConfig()`. Behavior contract: `cmd/gmd/context*.go` upstream.
+- Phase 2 handler work: wire generated handlers to `pkg/actx` and resolve baseDir (project root, else home
+  when `--global` or no project) using veg's runtime rather than GMD's `getConfig()`. Behavior contract:
+  `cmd/gmd/context*.go` upstream.
 
 ### Search surface reminder
 
