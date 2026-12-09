@@ -50,7 +50,8 @@ ctr: {
 			_packs.tool.zsh.customize,
 
 			// deps for go/node/python -> c/c++ situations (like CGO)
-			utils.apt.install & {#pkgs: ["gcc", "libc6-dev"]},
+			// other widely used or agent obsessed tools
+			utils.apt.install & {#pkgs: ["gcc", "libc6-dev", "patch", "rsync", "ripgrep"]},
 
 			// setup languages
 			_packs.lang.go.defaultSteps,
