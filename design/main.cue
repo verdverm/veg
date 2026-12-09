@@ -28,7 +28,9 @@ CLI: schema.Cli & {
 
 		// main commands
 		cmds.CreateCommand,
+		cmds.ActxCommand,
 		cmds.DatamodelCommand,
+		cmds.DoctorCommand,
 		cmds.GenCommand,
 		cmds.FlowCommand,
 		cmds.FmtCommand,
@@ -47,6 +49,8 @@ CLI: schema.Cli & {
 
 		// alpha commands
 		cmds.TuiCommand,
+		cmds.WebCommand,
+		cmds.WikiCommand,
 
 		// additional commands
 		cmds.FeedbackCommand,
@@ -70,7 +74,9 @@ Usage:
 Main commands:
   \(cmds.AgentCommand.Help)
   \(cmds.CreateCommand.Help)
+  \(cmds.ActxCommand.Help)
   \(cmds.DatamodelCommand.Help)
+  \(cmds.DoctorCommand.Help)
   \(cmds.DefCommand.Help)
   \(cmds.EnvCommand.Help)
   \(cmds.EvalCommand.Help)
@@ -82,6 +88,8 @@ Main commands:
   \(cmds.ModCommand.Help)
   \(cmds.TuiCommand.Help)
   \(cmds.VetCommand.Help)
+  \(cmds.WebCommand.Help)
+  \(cmds.WikiCommand.Help)
 
 Additional commands:
   help                  help about any command
