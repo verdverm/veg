@@ -61,7 +61,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.18.2
 	github.com/stretchr/testify v1.12.1
-	github.com/typesense/typesense-go/v4 v4.0.0-alpha2
+	github.com/typesense/typesense-go/v4 v4.0.0-rc.1
 	github.com/yuin/goldmark v1.7.13
 	go.dalton.dog/bubbleup/v2 v2.0.0
 	go.opentelemetry.io/otel v1.47.0
