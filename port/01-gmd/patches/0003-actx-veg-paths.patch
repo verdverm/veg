@@ -1,0 +1,21 @@
+--- a/pkg/actx/agents/agents.go
++++ b/pkg/actx/agents/agents.go
+@@ -7,15 +7,15 @@
+ )
+ 
+ func GlobalAgentsDir() (string, error) {
+-	home, err := os.UserHomeDir()
++	configDir, err := os.UserConfigDir()
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	return filepath.Join(home, ".config", "gmd", "agents"), nil
++	return filepath.Join(configDir, "veg", "agents"), nil
+ }
+ 
+ func ProjectAgentsDir(projectRoot string) string {
+-	return filepath.Join(projectRoot, ".gmd", "agents")
++	return filepath.Join(projectRoot, ".veg", "agents")
+ }
+ 
+ func ResolveDir(global bool, projectRoot string) (string, error) {
