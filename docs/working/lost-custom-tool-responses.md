@@ -2,8 +2,6 @@
 
 Branch: `fix/exec-interrupt-timeout`
 
-Annotations: 🥕 = veg code, 🪼 = ADK (`.extern/adk`).
-
 ## The problem in one example
 
 1. The model calls `exec` with a batch of scripts.
@@ -30,10 +28,10 @@ The intended result is a normal-looking tool call in message history, with all r
 
 | Component | Responsibility |
 | --- | --- |
-| `🥕 pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
-| `🥕 pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
+| `pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
+| `pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
 | ADK runner and flow | Runs tools, creates events, and appends them to the session |
-| `🥕 pkg/agent/services/session` | Stores events in SQLite through GORM |
+| `pkg/agent/services/session` | Stores events in SQLite through GORM |
 
 Two terms used below:
 
@@ -47,30 +45,33 @@ User presses ctrl+x
     |
     v
 Runtime.InterruptPrompt calls StopFunc
-    |
+    |  Veg UI/runtime only; StopFunc cancels the context shared with ADK
     v
 runCtx and its child contexts are canceled
     |
     v
 exec observes cancellation
+    |  ADK is currently inside its tool dispatch, which called this Veg handler
     +-- builds detailed ExecResults
-    +-- returns (results, nil)
+    +-- returns (results, nil) to ADK's function-tool wrapper
     |
     v
 ADK wraps results in a FunctionResponse event
     |
     v
 ADK calls AppendEvent(iCtx, event)
+    |  This interface call crosses back into Veg's session service
     +-- iCtx is already canceled
     +-- GORM cannot begin the transaction
     +-- detailed response is NOT stored
+    +-- error returns to ADK's runner, which yields it to Veg
     |
     v
 executeAgent returns to executePrompt
-    |
+    |  ADK's event iterator is exhausted; Veg regains control
     v
 executePrompt runs interrupt cleanup with repairCtx
-    +-- saves unfinished partial model output
+    +-- saves unfinished partial model output through Veg's session service
     +-- finds no stored FunctionResponse for the tool call
     +-- stores the generic interrupted FunctionResponse
 ```
@@ -82,7 +83,9 @@ This is deterministic for the user-interrupt path: the response append happens a
 `executePrompt` creates the cancelable context and exposes its cancel function as `StopFunc`:
 
 ```go
+// Veg creates the context later passed to adkRunner.Run.
 runCtx, cancel := context.WithCancel(parent)
+// Veg's UI entry points retain this function; ADK does not call StopFunc.
 s.StopFunc = cancel
 ```
 
@@ -93,21 +96,24 @@ There are two related entry points:
 - Terminal `ctrl+x` triggers the same cancellation through the agent UI.
 - WebSocket clients send `session.cancel`, handled by `sessionCancel`.
 
-Locations:
-
-🥕 `pkg/agent/runtime/prompt_execution.go` — `executePrompt`
-🥕 `pkg/agent/runtime/prompt.go` — `InterruptPrompt`
-🥕 `pkg/agent/runtime/handlers/ws/chat.go` — `sessionCancel`
+Locations: `executePrompt` in `pkg/agent/runtime/prompt_execution.go`,
+`InterruptPrompt` in `pkg/agent/runtime/prompt.go`, and `sessionCancel` in
+`pkg/agent/runtime/handlers/ws/chat.go`.
 
 ## Step 2: `exec` builds the custom response
 
 The exec tool creates a child context with a batch timeout, then runs the batch:
 
 ```go
+// ADK constructed ctx from runCtx and passes it through functiontool.Run
+// into this Veg handler. The child timeout cannot cancel ADK's parent ctx.
 execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
+// This call stays in Veg; ExecBatch is the environment/Dagger boundary.
 resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
 if errors.Is(execCtx.Err(), context.Canceled) ||
     errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+    // A nil error sends the detailed result back through ADK's normal
+    // response-event path rather than its tool-error callback path.
     return interruptedResults(resp, execCtx.Err()), nil
 }
 ```
@@ -132,30 +138,44 @@ Returning a `nil` error is intentional: ADK should treat this as a normal tool r
 }
 ```
 
-Location: 🥕 `pkg/agent/tools/exec/exec.go` — `Exec` and `interruptedResults`.
+Location: `Exec` and `interruptedResults` in `pkg/agent/tools/exec/exec.go`.
 
 ## Step 3: ADK creates the response event, but storage rejects it
 
 ADK does not save the result inside the tool. After the tool returns, its flow:
 
 ```text
-call the tool
-wrap the returned map in FunctionResponse{ID, Name, Response}
-create a session event containing that FunctionResponse
-merge parallel tool-response events if necessary
-yield the event to the runner
+ADK flow.callTool
+    runs Veg's BeforeTool callbacks, if any
+    calls functiontool.Run
+
+functiontool.Run
+    decodes/validates arguments
+    invokes the handler defined by Veg's exec.Exec
+    receives (ExecResults, nil) from that handler
+
+control returns to ADK flow.callTool / finishToolCall
+    runs Veg's AfterTool callbacks, if any
+    wraps the returned map in FunctionResponse{ID, Name, Response}
+
+creation of the response event remains in ADK
+    creates a session event containing that FunctionResponse
+    merges parallel tool-response events if necessary
+    yields the event to ADK's runner
 ```
 
 Relevant ADK code:
 
-🪼 `.extern/adk/internal/llminternal/base_flow.go`
+- `.extern/adk/internal/llminternal/base_flow.go`
   - `runOneStep` yields the tool-call event before running tools
   - `handleFunctionCalls` runs tools and constructs response events
   - response events have content role `"user"` and the agent name as `Author`
-🪼 `.extern/adk/runner/runner.go` — the runner persists non-partial events:
+- `.extern/adk/runner/runner.go`: the runner persists non-partial events:
 
 ```go
 if !event.LLMResponse.Partial && !hasInlineData(event) {
+    // This is an ADK runner calling Veg's session.Service implementation.
+    // The supplied iCtx is the already-canceled context derived from runCtx.
     if err := r.sessionService.AppendEvent(iCtx, storedSession, event); err != nil {
         // ...
     }
@@ -174,7 +194,7 @@ err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 
 The SQL driver rejects the canceled context when the transaction begins. No event is inserted, and the runner reports `failed to add event to session`.
 
-Location: 🥕 `pkg/agent/services/session/service.go` — `AppendEvent` and `applyEvent`.
+Location: `AppendEvent` and `applyEvent` in `pkg/agent/services/session/service.go`.
 
 ## Step 4: interrupt cleanup writes the generic response
 
@@ -184,6 +204,8 @@ After `executeAgent` returns, `executePrompt` notices cancellation and deliberat
 
 ```go
 if runCtx.Err() != nil {
+    // Control is back in Veg after the ADK iterator returned. Detach only
+    // cleanup writes; this does not retry or revive ADK's failed append.
     repairCtx := context.WithoutCancel(runCtx)
     r.finalizeInterruptedPartials(repairCtx, prompt, partials)
     r.finalizeInterruptedCalls(repairCtx, prompt, invocations)
@@ -193,7 +215,8 @@ if runCtx.Err() != nil {
 `finalizeInterruptedCalls` works entirely from stored events:
 
 ```text
-load all session events
+load all session events through Veg's session service
+    these include ADK-constructed calls and any responses ADK persisted
 
 record every existing FunctionResponse as:
     invocationID + NUL + functionCallID
@@ -220,10 +243,9 @@ The finalizer is therefore **not overwriting** the custom response. It checks st
 
 `RecoverPrompts` uses the same finalizer after a server restart. It passes no invocation filter, so it repairs unanswered calls left by an earlier process without access to any in-memory tool state.
 
-Locations:
-
-🥕 `pkg/agent/runtime/prompt_execution.go` — `executePrompt`, `finalizeInterruptedPartials`, `finalizeInterruptedCalls`
-🥕 `pkg/agent/runtime/prompt.go` — `RecoverPrompts`
+Locations: `executePrompt`, `finalizeInterruptedPartials`, and
+`finalizeInterruptedCalls` in `pkg/agent/runtime/prompt_execution.go`;
+`RecoverPrompts` in `pkg/agent/runtime/prompt.go`.
 
 ## Which writes survive?
 
@@ -305,10 +327,8 @@ Two decisions are needed before making the custom response durable:
 
 There is also an error-classification issue: `exec` checks only `execCtx.Err()`. A Dagger infrastructure failure that occurs while the context is canceled takes the interruption branch and discards the wrapped infrastructure error.
 
-Locations:
-
-🥕 `pkg/agent/services/environ/dagger_exec.go` — `ExecBatch`
-🥕 `pkg/agent/tools/exec/exec.go` — cancellation handling and `interruptedResults`
+Locations: `ExecBatch` in `pkg/agent/services/environ/dagger_exec.go`;
+cancellation handling and `interruptedResults` in `pkg/agent/tools/exec/exec.go`.
 
 ## Partial-event constraints
 
@@ -339,7 +359,7 @@ Important details:
 - `lockCanonical` serializes appends per session, and `applyEvent` uses one transaction.
 - `finalizeInterruptedPartials` runs before `finalizeInterruptedCalls`; any new write must preserve that ordering.
 
-Location: 🥕 `pkg/agent/services/session/service.go` — `applyEvent`.
+Location: `applyEvent` in `pkg/agent/services/session/service.go`.
 
 ## Requirements for a fix
 
@@ -392,8 +412,12 @@ Keep the finalizer as the only cancellation-time writer, but give it the custom 
 
 ```text
 tool returns from an interrupted call:
+    // ADK invoked this Veg handler and will independently try to persist
+    // the same returned response; on user interrupt, that append fails.
     registry[invocationID + NUL + functionCallID] = customResponse
-    return customResponse
+    return customResponse to ADK
+
+ADK exhausts its event stream and returns control to Veg
 
 finalizer handles an unanswered call:
     if registry contains its key:
@@ -429,7 +453,7 @@ Variants:
 Tradeoffs:
 
 - Runtime effect is similar to Option 1 for this path.
-- No upstream PR is required because 🪼 `.extern/adk` is already a locally patched tree.
+- No upstream PR is required because `.extern/adk` is already a locally patched tree.
 - It increases the patch surface maintained across ADK upgrades.
 
 ### Option 4: let the tool save its own response
@@ -461,7 +485,10 @@ Existing ADK hooks:
 - `AfterToolCallback`: replace the result after the tool runs.
 - `OnToolErrorCallback`: replace a tool error response.
 
-Veg already installs these callback slots in 🥕 `pkg/agent/agents/cue.go` — `addCallbacks`; they currently make no policy decisions.
+Veg already installs these callback slots in `addCallbacks` in
+`pkg/agent/agents/cue.go`; they currently make no policy decisions. ADK invokes
+the callbacks during `callTool` and `finishToolCall`, then resumes ownership of
+response construction and persistence.
 
 What is missing is Veg-side behavior:
 
@@ -500,7 +527,7 @@ Existing session tests to keep passing:
 - `Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps`
 - `Test_databaseService_AppendEvent_TwoWritersShareCanonicalSession`
 
-There is currently no matching `finalizeInterruptedCalls` test in 🥕 `pkg/agent/runtime`.
+There is currently no matching `finalizeInterruptedCalls` test in `pkg/agent/runtime`.
 
 For detached-write and locking changes, run:
 

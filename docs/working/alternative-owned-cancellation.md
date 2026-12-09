@@ -9,7 +9,13 @@ persistence and presentation.
 No implementation or concrete data schema is prescribed here. The pseudocode
 shows responsibilities and ordering, not a required API.
 
-Annotations: 🥕 = veg code, 🪼 = ADK (`.extern/adk`).
+## Where changes can live
+
+Veg's runtime, tools, callbacks, and session service are the ordinary change
+surface. ADK is a replaceable, locally patched dependency: its flow and runner
+are also modifiable when that is the right boundary, but those changes add
+upgrade and upstream-maintenance cost. The designs below distinguish those
+costs rather than treating ADK as untouchable.
 
 ## What this approach is trying to achieve
 
@@ -56,29 +62,37 @@ durable event stream and not a replacement for session storage.
 
 ```text
 create prompt execution
+    Veg executePrompt
     create interruption owner
     create cancelable run context
     associate owner with run context
     make owner available to agent callbacks and built-in tools
     register StopFunc as the user's entry point
 
+Veg executeAgent passes runCtx to ADK runner.Run
+    control remains in ADK until its event iterator is drained
+
 run prompt normally
 
 user interrupts
+    Veg UI calls InterruptPrompt; this does not go through ADK
     owner records that this was a user interruption
     owner triggers cancellation of active work
 
 model / tools return
-    preserve their ordinary results or detailed partial results
-    record details that the repair pass may need
-    ADK continues its normal event path
+    ADK invokes Veg model/tool callbacks and tool handlers
+    Veg preserves ordinary results or detailed partial results
+    Veg records details that the repair pass may need
+    control returns to ADK, which continues its normal event path
 
 ADK append after cancellation
+    ADK calls Veg's session service through AppendEvent
     expected to fail for events still using the canceled context
+    append error returns to ADK and is yielded to Veg's executeAgent
 
-executeAgent returns
-    retain useful accumulated partials and invocation IDs
-    separate expected interrupt fallout from unrelated failures
+ADK iterator ends; executeAgent returns to executePrompt
+    Veg retains useful accumulated partials and invocation IDs
+    Veg separates expected interrupt fallout from unrelated failures
 
 Veg repair pass
     use a non-canceled repair context
@@ -104,10 +118,12 @@ subsequent session append.
 For a tool response, the order remains:
 
 ```text
-OnToolError / AfterTool callback produces a response
+ADK invokes a Veg callback, which classifies or replaces the result
+control returns to ADK
 ADK builds a FunctionResponse event
-ADK runner calls AppendEvent using the canceled invocation context
-session storage rejects the append
+ADK runner calls Veg's AppendEvent implementation with the canceled invocation context
+Veg session storage rejects the append and returns the error to ADK
+ADK yields the append error to Veg's executeAgent
 ```
 
 Therefore, a successful callback does not prove that its payload was persisted.
@@ -131,21 +147,22 @@ Veg already has the necessary top-level connection:
 
 ```text
 TUI ctrl+x
-    🥕 /cmd/tui/chat.go
+    pkg/agent/cmd/tui/chat.go
         Runtime.InterruptPrompt
 
 WebSocket session.cancel
-    🥕 /runtime/handlers/ws/chat.go
+    pkg/agent/runtime/handlers/ws/chat.go
         sessionCancel
         Runtime.InterruptPrompt
 
 Runtime.InterruptPrompt
-    🥕 /runtime/prompt.go
+    pkg/agent/runtime/prompt.go
         lookup Session.StopFunc
         invoke StopFunc
+        this stays in Veg; StopFunc cancels runCtx shared with ADK
 
 executePrompt
-    🥕 /runtime/prompt_execution.go
+    pkg/agent/runtime/prompt_execution.go
         runCtx, cancel := context.WithCancel(parent)
         Session.StopFunc = cancel
 ```
@@ -186,23 +203,24 @@ Existing construction path:
 
 ```text
 Runtime.executeAgent
-    🥕 /runtime/prompt_execution.go
+    pkg/agent/runtime/prompt_execution.go
 
 agents.BuildAgentWithSystemPrompt
-    🥕 /agents/cue.go
+    pkg/agent/agents/cue.go
 
 buildAgentWithPrompt
     builds llmagent.Config
     builds built-in tools
     builds MCP toolsets
     installs callbacks
+    returns an ADK llmagent; subsequent callback/tool dispatch is ADK-controlled
 
 buildTools
-    🥕 /agents/cue.go
+    pkg/agent/agents/cue.go
     exec.Exec(...), filesys constructors, agent tools
 
 addCallbacks
-    🥕 /agents/cue.go
+    pkg/agent/agents/cue.go
     BeforeTool / AfterTool / OnModelError / other callbacks
 ```
 
@@ -241,8 +259,7 @@ invocationID + NUL + functionCallID
 
 ADK tool contexts expose both required values:
 
-🪼 `.extern/adk/agent/context.go` — `InvocationID()`
-🪼 `.extern/adk/agent/context.go` — `FunctionCallID()`
+`InvocationID()` and `FunctionCallID()` are defined in `.extern/adk/agent/context.go`.
 
 The call ID belongs to the actual ADK tool invocation, not to tool construction.
 Tools are built once per prompt, but the model can invoke the same tool multiple
@@ -251,18 +268,20 @@ times, including in parallel.
 Conceptual call tracking:
 
 ```text
-when a tool call starts:
-    associate invocationID + functionCallID with running work
+when ADK starts a tool call:
+    ADK invokes Veg BeforeTool callbacks and then the Veg tool handler
+    Veg associates invocationID + functionCallID with running work
 
-as execution produces results:
+as Veg execution produces results:
     retain only information needed for a correct final response
     distinguish completed, currently running, and unstarted work
 
-when the call returns:
+when the Veg call returns:
     finalize its execution facts
     make those facts available to the repair pass
+    return control and the result to ADK
 
-when repair finishes:
+when ADK finishes and Veg repair completes:
     discard process-local execution state for the prompt
 ```
 
@@ -273,7 +292,7 @@ adapter/finalizer path.
 ## Tool path: preserving detailed output
 
 The exec tool already builds the desired kind of result in
-🥕 `pkg/agent/tools/exec/exec.go`:
+`pkg/agent/tools/exec/exec.go`:
 
 - `interruptedResults` includes the batch status and cause.
 - Completed entries include stdout, stderr, exit code, and status.
@@ -285,13 +304,13 @@ rather than supporting both unnecessarily.
 ### Shape A: tool returns its detailed result directly
 
 ```text
-exec handler:
+ADK invokes the Veg exec handler
     run batch with child timeout context
 
     if work ended because user interrupted:
         result = detailed execution facts, including partial output
         publish result for possible repair
-        return result as a normal tool result
+        return result as a normal tool result to ADK
 
     if batch deadline expired:
         result = detailed timeout facts
@@ -307,13 +326,14 @@ individual tools do not each need to know about finalization.
 ### Shape B: tool returns a recognizable interruption carrying its result
 
 ```text
-exec handler:
+ADK invokes the Veg exec handler
     run batch
 
     if user interrupted:
         stop with an interruption outcome that retains detailed execution facts
 
-OnToolError / AfterTool adapter:
+control returns to ADK's OnToolError / AfterTool dispatch
+    ADK invokes the Veg adapter callback
     if this is the execution's own user interruption:
         recover the detailed execution facts
         publish them for possible repair
@@ -325,12 +345,12 @@ OnToolError / AfterTool adapter:
 
 Relevant ADK flow:
 
-🪼 `.extern/adk/internal/llminternal/base_flow.go`
+- `.extern/adk/internal/llminternal/base_flow.go`:
   - `callTool`
   - `finishToolCall`
   - `runOnToolErrorCallbacks`
   - `invokeAfterToolCallbacks`
-🪼 `.extern/adk/tool/functiontool/function.go` — `Run`
+- `.extern/adk/tool/functiontool/function.go`: `Run`
 
 The current exec behavior follows Shape A, so `OnToolErrorCallback` does not run
 for its interrupted result. Introducing an error solely to activate that
@@ -343,7 +363,7 @@ repair pass must be prepared for that event's database append to fail.
 
 Owning cancellation does not fix the independent batch-shape defect.
 
-🥕 `pkg/agent/services/environ/dagger_exec.go` preallocates results for all scripts
+`pkg/agent/services/environ/dagger_exec.go` preallocates results for all scripts
 and truncates only after successful iterations. Early error returns can expose
 zero-valued entries for scripts that never ran.
 
@@ -386,15 +406,17 @@ The existing runtime already accumulates streamed events in `executeAgent`:
 That machinery should remain the owner of partial message/thinking recovery.
 
 ```text
-if model cancellation reaches OnModelErrorCallback:
+if ADK's model cancellation reaches Veg's OnModelErrorCallback:
     classify it using the prompt interruption owner
     do not insert UI prose into model content
     do not assume a replacement response will persist
+    return to ADK; it still owns event construction and normal persistence
 
-if the model stream merely ends on cancellation:
+if the ADK model stream merely ends on cancellation:
+    ADK eventually exhausts its iterator and returns control to Veg
     rely on accumulated partials and the repair pass
 
-repair pass:
+Veg repair pass:
     persist accumulated message/thinking content unchanged
     append the terminal interrupted state separately
 ```
@@ -407,12 +429,12 @@ smuggle a UI error string into the partial assistant response.
 
 References:
 
-🥕 `pkg/agent/runtime/prompt_execution.go`
+`pkg/agent/runtime/prompt_execution.go`:
   - `executeAgent`
   - `mergePartialEvent`
   - `finalizeInterruptedPartials`
   - `finalizeInterruptedCalls`
-🪼 `.extern/adk/internal/llminternal/base_flow.go`
+- `.extern/adk/internal/llminternal/base_flow.go`:
   - `callLLM`
   - `runOnModelErrorCallbacks`
   - `generateContent`
@@ -424,12 +446,13 @@ response exists. The main change is the source of the payload used when storage
 has no response.
 
 ```text
-executePrompt after executeAgent returns:
+executePrompt after ADK's iterator ends and executeAgent returns:
 
 if run context ended because this execution was interrupted:
     repairCtx = existing context without cancellation
 
     finalizeInterruptedPartials(repairCtx, accumulated partials)
+        Veg writes through its session service; ADK is no longer active
 
     storedEvents = reload session
     answered = index all stored FunctionResponses by invocation + call ID
@@ -469,7 +492,7 @@ The existing responded-set logic must remain. It provides idempotency and also
 handles cases where ADK did manage to store the response, such as a timeout on a
 still-live invocation context.
 
-`RecoverPrompts` in 🥕 `pkg/agent/runtime/prompt.go` has no process-local owner from
+`RecoverPrompts` in `pkg/agent/runtime/prompt.go` has no process-local owner from
 the previous process. It must continue to use stored events and the generic
 fallback. Durable history cannot depend on recovering in-memory payloads after a
 crash.
@@ -483,13 +506,13 @@ for the response that Veg is about to repair.
 Conceptual handling:
 
 ```text
-for each error returned by ADK:
+for each error yielded by ADK to Veg executeAgent:
 
     if this execution is known to be user-interrupted
        and the error is the expected cancellation of session append:
         defer it to the repair result
         do not present a low-level storage error as the user's interrupt status
-        continue draining execution
+        continue draining execution so ADK can finish and return control
 
     otherwise:
         preserve and report the actual error
@@ -527,10 +550,10 @@ The desired presentation can use events that already exist:
 
 Relevant UI code:
 
-🥕 `pkg/agent/runtime/handlers/ws/chat.go`
+`pkg/agent/runtime/handlers/ws/chat.go`:
   - sends `chat.event` for session events
   - sends `chat.event.error` for `PromptUpdate.Err`
-🥕 `pkg/agent/runtime/prompt.go`
+`pkg/agent/runtime/prompt.go`:
   - defines `PromptUpdate`
 
 The history label and one-line status should be renderings of the same
@@ -603,7 +626,7 @@ unrelated partial with the same author.
 
 References:
 
-🥕 `pkg/agent/services/session/service.go`
+`pkg/agent/services/session/service.go`:
   - `AppendEvent`
   - `applyEvent`
   - partial merge predicate
