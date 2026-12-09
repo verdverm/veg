@@ -100,8 +100,8 @@ Type a message and press Enter to send.`)
 
 	// select-all and copy with ctrl+a / ctrl+c inside the textarea
 	ta.KeyMap.LineStart.SetKeys("home")
-	ta.KeyMap.SelectAll.SetKeys("ctrl+a", "ctrl+g")
-	ta.KeyMap.CopySelection.SetKeys("ctrl+c", "ctrl+shift+c")
+	ta.KeyMap.SelectAll.SetKeys("ctrl+a")
+	ta.KeyMap.CopySelection.SetKeys("ctrl+c")
 
 	return &chatModel{
 		root:       root,
