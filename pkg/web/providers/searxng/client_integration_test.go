@@ -1,0 +1,105 @@
+//go:build integration
+
+package searxng
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"testing"
+
+	"github.com/verdverm/veg/pkg/config"
+	"github.com/verdverm/veg/pkg/testutil"
+	"github.com/verdverm/veg/pkg/web"
+)
+
+var testCfg *config.Config
+
+func TestMain(m *testing.M) {
+	config.LoadEnvFiles(config.FindProjectRoot("."), nil, nil)
+	cfg, err := config.Load(".")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "searxng integration: config load failed (%v)\n", err)
+	} else {
+		testCfg = cfg
+	}
+	os.Exit(m.Run())
+}
+
+func maybeNewTape(t *testing.T, filePath string) *testutil.Tape {
+	t.Helper()
+	if os.Getenv("VEG_NORECORD") == "1" {
+		return nil
+	}
+	baseURL := os.Getenv("SEARXNG_BASE_URL")
+	if baseURL == "" && testCfg != nil {
+		baseURL = testCfg.Web.SearXNG.BaseURL
+	}
+	if baseURL == "" {
+		baseURL = "http://localhost:8080"
+	}
+	return testutil.NewTape(filePath, baseURL, nil, testutil.ModeRecord)
+}
+
+func requireSearXNGURL(t *testing.T) string {
+	t.Helper()
+	baseURL := os.Getenv("SEARXNG_BASE_URL")
+	if baseURL == "" && testCfg != nil {
+		baseURL = testCfg.Web.SearXNG.BaseURL
+	}
+	if baseURL == "" {
+		t.Fatalf("SEARXNG_BASE_URL not set — set in env var, env file, or config.cue")
+	}
+	return baseURL
+}
+
+func TestIntegrationSearxng_Search(t *testing.T) {
+	baseURL := requireSearXNGURL(t)
+
+	tape := maybeNewTape(t, "testdata/Searxng_Search.json")
+	var httpClient *http.Client
+	if tape != nil {
+		tape.Start()
+		defer func() {
+			if err := tape.Stop(); err != nil {
+				t.Fatal(err)
+			}
+		}()
+		httpClient = &http.Client{Transport: tape.Transport()}
+	}
+
+	c, err := NewSearchClient(web.ProviderConfig{
+		Name: "searxng",
+		Extra: map[string]any{
+			"base_url": baseURL,
+		},
+		HTTPClient: httpClient,
+	})
+	if err != nil {
+		t.Fatalf("NewSearchClient: %v", err)
+	}
+
+	results, err := c.Search(context.Background(), web.SearchOptions{
+		Query:      "open source search",
+		NumResults: 3,
+	})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+
+	if len(results) == 0 {
+		t.Fatal("expected at least 1 search result")
+	}
+
+	t.Logf("Got %d results, cost=%+v", len(results), results[0].Cost)
+	for _, r := range results {
+		if r.Title == "" {
+			t.Error("result has empty title")
+		}
+		if r.URL == "" {
+			t.Error("result has empty URL")
+		}
+		t.Logf("  %s — %s (engine=%v)", r.Title, r.URL, r.Extra["engine"])
+	}
+}
