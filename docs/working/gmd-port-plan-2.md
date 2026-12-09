@@ -357,3 +357,95 @@ web+local search experience.
 8. Typesense uses veg background service/container infrastructure; GMD deployment/model files are not copied.
 9. `pkg/testutil` and useful replay tests are retained.
 10. All GMD docs/design/root Markdown live under `docs/gmd`; vendored third-party doc copies are omitted.
+
+## 9. Progress and Status
+
+Session notes for whoever picks this up next. Authoritative state lives in `port/01-gmd/phase.md`; this
+section is the orientation summary.
+
+### Where the work lives
+
+- Branch `port/gmd-inventory`, pushed to `origin`.
+- Baselines: destination veg `84dbd93` (clean), source `.extern/gmd` @ `98d8c3be14c01820fe299c131958e35b09b25587` (clean).
+- `port/01-gmd/` — this phase's scripts, manifest, patches, overlay, gate. `port/00-initial/` is the
+  historical hof→veg phase; its conventions are the ones to follow (copy.sh → rewrite/patches → validate).
+
+### Commits so far
+
+| Commit | Content |
+|---|---|
+| `499df4a` | Phase 1 (`pkg/testutil`, `pkg/chunking`, `pkg/ts` + tapes/testserver) and the Phase 2 package layer (`pkg/actx`). Deps: `typesense-go/v4 v4.0.0-alpha2` direct, `goldmark` promoted; `echo/v4` 4.12→4.15.1 via MVS only. |
+| `6d3111c` | Branding sweep: actx embedded assets rewritten for the veg surface as port-owned overlay files; `gmd-wiki` → `veg-wiki`; validate gate inverted to fail on any `gmd` string in ported packages. |
+
+### Done / not done against §7
+
+- **Phase 0** — manifest + baselines recorded in `port/01-gmd/phase.md`.
+- **Phase 1 — done**, gate green. `ts` is decoupled from GMD config via a local `FrontmatterField`.
+- **Phase 2 — package layer only.** `pkg/actx/{agents,agentsmd,skills}` + assets ported and green. Not done:
+  `design/cmds/actx.cue`, root `context`/`actx` aliases, generated handlers, and the project-root/baseDir
+  resolution the Cobra handlers performed via `getConfig()`. The package has no CLI surface yet — it is inert.
+- **Phases 3–10 — not started.**
+
+### Pipeline (reproduce from clean baseline)
+
+```sh
+bash port/01-gmd/copy.sh                 # wipe slice-owned dirs → copy manifest → sed rewrites → overlay → patches
+go get github.com/typesense/typesense-go/v4@v4.0.0-alpha2 && go mod tidy   # once; copy.sh never touches go.mod
+go install ./cmd/veg && veg version
+bash port/01-gmd/validate.sh             # full gate; prints SLICE-1 CHECKS PASSED
+```
+
+Ownership boundary: copy.sh wipes **only** `pkg/{testutil,chunking,ts,actx}`. Nothing else. Never widen it
+without recording it in `phase.md`.
+
+Mechanism split (follow 00-initial): deterministic renames go in `copy.sh` sed lines; judgment/hand edits
+become ordered patches in `port/01-gmd/patches/`, applied at the end against the **post-copy** tree. File
+content owned by the port (rewritten assets) goes in `port/01-gmd/overlay/` and is applied with
+`cp -r overlay/. <root>`. Patch regeneration baselines: `patches/orig/*.orig` + `diff -u ... --label a/... --label b/...`.
+
+### Decisions already made (don't relitigate)
+
+- Embedded assets are **port-owned**, not upstream copies. Upstream `agentsmd/*.md` and the skill file
+  document dropped surfaces (agent harness/tmux/worktrees, `serve`, `mcp`, `llm` providers/profiles) and
+  GMD's config shape, so they were rewritten against the target surface, with "port status" caveats where
+  commands aren't wired yet. Phase 7/10 will refine them against real behavior.
+- `.veg/gmd.cue` stays as the interim project config filename (owner-named in §3.4). It is the only allowed
+  `gmd` string in ported packages, and validate.sh enforces exactly that exception.
+- Two upstream test defects fixed, not hidden: `Replay_Demo.json` → `replay_demo.json` (failing upstream),
+  and root-incompatible mode-permission tests skipped at euid 0.
+- Integration tests keep `//go:build integration` (docker Typesense) and are out of the gate.
+
+### Environment constraints found the hard way
+
+- **The exec tool strips `$VAR`/`${VAR}` from scripts before execution.** Loops, heredoc'd shell scripts,
+  and `for f in ...; do ... "$f"` written through exec silently lose their variables (this silently
+  corrupted an early slice-2 append). Author scripts as files with `fs_write`/`fs_edit` and invoke them
+  plainly: `bash port/01-gmd/copy.sh`. Same for heredoc'd python.
+- No `patch` binary — patch application uses `git apply` with explicit already-applied detection (skip) and
+  fatal-on-real-failure. No `rsync` in this container either — 00-initial scripts assume a different host.
+- **No python available.** The 00-initial `0008-adk-v2.py` pattern (python as the patch/rewrite engine) is
+  blocked until python is installed. Re-enable it for structured rewrites once available; until then such
+  edits are hand-applied and captured as `.patch` files.
+- Go 1.27.4, `cue` v0.18.0 available. Network works (proxy.golang.org reachable).
+
+### CLI codegen (verified working)
+
+- `veg gen` (no args, repo root) regenerates the CLI from `design/`; diff3 merges with `.veg/shadow` work.
+- Round-trip verified: a one-word change in `design/cmds/feedback.cue` regenerated `cmd/veg/cmd/feedback.go`
+  and `root.go`, and reverted cleanly. **Always re-run `veg gen` after editing `design/`.**
+- `veg gen -G cli` / `veg gen cli veg` are wrong invocations ("no generators found" / import error).
+- Patterns to copy when writing `design/cmds/actx.cue`: `design/cmds/datamodel.cue` (nested `Commands`,
+  `Pflags` for persistent, `Flags` for per-command, `OmitRun: true` for group commands) and
+  `design/cmds/feedback.cue` (aliases). Register the new command in `design/main.cue` `Commands` list, and in
+  `RootCustomHelp` if it belongs in the root help listing. Generated handlers call into `pkg/` behavior; flag
+  wiring lands in `cmd/veg/flags/`.
+- Remaining Phase 2 work: define the tree (status/install/uninstall/list/show + agents/agentsmd/skills
+  list/show, `--global`, `--target claude|codex|opencode|all`), wire handlers to `pkg/actx`, and resolve
+  baseDir (project root, else home when `--global` or no project) using veg's runtime rather than GMD's
+  `getConfig()`. Behavior contract: `cmd/gmd/context*.go` upstream.
+
+### Search surface reminder
+
+All local search lives under `veg wiki` (owner correction in §1). No root `vsearch`/`query`/`collection`/
+`update`/`embed`/`cleanup`/`status`/`get`/`ls` verbs. `veg search` remains the planned local alias sharing the
+`veg wiki search` implementation. Web stays separate; no combined web+local mode.
