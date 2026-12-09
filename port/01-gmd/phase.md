@@ -29,9 +29,12 @@ Copy manifest (source → destination), exact paths only:
 Deliberate rewrites (not global string replacement):
 
 - Imports `github.com/verdverm/gmd/pkg/{testutil,ts/testserver,config}` → `github.com/verdverm/veg/...`;
-  `gmd/pkg/context/` → `veg/pkg/actx/`.
-- Hand edits are captured as ordered patches in `port/01-gmd/patches/` (applied at the end of copy.sh via
-  `git apply`; this container has no `patch`). Pre-patch baselines for regenerating them: `patches/orig/*.orig`.
+  `gmd/pkg/context/` → `veg/pkg/actx/`. These content rewrites live in `rewrite.sh`.
+- Skill asset dir rename `gmd-wiki` → `veg-wiki`: the `mv` is path mapping and sits in `copy.sh`; the test
+  expectations follow it in `rewrite.sh`.
+- Hand edits are captured as ordered patches in `port/01-gmd/patches/` (applied at the end of `rewrite.sh`
+  with `patch -s -p1 --forward`, 00-initial's applier). Pre-patch baselines for regenerating them:
+  `patches/orig/*.orig`.
   - `0001` local `FrontmatterField` in `pkg/ts` (decouples `ts.DiffSchemaFields` from GMD `pkg/config`).
   - `0002` skip `TestTape_FileWriteFailure` as root (mode-0555 not enforced for euid 0).
   - `0003` actx paths: project `.gmd/agents` → `.veg/agents`; global hardcoded `~/.config/gmd/agents` →
@@ -42,7 +45,8 @@ Deliberate rewrites (not global string replacement):
 - Comment "for GMD operations" → "for veg wiki/index operations".
 - **Embedded assets are port-owned, not upstream copies.** `agentsmd/embeds/{oneline,summary,detailed,full,setup}.md`
   and `skills/embeds/veg-wiki/SKILL.md` are rewritten for the veg surface and live in
-  `port/01-gmd/overlay/` (copied over the upstream files by copy.sh, the 00-initial overlay convention).
+  `port/01-gmd/overlay/` (applied over the upstream files at the end of copy.sh, the 00-initial overlay
+  convention).
   They were rewritten, not sed-swept, because they carry claims: the upstream versions document dropped
   surfaces (agent harness/tmux/worktrees, `serve`, `mcp`, `llm` providers/profiles) and GMD's config shape.
   Rewritten versions describe the target `veg wiki`/`veg web`/`veg doctor` surface. Skill asset dir renamed
@@ -58,15 +62,19 @@ present as an indirect and was promoted to a direct requirement by `go mod tidy`
 ## Reset boundary
 
 `copy.sh` wipes and re-copies **only**: `pkg/testutil`, `pkg/chunking`, `pkg/ts`, `pkg/actx`. Nothing else is
-owned or wiped by this phase. `go.mod`/`go.sum` are NOT reset or rewritten by copy.sh (unlike 00-initial); the
-typesense requirement is added once via `go get` and reviewed as an explicit diff.
+owned or wiped by this phase. Unlike 00-initial, this phase does NOT reset `go.mod`/`go.sum` from the sources;
+`rewrite.sh` inserts the one intentional pin (only when absent) and derives everything else with the single
+`go mod tidy` at its end — 00-initial's dependency-patch-then-one-tidy pattern.
 
 ## Script order
 
-1. `port/01-gmd/copy.sh` — copy + mechanical rewrites + ordered patch application (idempotent, self-resetting).
-2. `go get github.com/typesense/typesense-go/v4@v4.0.0-rc.1 && go mod tidy` — once, reviewed diff (done).
-3. `port/01-gmd/validate.sh` — slice build, whole-repo build, focused tests, `go install ./cmd/veg` +
-   `veg version`, gofmt, forbidden-import sweep, module check.
+1. `port/01-gmd/copy.sh` — reset slice-owned dirs → copy the manifest → dir renames → overlay (idempotent, self-resetting).
+2. `port/01-gmd/rewrite.sh` — mechanical content rewrites → ordered patches → the go.mod pin → the single `go mod tidy`.
+3. `port/01-gmd/validate.sh` — gate: gofmt, slice build, whole-repo build, `go install ./cmd/veg` +
+   `veg version`, slice vet (report only), branding + forbidden-import sweeps, module check. Never edits the tree.
+4. `port/01-gmd/tests.sh` — focused tests without resetting the tree (integration tags excluded).
+
+`port/01-gmd/AGENTS.md` records the phase conventions: script responsibilities, reset boundary, patch/overlay rules.
 
 ## Slice results
 
