@@ -389,19 +389,25 @@ section is the orientation summary.
 ### Pipeline (reproduce from clean baseline)
 
 ```sh
-bash port/01-gmd/copy.sh                 # wipe slice-owned dirs → copy manifest → sed rewrites → overlay → patches
-go get github.com/typesense/typesense-go/v4@v4.0.0-rc.1 && go mod tidy  # once; copy.sh never touches go.mod
-go install ./cmd/veg && veg version
-bash port/01-gmd/validate.sh             # full gate; prints SLICE-1 CHECKS PASSED
+bash port/01-gmd/copy.sh       # wipe slice-owned dirs → copy manifest → dir renames → overlay
+bash port/01-gmd/rewrite.sh    # rewrites → patches → go.mod pin → the single go mod tidy
+bash port/01-gmd/validate.sh   # gate; prints SLICE CHECKS PASSED
+bash port/01-gmd/tests.sh      # focused tests, no tree reset
 ```
+
+Same pipeline shape as 00-initial: nothing is a manual step, and module state is derived by the one
+`go mod tidy` at the end of `rewrite.sh` (intentional pin carried just above it).
 
 Ownership boundary: copy.sh wipes **only** `pkg/{testutil,chunking,ts,actx}`. Nothing else. Never widen it
 without recording it in `phase.md`.
 
-Mechanism split (follow 00-initial): deterministic renames go in `copy.sh` sed lines; judgment/hand edits
-become ordered patches in `port/01-gmd/patches/`, applied at the end against the **post-copy** tree. File
-content owned by the port (rewritten assets) goes in `port/01-gmd/overlay/` and is applied with
-`cp -r overlay/. <root>`. Patch regeneration baselines: `patches/orig/*.orig` + `diff -u ... --label a/... --label b/...`.
+Mechanism split (same as 00-initial): copy + directory renames + overlay in `copy.sh`; content rewrites and
+the module steps in `rewrite.sh`; judgment/hand edits become ordered patches in `port/01-gmd/patches/`, applied
+in `rewrite.sh` before the tidy, against the post-rewrite tree. File content owned by the port (rewritten
+assets) goes in `port/01-gmd/overlay/` and is applied with `cp -r overlay/. <root>` at the end of `copy.sh`.
+Patch regeneration baselines: `patches/orig/*.orig` + `diff -u ... --label a/... --label b/...`.
+
+`port/01-gmd/AGENTS.md` is the short form of these conventions for whoever picks up the next slice.
 
 ### Decisions already made (don't relitigate)
 
@@ -421,11 +427,11 @@ content owned by the port (rewritten assets) goes in `port/01-gmd/overlay/` and 
   and `for f in ...; do ... "$f"` written through exec silently lose their variables (this silently
   corrupted an early slice-2 append). Author scripts as files with `fs_write`/`fs_edit` and invoke them
   plainly: `bash port/01-gmd/copy.sh`. Same for heredoc'd python.
-- No `patch` binary — patch application uses `git apply` with explicit already-applied detection (skip) and
-  fatal-on-real-failure. No `rsync` in this container either — 00-initial scripts assume a different host.
-- **No python available.** The 00-initial `0008-adk-v2.py` pattern (python as the patch/rewrite engine) is
-  blocked until python is installed. Re-enable it for structured rewrites once available; until then such
-  edits are hand-applied and captured as `.patch` files.
+- `patch`, `rsync`, `ripgrep`, and `python3` are available (`.veg/containers.cue` installs the first three;
+  the dev container ships python3). `rewrite.sh` uses 00-initial's `patch -s -p1 --forward` applier with
+  `.rejects` capture; already-applied patches may be skipped, genuine hunk failures are fatal.
+- Port scripts are bash (arrays/`shopt`) and resolve the repo root from their own path — 00-initial's
+  hardcoded `~/verdverm/veg` and `~/hof/hof` paths are historical and intentionally not updated.
 - Go 1.27.4, `cue` v0.18.0 available. Network works (proxy.golang.org reachable).
 
 ### CLI codegen (verified working)
