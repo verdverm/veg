@@ -20,6 +20,8 @@ import (
 
 // databaseService is an database implementation of sessionService.Service.
 // It owns one canonical localSession for each composite session key.
+const appendEventTimeout = 60 * time.Second
+
 type sessionKey struct {
 	appName   string
 	userID    string
@@ -708,6 +710,12 @@ func (s *databaseService) Splice(ctx context.Context, sess session.Session, star
 }
 
 func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Session, event *session.Event) error {
+	// Cancellation stops prompt execution, not the commit of an event that
+	// execution already produced. Keep values for storage instrumentation,
+	// but give this short transaction its own lifecycle.
+	appendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), appendEventTimeout)
+	defer cancel()
+
 	if curSession == nil {
 		return fmt.Errorf("session is nil")
 	}
@@ -745,7 +753,7 @@ func (s *databaseService) AppendEvent(ctx context.Context, curSession session.Se
 	}
 
 	// applyChanges and persist them
-	err := s.applyEvent(ctx, sess, event)
+	err := s.applyEvent(appendCtx, sess, event)
 	if err != nil {
 		return err
 	}
