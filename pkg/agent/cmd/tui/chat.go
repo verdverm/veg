@@ -574,6 +574,7 @@ func (m *chatModel) HelpText() string {
   v with selection toggle block selection
   ctrl+a           select all in input
   ctrl+c           copy selection (input or history)
+  backspace/delete delete input selection
   ctrl+o     cycle tool output: compact / preview / full
   ctrl+T     cycle thinking and file content: line / preview / full
 
