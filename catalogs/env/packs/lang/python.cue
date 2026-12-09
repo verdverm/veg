@@ -13,6 +13,12 @@ python: {
 		}
 	}
 
+	setupSteps: [
+		utils.apt.install & {#pkgs: [
+			"python3"
+		]},
+	]
+
 	astralSteps: [
 		env.Sh & {
 			script: """

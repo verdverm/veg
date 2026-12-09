@@ -55,6 +55,7 @@ ctr: {
 			// setup languages
 			_packs.lang.go.defaultSteps,
 			_packs.lang.cue.defaultSteps,
+			_packs.lang.python.setupSteps,
 			_packs.lang.python.astralSteps,
 			_packs.lang.node.defaultSteps,
 
