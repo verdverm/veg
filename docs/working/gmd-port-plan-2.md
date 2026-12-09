@@ -23,7 +23,11 @@ The retained additions are:
 4. Root local-index search commands.
 5. Shared indexing, chunking, Typesense access, configuration, test utilities, and mechanical wiki maintenance.
 
+> local-index search commands DO NOT GO AT ROOT, THEY GO UNDER WIKI - I'm changing this because you got confused, ALL SEARCH WILL BE MOVED UNDER WIKI
+
 Explicitly deferred or removed:
+
+> when I said keep/remove - I never said deferred. THERE IS NO DEFERRED
 
 - GMD `agent`, its external harness launcher, tmux/worktree handling, and all related configuration.
 - GMD `llm` commands, provider/profile management, hand-written OpenAI chat adapter, and old ADK/genai code.
@@ -55,8 +59,7 @@ Upstream `gmd search`, `vsearch`, and `query` all call `pkg/search.Pipeline` aga
 - Source selection uses collections, wikis, CWD matching, search presets, and wiki `sourceRefs`.
 - `web search` is a separate provider/fusion path.
 
-Therefore the local search port is **not** a web/wiki hybrid command. Keep local indexed search and web search
-separate. A future cross-web/wiki search experience is new design, not part of this mechanical port.
+Therefore the local search port is **not** a web/wiki hybrid command. Keep local indexed search and web search separate. A future cross-web/wiki search experience is new design, not part of this mechanical port.
 
 ### Collections and wikis are already close upstream
 
@@ -81,6 +84,9 @@ Do not put searchable document contents into veg's Gorm database.
 
 ### LLM-free does not mean model-free
 
+<!-- let's keep the llm stuff for now under wiki and web search -->
+<!-- I would generally prefer to keep the tests working -->
+
 Text indexing/search, file retrieval, cleanup, status, configuration, OKF validation, graphing, web HTTP
 providers, and result persistence are mechanical. Embedding still requires an external embedding endpoint.
 Port embedding as a narrow OpenAI-compatible HTTP capability, without porting GMD chat models, ADK, provider
@@ -99,11 +105,18 @@ narrow embedding capability and local configuration are in place.
 | `veg web search` | Mechanical multi-provider search and deterministic result merging/deduplication; no LLM synthesis. |
 | `veg web fetch` | Provider-backed page fetch/browser behavior as supported by the selected provider. |
 | `veg web crawl` | Mechanical crawl behavior and persistence. |
+
+<!-- the below is wrong, all of the search/query go under wiki now -->
+
 | `veg search` | Local full-text indexed search initially; later local vector search when embedding support lands. Source/preset selection remains local. |
 
-`web agent` and `web research` are deferred. `vsearch` and `query` are not retained as permanent top-level
+`vsearch` and `query` are not retained as permanent top-level
 verbs; expose local search modes/options under `veg search` only if needed. Do not invent a combined web/wiki
 mode in this port.
+
+<!-- this is what I mean by llm workflows, these ones go, but we will keep the wiki and web ones for now -->
+`web agent` and `web research` are deferred.
+
 
 ### 3.2 `veg wiki` surface
 
@@ -309,6 +322,8 @@ Use a new `port/01-gmd` phase, but keep it proportional to the reduced manifest.
 8. Delete the temporary phase artifacts only after the retained implementation and validation are complete.
 
 ## 7. Implementation sequence
+
+<!-- This should be fully automated and reproducible using the ./port/... ideas and workflows -->
 
 Each step should be independently reviewable; do not start with the full wiki agent or all commands.
 
