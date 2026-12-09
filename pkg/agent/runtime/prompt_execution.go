@@ -230,6 +230,18 @@ func mergePartialEvent(previous, delta *session.Event) *session.Event {
 	return &merged
 }
 
+type interruptedCallGroupKey struct {
+	invocationID   string
+	author         string
+	branch         string
+	isolationScope string
+}
+
+type toolResponseKey struct {
+	invocationID string
+	callID       string
+}
+
 type interruptedCallGroup struct {
 	invocationID string
 	event        *session.Event
@@ -244,28 +256,43 @@ func (r *Runtime) finalizeInterruptedCalls(ctx context.Context, prompt *vegsessi
 		return err
 	}
 	events := slices.Collect(resp.Session.Events().All())
-	responses := make(map[string]struct{})
+	groups := make(map[interruptedCallGroupKey]*interruptedCallGroup)
+	groupFor := func(event *session.Event) *interruptedCallGroup {
+		key := interruptedCallGroupKey{
+			invocationID:   event.InvocationID,
+			author:         event.Author,
+			branch:         event.Branch,
+			isolationScope: event.IsolationScope,
+		}
+		if groups[key] == nil {
+			groups[key] = &interruptedCallGroup{invocationID: event.InvocationID, event: event}
+		}
+		return groups[key]
+	}
+	responses := make(map[toolResponseKey]struct{})
 	for _, event := range events {
 		if event.Content == nil {
 			continue
 		}
 		for _, part := range event.Content.Parts {
-			if part != nil && part.FunctionResponse != nil && part.FunctionResponse.ID != "" {
-				responses[event.InvocationID+"\x00"+part.FunctionResponse.ID] = struct{}{}
+			if part == nil || part.FunctionResponse == nil || part.FunctionResponse.ID == "" {
+				continue
+			}
+			responses[toolResponseKey{invocationID: event.InvocationID, callID: part.FunctionResponse.ID}] = struct{}{}
+			// An answered call in this canceled run still needs a terminal
+			// interruption marker. Recovery with nil invocations is excluded.
+			if len(invocations) > 0 && hasInvocation(invocations, event.InvocationID) {
+				groupFor(event)
 			}
 		}
 	}
-	groups := make(map[string]*interruptedCallGroup)
 	// A partial response also needs a terminal interrupted event when no tool
 	// call is pending. The event finalizes its persisted partial in place.
 	for _, event := range events {
 		if !event.Partial || (len(invocations) > 0 && !hasInvocation(invocations, event.InvocationID)) {
 			continue
 		}
-		key := event.InvocationID + "\x00" + event.Author + "\x00" + event.Branch + "\x00" + event.IsolationScope
-		if groups[key] == nil {
-			groups[key] = &interruptedCallGroup{invocationID: event.InvocationID, event: event}
-		}
+		groupFor(event)
 	}
 	for _, event := range events {
 		if event.Content == nil || (len(invocations) > 0 && !hasInvocation(invocations, event.InvocationID)) {
@@ -283,17 +310,12 @@ func (r *Runtime) finalizeInterruptedCalls(ctx context.Context, prompt *vegsessi
 			if _, ok := longRunning[call.ID]; ok {
 				continue
 			}
-			if _, ok := responses[event.InvocationID+"\x00"+call.ID]; ok {
+			if _, ok := responses[toolResponseKey{invocationID: event.InvocationID, callID: call.ID}]; ok {
 				continue
 			}
-			key := event.InvocationID + "\x00" + event.Author + "\x00" + event.Branch + "\x00" + event.IsolationScope
-			group := groups[key]
-			if group == nil {
-				group = &interruptedCallGroup{invocationID: event.InvocationID, event: event}
-				groups[key] = group
-			}
+			group := groupFor(event)
 			group.parts = append(group.parts, &genai.Part{FunctionResponse: &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: map[string]any{"status": "interrupted", "error": "Tool execution was interrupted by the user"}}})
-			responses[event.InvocationID+"\x00"+call.ID] = struct{}{}
+			responses[toolResponseKey{invocationID: event.InvocationID, callID: call.ID}] = struct{}{}
 		}
 	}
 	for _, group := range groups {

@@ -1,8 +1,11 @@
 package exec
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/tool"
@@ -26,10 +29,49 @@ type ExecResult struct {
 
 type ExecArgs struct {
 	Requests []ExecRequest `json:"requests"`
+	// TimeoutSeconds bounds the whole batch. Zero or negative uses defaultTimeout.
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 }
 
 type ExecResults struct {
 	Results []ExecResult `json:"results"`
+	Status  string       `json:"status,omitempty"`
+	Error   string       `json:"error,omitempty"`
+}
+
+// defaultTimeout bounds a single exec batch so a hung script cannot pin a
+// session forever. A user interrupt cancels the batch regardless.
+const defaultTimeout = 5 * time.Minute
+
+func batchTimeout(seconds int) time.Duration {
+	if seconds <= 0 {
+		return defaultTimeout
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// interruptedResults reports the batch as interrupted and keeps the output of
+// requests that finished, so the model can see partial progress.
+func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults {
+	results := make([]ExecResult, 0, len(resp.Results))
+	for i, result := range resp.Results {
+		status := "ok"
+		if result.ExitCode != 0 {
+			status = "error"
+		}
+		results = append(results, ExecResult{
+			Index:    i,
+			ExitCode: result.ExitCode,
+			Stdout:   result.Stdout,
+			Stderr:   result.Stderr,
+			Status:   status,
+		})
+	}
+	return ExecResults{
+		Results: results,
+		Status:  "interrupted",
+		Error:   fmt.Sprintf("exec was interrupted: %v", cause),
+	}
 }
 
 func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
@@ -57,7 +99,15 @@ func Exec(name, description string) (tool.Tool, error) {
 		for i, request := range input.Requests {
 			scripts[i] = request.Script
 		}
-		resp, err := environ.Client().ExecBatch(currUri, scripts)
+		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
+		defer cancel()
+
+		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
+		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+			// currEnv is deliberately left alone: an aborted batch never
+			// published a version, so the session keeps its last good state.
+			return interruptedResults(resp, execCtx.Err()), nil
+		}
 		if err != nil {
 			return ExecResults{}, err
 		}
