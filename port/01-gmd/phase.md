@@ -40,10 +40,15 @@ Deliberate rewrites (not global string replacement):
 - `GMD_NORECORD` env var → `VEG_NORECORD` (veg-owned test switch).
 - testserver container name `gmd-ts-integration` → `veg-ts-integration`.
 - Comment "for GMD operations" → "for veg wiki/index operations".
-- `gmd-wiki` skill asset dir kept as `gmd-wiki`, embedded `agentsmd/*.md` and `skills/*/SKILL.md` are copied
-  VERBATIM. They describe the upstream GMD CLI (commands that don't exist in veg yet); renaming strings in
-  them would ship false agent context. Their veg rewrite is deliberate phase-10 work. Test expectations are
-  verbatim too, so the package is self-consistent.
+- **Embedded assets are port-owned, not upstream copies.** `agentsmd/embeds/{oneline,summary,detailed,full,setup}.md`
+  and `skills/embeds/veg-wiki/SKILL.md` are rewritten for the veg surface and live in
+  `port/01-gmd/overlay/` (copied over the upstream files by copy.sh, the 00-initial overlay convention).
+  They were rewritten, not sed-swept, because they carry claims: the upstream versions document dropped
+  surfaces (agent harness/tmux/worktrees, `serve`, `mcp`, `llm` providers/profiles) and GMD's config shape.
+  Rewritten versions describe the plan's target `veg wiki`/`veg web`/`veg doctor` surface and state which
+  parts are not wired yet. Skill asset dir renamed `gmd-wiki` → `veg-wiki` (test expectations updated with it).
+- Branding gate: `validate.sh` fails on any `gmd` string in the ported packages, with one deliberate
+  exception — `.veg/gmd.cue`, the interim project config path the owner named in the plan.
 
 Dependency addition (required, direct): `github.com/typesense/typesense-go/v4 v4.0.0-alpha2` (the
 upstream-tested version). `doublestar/v4` and `yaml.v3` already present; `goldmark v1.7.13` is present as an
@@ -66,7 +71,9 @@ typesense requirement is added once via `go get` and reviewed as an explicit dif
 
 - **Slice 1 (testutil/chunking/ts)**: full gate passed.
 - **Slice 2 (actx)**: full validate gate passed (whole-repo build, focused tests green, `veg version`,
-  gofmt, forbidden-import sweep).
+  gofmt, branding + forbidden-import sweep).
+- **Branding sweep**: no `gmd` strings remain in `pkg/{testutil,chunking,ts,actx}` except the `.veg/gmd.cue`
+  config path (owner-named).
 
 Two upstream test defects found and fixed in patches (failing at upstream 98d8c3be / under root):
 
