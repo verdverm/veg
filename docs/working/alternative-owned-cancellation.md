@@ -9,6 +9,8 @@ persistence and presentation.
 No implementation or concrete data schema is prescribed here. The pseudocode
 shows responsibilities and ordering, not a required API.
 
+Annotations: 🥕 = veg code, 🪼 = ADK (`.extern/adk`).
+
 ## What this approach is trying to achieve
 
 When the user interrupts a prompt:
@@ -129,21 +131,21 @@ Veg already has the necessary top-level connection:
 
 ```text
 TUI ctrl+x
-    pkg/agent/cmd/tui/chat.go
+    🥕 /cmd/tui/chat.go
         Runtime.InterruptPrompt
 
 WebSocket session.cancel
-    pkg/agent/runtime/handlers/ws/chat.go
+    🥕 /runtime/handlers/ws/chat.go
         sessionCancel
         Runtime.InterruptPrompt
 
 Runtime.InterruptPrompt
-    pkg/agent/runtime/prompt.go
+    🥕 /runtime/prompt.go
         lookup Session.StopFunc
         invoke StopFunc
 
 executePrompt
-    pkg/agent/runtime/prompt_execution.go
+    🥕 /runtime/prompt_execution.go
         runCtx, cancel := context.WithCancel(parent)
         Session.StopFunc = cancel
 ```
@@ -184,10 +186,10 @@ Existing construction path:
 
 ```text
 Runtime.executeAgent
-    pkg/agent/runtime/prompt_execution.go
+    🥕 /runtime/prompt_execution.go
 
 agents.BuildAgentWithSystemPrompt
-    pkg/agent/agents/cue.go
+    🥕 /agents/cue.go
 
 buildAgentWithPrompt
     builds llmagent.Config
@@ -196,11 +198,11 @@ buildAgentWithPrompt
     installs callbacks
 
 buildTools
-    pkg/agent/agents/cue.go
+    🥕 /agents/cue.go
     exec.Exec(...), filesys constructors, agent tools
 
 addCallbacks
-    pkg/agent/agents/cue.go
+    🥕 /agents/cue.go
     BeforeTool / AfterTool / OnModelError / other callbacks
 ```
 
@@ -239,8 +241,8 @@ invocationID + NUL + functionCallID
 
 ADK tool contexts expose both required values:
 
-- `.extern/adk/agent/context.go` — `InvocationID()`
-- `.extern/adk/agent/context.go` — `FunctionCallID()`
+🪼 `.extern/adk/agent/context.go` — `InvocationID()`
+🪼 `.extern/adk/agent/context.go` — `FunctionCallID()`
 
 The call ID belongs to the actual ADK tool invocation, not to tool construction.
 Tools are built once per prompt, but the model can invoke the same tool multiple
@@ -271,7 +273,7 @@ adapter/finalizer path.
 ## Tool path: preserving detailed output
 
 The exec tool already builds the desired kind of result in
-`pkg/agent/tools/exec/exec.go`:
+🥕 `pkg/agent/tools/exec/exec.go`:
 
 - `interruptedResults` includes the batch status and cause.
 - Completed entries include stdout, stderr, exit code, and status.
@@ -323,12 +325,12 @@ OnToolError / AfterTool adapter:
 
 Relevant ADK flow:
 
-- `.extern/adk/internal/llminternal/base_flow.go`
+🪼 `.extern/adk/internal/llminternal/base_flow.go`
   - `callTool`
   - `finishToolCall`
   - `runOnToolErrorCallbacks`
   - `invokeAfterToolCallbacks`
-- `.extern/adk/tool/functiontool/function.go` — `Run`
+🪼 `.extern/adk/tool/functiontool/function.go` — `Run`
 
 The current exec behavior follows Shape A, so `OnToolErrorCallback` does not run
 for its interrupted result. Introducing an error solely to activate that
@@ -341,7 +343,7 @@ repair pass must be prepared for that event's database append to fail.
 
 Owning cancellation does not fix the independent batch-shape defect.
 
-`pkg/agent/services/environ/dagger_exec.go` preallocates results for all scripts
+🥕 `pkg/agent/services/environ/dagger_exec.go` preallocates results for all scripts
 and truncates only after successful iterations. Early error returns can expose
 zero-valued entries for scripts that never ran.
 
@@ -405,12 +407,12 @@ smuggle a UI error string into the partial assistant response.
 
 References:
 
-- `pkg/agent/runtime/prompt_execution.go`
+🥕 `pkg/agent/runtime/prompt_execution.go`
   - `executeAgent`
   - `mergePartialEvent`
   - `finalizeInterruptedPartials`
   - `finalizeInterruptedCalls`
-- `.extern/adk/internal/llminternal/base_flow.go`
+🪼 `.extern/adk/internal/llminternal/base_flow.go`
   - `callLLM`
   - `runOnModelErrorCallbacks`
   - `generateContent`
@@ -467,7 +469,7 @@ The existing responded-set logic must remain. It provides idempotency and also
 handles cases where ADK did manage to store the response, such as a timeout on a
 still-live invocation context.
 
-`RecoverPrompts` in `pkg/agent/runtime/prompt.go` has no process-local owner from
+`RecoverPrompts` in 🥕 `pkg/agent/runtime/prompt.go` has no process-local owner from
 the previous process. It must continue to use stored events and the generic
 fallback. Durable history cannot depend on recovering in-memory payloads after a
 crash.
@@ -525,18 +527,10 @@ The desired presentation can use events that already exist:
 
 Relevant UI code:
 
-- `extensions/vscode/webviews/chat/src/components/Events/index.tsx`
-  - merges function responses with their calls for rendering
-  - renders terminal interrupted events through `StopEvent`
-- `extensions/vscode/webviews/chat/src/components/Events/Messages.tsx`
-  - renders function-response details
-- `extensions/vscode/webviews/chat/src/hooks/useChat.tsx`
-  - handles `chat.event`
-  - handles `chat.event.error` separately
-- `pkg/agent/runtime/handlers/ws/chat.go`
+🥕 `pkg/agent/runtime/handlers/ws/chat.go`
   - sends `chat.event` for session events
   - sends `chat.event.error` for `PromptUpdate.Err`
-- `pkg/agent/runtime/prompt.go`
+🥕 `pkg/agent/runtime/prompt.go`
   - defines `PromptUpdate`
 
 The history label and one-line status should be renderings of the same
@@ -558,8 +552,8 @@ neither renderer:
     require a duplicate interruption notice in the tool response
 ```
 
-The webview already distinguishes ordinary events from `chat.event.error`.
-Inspect the TUI's equivalent rendering before changing shared event shapes.
+The event paths already distinguish ordinary events from `chat.event.error`.
+Inspect the TUI's rendering before changing shared event shapes.
 
 ## Concurrency and lifecycle considerations
 
@@ -609,7 +603,7 @@ unrelated partial with the same author.
 
 References:
 
-- `pkg/agent/services/session/service.go`
+🥕 `pkg/agent/services/session/service.go`
   - `AppendEvent`
   - `applyEvent`
   - partial merge predicate
@@ -677,7 +671,7 @@ Costs:
    guard.
 7. Handle expected ADK canceled-append errors narrowly.
 8. Preserve partial-only behavior and verify no same-author partial merge.
-9. Verify the TUI and webview derive both labels from the persisted/live
+9. Verify the TUI derives both labels from the persisted/live
    interruption state without inserting UI prose into content.
 10. Exercise restart recovery with no in-memory owner.
 

@@ -2,6 +2,8 @@
 
 Branch: `fix/exec-interrupt-timeout`
 
+Annotations: 🥕 = veg code, 🪼 = ADK (`.extern/adk`).
+
 ## The problem in one example
 
 1. The model calls `exec` with a batch of scripts.
@@ -28,10 +30,10 @@ The intended result is a normal-looking tool call in message history, with all r
 
 | Component | Responsibility |
 | --- | --- |
-| `pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
-| `pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
+| `🥕 pkg/agent/runtime` | Starts the prompt, handles cancellation, and repairs interrupted sessions |
+| `🥕 pkg/agent/tools/exec` | Runs scripts and builds the custom interrupted response |
 | ADK runner and flow | Runs tools, creates events, and appends them to the session |
-| `pkg/agent/services/session` | Stores events in SQLite through GORM |
+| `🥕 pkg/agent/services/session` | Stores events in SQLite through GORM |
 
 Two terms used below:
 
@@ -93,9 +95,9 @@ There are two related entry points:
 
 Locations:
 
-- `pkg/agent/runtime/prompt_execution.go` — `executePrompt`
-- `pkg/agent/runtime/prompt.go` — `InterruptPrompt`
-- `pkg/agent/runtime/handlers/ws/chat.go` — `sessionCancel`
+🥕 `pkg/agent/runtime/prompt_execution.go` — `executePrompt`
+🥕 `pkg/agent/runtime/prompt.go` — `InterruptPrompt`
+🥕 `pkg/agent/runtime/handlers/ws/chat.go` — `sessionCancel`
 
 ## Step 2: `exec` builds the custom response
 
@@ -130,7 +132,7 @@ Returning a `nil` error is intentional: ADK should treat this as a normal tool r
 }
 ```
 
-Location: `pkg/agent/tools/exec/exec.go` — `Exec` and `interruptedResults`.
+Location: 🥕 `pkg/agent/tools/exec/exec.go` — `Exec` and `interruptedResults`.
 
 ## Step 3: ADK creates the response event, but storage rejects it
 
@@ -146,11 +148,11 @@ yield the event to the runner
 
 Relevant ADK code:
 
-- `.extern/adk/internal/llminternal/base_flow.go`
+🪼 `.extern/adk/internal/llminternal/base_flow.go`
   - `runOneStep` yields the tool-call event before running tools
   - `handleFunctionCalls` runs tools and constructs response events
   - response events have content role `"user"` and the agent name as `Author`
-- `.extern/adk/runner/runner.go` — the runner persists non-partial events:
+🪼 `.extern/adk/runner/runner.go` — the runner persists non-partial events:
 
 ```go
 if !event.LLMResponse.Partial && !hasInlineData(event) {
@@ -172,7 +174,7 @@ err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 
 The SQL driver rejects the canceled context when the transaction begins. No event is inserted, and the runner reports `failed to add event to session`.
 
-Location: `pkg/agent/services/session/service.go` — `AppendEvent` and `applyEvent`.
+Location: 🥕 `pkg/agent/services/session/service.go` — `AppendEvent` and `applyEvent`.
 
 ## Step 4: interrupt cleanup writes the generic response
 
@@ -220,8 +222,8 @@ The finalizer is therefore **not overwriting** the custom response. It checks st
 
 Locations:
 
-- `pkg/agent/runtime/prompt_execution.go` — `executePrompt`, `finalizeInterruptedPartials`, `finalizeInterruptedCalls`
-- `pkg/agent/runtime/prompt.go` — `RecoverPrompts`
+🥕 `pkg/agent/runtime/prompt_execution.go` — `executePrompt`, `finalizeInterruptedPartials`, `finalizeInterruptedCalls`
+🥕 `pkg/agent/runtime/prompt.go` — `RecoverPrompts`
 
 ## Which writes survive?
 
@@ -305,8 +307,8 @@ There is also an error-classification issue: `exec` checks only `execCtx.Err()`.
 
 Locations:
 
-- `pkg/agent/services/environ/dagger_exec.go` — `ExecBatch`
-- `pkg/agent/tools/exec/exec.go` — cancellation handling and `interruptedResults`
+🥕 `pkg/agent/services/environ/dagger_exec.go` — `ExecBatch`
+🥕 `pkg/agent/tools/exec/exec.go` — cancellation handling and `interruptedResults`
 
 ## Partial-event constraints
 
@@ -337,7 +339,7 @@ Important details:
 - `lockCanonical` serializes appends per session, and `applyEvent` uses one transaction.
 - `finalizeInterruptedPartials` runs before `finalizeInterruptedCalls`; any new write must preserve that ordering.
 
-Location: `pkg/agent/services/session/service.go` — `applyEvent`.
+Location: 🥕 `pkg/agent/services/session/service.go` — `applyEvent`.
 
 ## Requirements for a fix
 
@@ -427,7 +429,7 @@ Variants:
 Tradeoffs:
 
 - Runtime effect is similar to Option 1 for this path.
-- No upstream PR is required because `.extern/adk` is already a locally patched tree.
+- No upstream PR is required because 🪼 `.extern/adk` is already a locally patched tree.
 - It increases the patch surface maintained across ADK upgrades.
 
 ### Option 4: let the tool save its own response
@@ -459,7 +461,7 @@ Existing ADK hooks:
 - `AfterToolCallback`: replace the result after the tool runs.
 - `OnToolErrorCallback`: replace a tool error response.
 
-Veg already installs these callback slots in `pkg/agent/agents/cue.go` — `addCallbacks`; they currently make no policy decisions.
+Veg already installs these callback slots in 🥕 `pkg/agent/agents/cue.go` — `addCallbacks`; they currently make no policy decisions.
 
 What is missing is Veg-side behavior:
 
@@ -498,7 +500,7 @@ Existing session tests to keep passing:
 - `Test_databaseService_AppendEvent_StaleErrorFormatsTimestamps`
 - `Test_databaseService_AppendEvent_TwoWritersShareCanonicalSession`
 
-There is currently no matching `finalizeInterruptedCalls` test in `pkg/agent/runtime`.
+There is currently no matching `finalizeInterruptedCalls` test in 🥕 `pkg/agent/runtime`.
 
 For detached-write and locking changes, run:
 
