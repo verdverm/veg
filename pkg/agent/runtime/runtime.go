@@ -414,6 +414,14 @@ func (r *Runtime) BackfillAgentic() error {
 				cfg.Defaults.Environ = d.Environ
 			}
 
+		case "limits":
+			var l agentconfig.ToolLimits
+			err := a.Value.Decode(&l)
+			if err != nil {
+				return err
+			}
+			cfg.Limits = agentconfig.MergeToolLimits(cfg.Limits, l)
+
 		case "embed":
 			switch a.Value.IncompleteKind() {
 			// a path->content map

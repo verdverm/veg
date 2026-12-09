@@ -20,6 +20,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/tools/exec"
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/mcp"
 	"github.com/verdverm/veg/pkg/templates"
 )
@@ -164,6 +165,7 @@ func buildAgentWithPrompt(
 	}
 
 	prompt := systemPrompt
+	limits.Configure(config.MergeToolLimits(cfg.Limits, agt.Limits))
 	c := llmagent.Config{
 		Name:        agt.Name,
 		Model:       mdl,
@@ -189,7 +191,6 @@ func buildAgentWithPrompt(
 	c.Toolsets = append(c.Toolsets, mcp...)
 
 	addCallbacks(cfg, agt, environMDs, sess, &c)
-
 	for _, sa := range agt.SubAgents {
 		if subagent, found := strings.CutPrefix(sa, "@"); found {
 			A, aerr := BuildAgent(cfg, subagent, "default", models, environMDs)
@@ -344,8 +345,9 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
 		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
-			// fmt.Printf("\nBTC.%s.%s\n", ctx.AgentName(), t.Name())
-			return nil, nil
+			// Batch tools are bounded generically, so a tool that forgets to
+			// check its own requests array cannot be handed an oversized one.
+			return limits.GuardBatchArgs(t.Name(), args), nil
 		},
 	}
 
@@ -355,15 +357,23 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.AfterToolCallbacks = []llmagent.AfterToolCallback{
 		func(ctx agent.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
-			// fmt.Printf("\nATC.%s.%s %v\n", ctx.AgentName(), t.Name(), err)
-			return result, err
+			if err != nil {
+				return nil, err
+			}
+			// Bounding the whole result is the last chance to keep oversized
+			// output out of the context, since tools report their own items.
+			return limits.GuardToolResult(ctx.InvocationID(), result), nil
 		},
 	}
 
 	c.AfterModelCallbacks = []llmagent.AfterModelCallback{
 		func(ctx agent.Context, res *model.LLMResponse, err error) (*model.LLMResponse, error) {
-			// fmt.Printf("\nAMC.%s %v\n", ctx.AgentName(), err)
-			return res, err
+			if err != nil {
+				return nil, err
+			}
+			// Drop excess tool calls before the flow runs any of them, so they
+			// neither execute nor land in the session history.
+			return limits.LimitToolCalls(res), nil
 		},
 	}
 

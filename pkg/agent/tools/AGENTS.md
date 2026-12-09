@@ -65,6 +65,15 @@ type CacheEditArgs struct {
 Simple arithmetic tools for demonstration/testing.
 - **Tools**: `sum`, `sub`
 
+### Limits (`limits/`)
+Shared guardrail used by the tools and the agent callbacks.
+
+- **Implementation**: `limits/limits.go`
+- Resolves `config.ToolLimits` (built-in defaults, `.veg/limits.cue`, per-agent `limits`) and tracks per-invocation counters.
+- `CheckBatch` / `CheckItemOutput` bound a tool's own requests array and per-request output; a limit-exceeded result returns no content, only a guidance error.
+- `LimitToolCalls` (after-model callback) drops excess tool calls from a single model message before any of them run.
+- `GuardBatchArgs` / `GuardToolResult` (before/after-tool callbacks) apply the same bounds to tools that do not check themselves.
+
 ## Specialized Integrations
 
 ### [Browser](browser/AGENTS.md)

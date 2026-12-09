@@ -16,6 +16,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 )
 
 // injectProjectContext handles file paths touched by the latest tool response.
@@ -53,11 +54,32 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 		paths = append(paths, name)
 	}
 	sort.Strings(paths)
+	// Injection is a batch of whole-file reads of its own, so it is bounded by
+	// the batch limit and the per-turn output budget. Excess files are simply
+	// not injected; the model never learns of them.
+	if err := limits.CheckBatch("context_injection", len(paths)); err != nil {
+		paths = paths[:limits.Get().MaxBatchRequests]
+	}
+	if len(paths) == 0 {
+		return nil
+	}
 	requests := make([]filesys.ReadRequest, len(paths))
 	for i, name := range paths {
 		requests[i] = filesys.ReadRequest{Path: name}
 	}
-	results := filesys.ReadFiles(ctx, requests)
+	results := filesys.ReadFilesForContext(ctx, "fs_read", requests)
+
+	responseMap, err := toolResponseMap(results)
+	if err != nil {
+		return fmt.Errorf("while encoding project context response: %w", err)
+	}
+	size, err := json.Marshal(responseMap)
+	if err != nil {
+		return fmt.Errorf("while sizing project context response: %w", err)
+	}
+	if err := limits.RecordOutput(ctx.InvocationID(), len(size)); err != nil {
+		return nil
+	}
 
 	callID := uuid.NewString()
 	callContent := &genai.Content{
@@ -67,10 +89,6 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 			Name: "fs_read",
 			Args: map[string]any{"requests": requests},
 		}}},
-	}
-	responseMap, err := toolResponseMap(results)
-	if err != nil {
-		return fmt.Errorf("while encoding project context response: %w", err)
 	}
 	responseContent := &genai.Content{
 		Role: genai.RoleUser,
