@@ -24,6 +24,9 @@ type Config struct {
 	Defaults SessionDefaults   `json:"defaults"`
 	Presets  map[string]Preset `json:"presets"`
 
+	// Limits guards how much tool output may enter the context.
+	Limits ToolLimits `json:"limits"`
+
 	Models   map[string]Model   `json:"models"`
 	Agents   map[string]Agent   `json:"agents"`
 	Tools    map[string]Tool    `json:"tools"`
@@ -53,6 +56,9 @@ type Agent struct {
 	Mcp       []string `json:"mcp"`
 	SubAgents []string `json:"subagents"`
 
+	// Limits overrides the global limits for this agent.
+	Limits ToolLimits `json:"limits"`
+
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent
 	AutoLoadWorkdir bool   `json:"autoLoadWorkdir"`   // we need a way to say yay/nay to mounting the local dir, we don't need it for many queries
 	Environ         string `json:"environ,omitempty"` // what is the agent default, none means no container
@@ -60,6 +66,79 @@ type Agent struct {
 	// agent specific extra md files, eventually more?
 	AgentsMD map[string]string `json:"-"`
 	Project  ProjectConfig     `json:"-"`
+}
+
+// ToolLimits bounds how much a model can pull into the context at once.
+// Zero or unset means the default from DefaultToolLimits; a negative value
+// disables that limit.
+type ToolLimits struct {
+	// MaxToolCalls bounds the tool calls allowed in a single model message.
+	MaxToolCalls int `json:"maxToolCalls"`
+	// MaxBatchRequests bounds the requests array of any batch tool.
+	MaxBatchRequests int `json:"maxBatchRequests"`
+	// MaxOutputBytes bounds one request's output, per tool unless overridden.
+	MaxOutputBytes int `json:"maxOutputBytes"`
+	// MaxTurnOutputBytes bounds all tool output accumulated in one invocation.
+	MaxTurnOutputBytes int `json:"maxTurnOutputBytes"`
+	// MaxReadsPerTurn bounds full-file reads (no line range) per invocation.
+	MaxReadsPerTurn int `json:"maxReadsPerTurn"`
+	// OutputLimits overrides MaxOutputBytes per tool name.
+	OutputLimits map[string]int `json:"outputLimits"`
+	// Guidance replaces the default guidance returned with a withheld result.
+	Guidance string `json:"guidance"`
+}
+
+func DefaultToolLimits() ToolLimits {
+	return ToolLimits{
+		MaxToolCalls:       10,
+		MaxBatchRequests:   10,
+		MaxOutputBytes:     42000,
+		MaxTurnOutputBytes: 250000,
+		MaxReadsPerTurn:    10,
+		OutputLimits: map[string]int{
+			"fs_read": 120000,
+			"exec":    120000,
+		},
+	}
+}
+
+// MergeToolLimits layers override onto base, field by field. Zero means
+// unset and keeps base; a negative override is kept so it can disable a base
+// limit. outputLimits maps merge per key.
+func MergeToolLimits(base, override ToolLimits) ToolLimits {
+	over := func(v int) bool { return v != 0 }
+	out := base
+	if over(override.MaxToolCalls) {
+		out.MaxToolCalls = override.MaxToolCalls
+	}
+	if over(override.MaxBatchRequests) {
+		out.MaxBatchRequests = override.MaxBatchRequests
+	}
+	if over(override.MaxOutputBytes) {
+		out.MaxOutputBytes = override.MaxOutputBytes
+	}
+	if over(override.MaxTurnOutputBytes) {
+		out.MaxTurnOutputBytes = override.MaxTurnOutputBytes
+	}
+	if over(override.MaxReadsPerTurn) {
+		out.MaxReadsPerTurn = override.MaxReadsPerTurn
+	}
+	if len(override.OutputLimits) > 0 {
+		merged := make(map[string]int, len(out.OutputLimits)+len(override.OutputLimits))
+		for k, v := range out.OutputLimits {
+			merged[k] = v
+		}
+		for k, v := range override.OutputLimits {
+			if over(v) {
+				merged[k] = v
+			}
+		}
+		out.OutputLimits = merged
+	}
+	if override.Guidance != "" {
+		out.Guidance = override.Guidance
+	}
+	return out
 }
 
 type SessionDefaults struct {

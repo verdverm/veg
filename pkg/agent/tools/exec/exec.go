@@ -12,6 +12,7 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 )
 
 type ExecRequest struct {
@@ -91,6 +92,9 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 
 func Exec(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
+		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+			return ExecResults{}, err
+		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return ExecResults{}, err
@@ -127,6 +131,14 @@ func Exec(name, description string) (tool.Tool, error) {
 				Stdout:   result.Stdout,
 				Stderr:   result.Stderr,
 				Status:   status,
+			}
+			// A script that prints more than the limit gets its stdout dropped:
+			// the excess never reaches the context.
+			if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
+				results.Results[i].Stdout = ""
+				results.Results[i].Stderr = result.Stderr
+				results.Results[i].Status = "error"
+				results.Results[i].Error = err.Error()
 			}
 		}
 		return results, nil
