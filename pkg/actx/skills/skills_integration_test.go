@@ -15,13 +15,13 @@ func TestIntegrationSkills_ListSkillNames(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("expected at least 1 skill")
 	}
-	if names[0] != "gmd-wiki" {
-		t.Errorf("expected gmd-wiki, got %v", names)
+	if names[0] != "veg-wiki" {
+		t.Errorf("expected veg-wiki, got %v", names)
 	}
 }
 
 func TestIntegrationGetSkillContent_Found(t *testing.T) {
-	content, err := GetSkillContent("gmd-wiki")
+	content, err := GetSkillContent("veg-wiki")
 	if err != nil {
 		t.Fatalf("GetSkillContent error: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestIntegrationSkillInstalled_None(t *testing.T) {
 }
 
 func TestIntegrationSkillInstalled_UnknownHarness(t *testing.T) {
-	_, err := SkillInstalled("/tmp", true, "nonexistent", "gmd-wiki")
+	_, err := SkillInstalled("/tmp", true, "nonexistent", "veg-wiki")
 	if err == nil {
 		t.Error("expected error for unknown harness")
 	}

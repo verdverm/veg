@@ -12,14 +12,14 @@ func TestSkills_ListSkillNames(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("expected at least one skill")
 	}
-	if names[0] != "gmd-wiki" {
-		t.Errorf("expected gmd-wiki, got %v", names)
+	if names[0] != "veg-wiki" {
+		t.Errorf("expected veg-wiki, got %v", names)
 	}
 }
 
 func TestSkills_GetSkillContent(t *testing.T) {
 	t.Run("existing skill", func(t *testing.T) {
-		content, err := GetSkillContent("gmd-wiki")
+		content, err := GetSkillContent("veg-wiki")
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

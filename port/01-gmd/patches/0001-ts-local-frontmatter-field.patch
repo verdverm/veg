@@ -5,8 +5,8 @@
  )
  
 +// FrontmatterField declares a configured frontmatter field for the chunks schema.
-+// It replaces GMD's config.FrontmatterField so pkg/ts stays independent of the
-+// unified, #veg-backed wiki configuration.
++// It replaces the upstream config.FrontmatterField so pkg/ts stays independent of
++// the unified, #veg-backed wiki configuration.
 +// The Type field uses Typesense-compatible type names (string, string[], int32, float, bool).
 +type FrontmatterField struct {
 +	Type  string `json:"type"`
