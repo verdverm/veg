@@ -13,10 +13,6 @@ veg wiki status                    # see what's indexed
 
 For setup and quick start, see [setup](setup.md).
 
-Port status: this surface lands in phases. `veg context` / `veg actx` is live; `veg wiki`, `veg web`,
-and root `veg doctor` arrive with their phases. Commands listed below are the target surface, not all
-of them are wired yet.
-
 ## Configuration Reference
 
 Config is CUE, loaded by veg's existing runtime — no separate sentinel directory, no parallel config
@@ -59,7 +55,7 @@ Wiki: {
 }
 ```
 
-Provider/profile and agent sections are not part of this model — they were not ported.
+Provider/profile and agent sections are not part of this model.
 
 ### Chunking and pipeline settings
 
@@ -238,7 +234,7 @@ Boundaries that matter:
 - **Two Typesense collections.** `chunks` for search (with embeddings), `documents` for full-content
   retrieval. `group_by=collection,path` collapses to document level.
 - **Managed or external Typesense.** Image, version, ports, credentials, volumes, and managed-vs-
-  external policy are service configuration. No k8s/systemd/model-serving deployment files are ported.
+  external policy are service configuration.
 - **CUE config only.** No YAML. Canonical schemas in `schemas/`, not a second authoritative copy in Go
   embeds.
 - **Model-free, not LLM-free.** Text indexing, retrieval, cleanup, status, config, OKF validation,
@@ -254,7 +250,7 @@ than h5/h6. It accumulates text toward the target token count, then splits at th
 breakpoint within range. Overlap (default 15%) is prepended to the next chunk for continuity.
 Weights: h1=100, h2=90, h3=80, h4=70, h5=60, h6=50, code fences=10, newlines=1.
 
-## Dependencies (this port)
+## Dependencies
 
 | Module | Purpose |
 |---|---|
@@ -263,9 +259,6 @@ Weights: h1=100, h2=90, h3=80, h4=70, h5=60, h6=50, code fences=10, newlines=1.
 | `gopkg.in/yaml.v3` | frontmatter |
 | `github.com/yuin/goldmark` | markdown AST for chunking |
 | `cuelang.org/go` | config loading and validation |
-
-Upstream's old `google.golang.org/adk`, `google.golang.org/genai`, OAuth/Google auth, chat models,
-and upstream config/runtime/output packages are not dependencies here.
 
 ## Important Rules for AI Agents
 
