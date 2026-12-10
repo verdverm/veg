@@ -8,7 +8,7 @@ require (
 	charm.land/glamour/v2 v2.0.1
 	charm.land/lipgloss/v2 v2.1.1
 	cuelang.org/go v0.18.0
-	dagger.io/dagger v1.0.0-beta.30
+	dagger.io/dagger v1.0.0-beta.31
 	github.com/AlecAivazis/survey/v2 v2.3.7
 	github.com/BurntSushi/toml v1.6.0
 	github.com/adrg/xdg v0.5.3
