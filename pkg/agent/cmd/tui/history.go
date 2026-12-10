@@ -391,7 +391,11 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 			if response == nil {
 				*complete = false
 			}
-			blocks = append(blocks, borderedBlock(toolCallStyle, inner, formatToolMessage(m, funcStyle, call, response)))
+			// Subtract the box's own border (2) and padding (2) from the
+			// available inner width before wrapping: rendering the content at
+			// the full inner width makes the box 4 columns wider than the rail
+			// can hold, and the rail's wrap truncates the top edge.
+			blocks = append(blocks, borderedBlock(toolCallStyle, inner-4, formatToolMessage(m, funcStyle, call, response)))
 		}
 		if part.FunctionResponse != nil {
 			resp := part.FunctionResponse
