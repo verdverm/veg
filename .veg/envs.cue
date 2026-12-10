@@ -17,6 +17,7 @@ environs: {
 		@agentic(environ)
 		name:        "agent"
 		description: "optimized image for working on / with veg"
+		prompt:      "hello from the agent environ"
 		specValue:   root.ctr.agent
 	}
 
