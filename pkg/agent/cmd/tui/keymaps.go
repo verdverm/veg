@@ -100,8 +100,8 @@ var sessionsKeymapDefaults = listKeymap{
 		key.WithHelp("i", "info"),
 	),
 	load: key.NewBinding(
-		key.WithKeys("c"),
-		key.WithHelp("c", "chat"),
+		key.WithKeys("c", "enter"),
+		key.WithHelp("c/enter", "chat"),
 	),
 	refresh: key.NewBinding(
 		key.WithKeys("r"),
