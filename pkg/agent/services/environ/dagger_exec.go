@@ -54,7 +54,7 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		return resp, nil
 	}
 
-	_, working, err := le.LookupEnviron(envUri)
+	current, working, err := le.LookupEnviron(envUri)
 	if err != nil {
 		return resp, fmt.Errorf("while looking up environment(%s): %w", envUri, err)
 	}
@@ -97,6 +97,9 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		return resp, fmt.Errorf("exec batch: %w", err)
 	}
 	if !changed {
+		le.mx.Lock()
+		le.containers[current.Eid+":"+current.Tag] = working
+		le.mx.Unlock()
 		return resp, nil
 	}
 
