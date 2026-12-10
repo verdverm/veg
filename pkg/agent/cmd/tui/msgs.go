@@ -351,9 +351,8 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	if call.Name == "fs_write" {
 		extra = formatFSWriteCall(m, call.Args)
 	}
-	if response == nil {
-		extra = markToolPending(extra, m.processingMarker())
-	} else if m.toolVerbosity != toolVerbosityCompact {
+	extra = appendToolStatuses(extra, response, m.processingMarker())
+	if response != nil && m.toolVerbosity != toolVerbosityCompact {
 		output := formatToolResponse(response.Name, response.Response)
 		if m.toolVerbosity == toolVerbosityPreview {
 			output = previewToolOutput(output)
@@ -366,14 +365,31 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	return formatToolEntry(style, call.Name, extra)
 }
 
-func markToolPending(extra, marker string) string {
-	if first, rest, found := strings.Cut(extra, "\n"); found {
-		return first + " " + marker + "\n" + rest
+func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string) string {
+	statuses := []string{pending}
+	if response != nil {
+		statuses = nil
+		if results, ok := toolObjects(response.Response["results"]); ok {
+			for _, result := range results {
+				statuses = append(statuses, toolString(result["status"]))
+			}
+		}
+		if len(statuses) == 0 {
+			statuses = append(statuses, toolString(response.Response["status"]))
+		}
 	}
-	if extra != "" {
-		extra += " "
+
+	lines := strings.Split(extra, "\n")
+	for i := range lines {
+		status := statuses[0]
+		if i < len(statuses) {
+			status = statuses[i]
+		}
+		if status != "" {
+			lines[i] += " " + status
+		}
 	}
-	return extra + marker
+	return strings.Join(lines, "\n")
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {

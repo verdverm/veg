@@ -56,6 +56,13 @@ func batchTimeout(seconds int) time.Duration {
 func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults {
 	results := make([]ExecResult, 0, len(resp.Results))
 	for i, result := range resp.Results {
+		if result.Status == "running" {
+			results = append(results, ExecResult{
+				Index:  i,
+				Status: "interrupted",
+			})
+			continue
+		}
 		if result.Status != "ok" && result.Status != "error" {
 			results = append(results, ExecResult{
 				Index:  i,
