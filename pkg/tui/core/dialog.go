@@ -66,12 +66,6 @@ func (d *HelpDialog) View() tea.View {
 // Module.Routes or the composition root).
 func (s *Shell) RegisterDialog(spec DialogSpec) {
 	s.dialogs = append(s.dialogs, spec)
-	if spec.Key != "" {
-		if s.dialogKeyID == nil {
-			s.dialogKeyID = map[string]string{}
-		}
-		s.dialogKeyID[spec.Key] = spec.ID
-	}
 }
 
 // DialogSpecs returns the registered dialog specs (test convenience).

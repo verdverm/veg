@@ -32,6 +32,37 @@ func TestDialogToggle(t *testing.T) {
 	}
 }
 
+// TestDialogToggleRealEncodings covers how terminals actually report ctrl+?:
+// decoders vary between Code '?' with ctrl, and '/' with ShiftedCode '?' and
+// ctrl+shift.
+func TestDialogToggleRealEncodings(t *testing.T) {
+	variants := []tea.KeyPressMsg{
+		{Code: '?', Mod: tea.ModCtrl},
+		{Code: '/', ShiftedCode: '?', Mod: tea.ModCtrl | tea.ModShift},
+		{Code: '/', Text: "?", Mod: tea.ModCtrl | tea.ModShift},
+	}
+	for _, key := range variants {
+		s := newTestShell(t, "home")
+		_, _ = s.Update(key)
+		if s.OpenDialogID() != "help" {
+			t.Fatalf("open (%q): dialog = %q", key.String(), s.OpenDialogID())
+		}
+		_, _ = s.Update(key)
+		if s.OpenDialogID() != "" {
+			t.Fatalf("toggle (%q): dialog still open", key.String())
+		}
+	}
+}
+
+// TestBareQuestionMarkNotHelp: plain ? is typing, not help.
+func TestBareQuestionMarkNotHelp(t *testing.T) {
+	s := newTestShell(t, "home")
+	_, _ = s.Update(tea.KeyPressMsg{Code: '/', Text: "?", ShiftedCode: '?', Mod: tea.ModShift})
+	if s.OpenDialogID() != "" {
+		t.Errorf("bare ? opened dialog %q", s.OpenDialogID())
+	}
+}
+
 func TestDialogConsumeAll(t *testing.T) {
 	s, page := newMouseShell(t)
 	s.OpenDialog("help")

@@ -26,8 +26,6 @@ type Shell struct {
 	openDialog   Dialog
 	restoreFocus func()
 
-	dialogKeyID map[string]string // toggle key -> dialog ID
-
 	history    []string
 	future     []string
 	navigating bool // set while navigate() is replaying history
@@ -200,7 +198,9 @@ func (s *Shell) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case scopeForward:
 			_ = s.Forward()
 		case scopeOpenDialog:
-			s.OpenDialog(s.dialogKeyID[msg.String()])
+			if spec := s.dialogForKey(msg); spec != nil {
+				s.OpenDialog(spec.ID)
+			}
 			return s, nil
 		}
 		return s, s.updateActive(msg)
@@ -240,10 +240,8 @@ func (s *Shell) dialogKeyScope(msg tea.KeyPressMsg) keyScopeKind {
 		return scopeCloseDialog
 	}
 	// same-key re-press closes the open dialog (toggle gap fix)
-	for _, spec := range s.dialogs {
-		if spec.Key != "" && spec.Key == msg.String() && s.openDialog.ID() == spec.ID {
-			return scopeCloseDialog
-		}
+	if spec := s.dialogForKey(msg); spec != nil && spec.ID == s.openDialog.ID() {
+		return scopeCloseDialog
 	}
 	return scopeNone
 }
@@ -261,14 +259,50 @@ func (s *Shell) routeItems() []PaletteItem {
 	return items
 }
 
+// dialogForKey resolves a key press to a registered dialog by its toggle
+// key, matching the physical key rather than the printed string: terminals
+// report ctrl+? as ctrl+shift+/ or similar, so String() alone is unreliable.
+func (s *Shell) dialogForKey(msg tea.KeyPressMsg) *DialogSpec {
+	k := msg.Key()
+	for i := range s.dialogs {
+		spec := &s.dialogs[i]
+		if spec.Key == "" {
+			continue
+		}
+		if spec.Key == msg.String() || matchesQuestionMark(k, spec.Key) {
+			return spec
+		}
+	}
+	return nil
+}
+
+// matchesQuestionMark reports whether a key press and a spec key refer to
+// the same physical ? key. Terminal decoders vary: ctrl+? may arrive as
+// Code '?' with ModCtrl, or as '/' with ShiftedCode '?' plus ctrl and shift.
+func matchesQuestionMark(k tea.Key, specKey string) bool {
+	if specKey != "ctrl+?" && specKey != "?" {
+		return false
+	}
+	question := k.Code == '?' || k.ShiftedCode == '?' ||
+		(k.Code == '/' && k.Mod&tea.ModShift != 0) ||
+		(k.Code == '?' && k.Mod&tea.ModShift != 0 && k.Mod&tea.ModCtrl == 0)
+	if !question {
+		return false
+	}
+	switch specKey {
+	case "?":
+		return k.Mod&tea.ModCtrl == 0
+	default:
+		return k.Mod&tea.ModCtrl != 0
+	}
+}
+
 // keyScope implements the fixed input order: dialogs > focused editor >
 // page > global. Only explicitly editor-safe bindings precede the editor.
 func (s *Shell) keyScope(msg tea.KeyPressMsg) keyScopeKind {
 	// Help and the palette are safe everywhere.
-	for _, spec := range s.dialogs {
-		if spec.Key != "" && spec.Key == msg.String() {
-			return scopeOpenDialog
-		}
+	if s.dialogForKey(msg) != nil {
+		return scopeOpenDialog
 	}
 	switch msg.String() {
 	case "ctrl+c":
