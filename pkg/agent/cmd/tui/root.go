@@ -569,11 +569,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	// all remaining messages (TickMsg, WindowSizeMsg, ...) are forwarded to
 	// the current view so it can re-render, and tickCmd is returned so the
-	// periodic redraw loop keeps running
+	// periodic redraw loop keeps running.
+	//
+	// The alert model also sees every message: its activation alertMsg (from
+	// NewAlertCmd) and its internal tickMsg must reach Update here or the
+	// alert never goes active and never expires.
+	up, alertCmd := m.alerts.Update(msg)
+	if um, ok := up.(bubbleup.AlertModel); ok {
+		m.alerts = um
+	}
 	m.currDims()
 	_, cmd := m.curr.Update(msg)
 	dialogCmd := m.dialogs.update(msg)
-	return m, tea.Sequence(cmd, dialogCmd, mainCmd, tickCmd)
+	return m, tea.Sequence(cmd, dialogCmd, alertCmd, mainCmd, tickCmd)
 }
 
 func (m *Model) View() tea.View {

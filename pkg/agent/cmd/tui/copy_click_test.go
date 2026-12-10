@@ -103,7 +103,50 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 	}
 }
 
-// TestCopiedMsgTriggersAlert checks that a clipboard write surfaces both the
+// TestClickToAlertShowsUp drives the full chain the way the program loop
+// does: double click over a user message -> clipboard write cmd -> copiedMsg
+// -> root Update -> alert activation cmd -> root Update -> alert active and
+// painted in the rendered view.
+func TestClickToAlertShowsUp(t *testing.T) {
+	root, cm := renderChatFixture(t)
+	root.chat = cm
+	root.curr = cm
+	root.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
+
+	click := tea.MouseClickMsg(tea.Mouse{Button: tea.MouseLeft, X: 5, Y: 1})
+	cm.HandleMouse(chatLayerMessages, click, 5, 1)
+	cmd := cm.HandleMouse(chatLayerMessages, click, 5, 1)
+	if cmd == nil {
+		t.Fatal("double click produced no copy cmd")
+	}
+	msg := cmd()
+	if _, ok := msg.(copiedMsg); !ok {
+		t.Fatalf("copy cmd returned %#v, want copiedMsg", msg)
+	}
+
+	// copiedMsg routes through root Update exactly as bubbletea delivers it,
+	// then the alert cmd's message must land back in root Update: before the
+	// forwarding fix it fell through to the view and the alert never showed.
+	next, cmd := root.Update(msg)
+	root = next.(*Model)
+	if cmd == nil {
+		t.Fatal("copiedMsg produced no alert cmd")
+	}
+	alertMsg := cmd()
+
+	next, _ = root.Update(alertMsg)
+	root = next.(*Model)
+	if !root.alerts.HasActiveAlert() {
+		t.Fatal("alert did not activate after the click chain")
+	}
+
+	out := ansi.Strip(root.View().Content)
+	if !strings.Contains(out, "Copied!") {
+		t.Fatalf("rendered view missing the alert after the click:\n%s", out)
+	}
+}
+
+// TestCopiedMsgTriggersAlert checks that a clipboard write surfaces the
 // status message and a bubbleup info alert, which then goes active and
 // renders its overlay in the top right. Expiration timing is bubbleup's
 // contract (covered by the library's tick lifecycle tests); veg only needs
