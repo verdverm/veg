@@ -24,7 +24,7 @@ Copy manifest (source → destination), exact paths only:
 | `pkg/ts/client.go`, `schema.go`, `client_test.go`, `client_replay_test.go`, `client_integration_test.go` | `pkg/ts/` |
 | `pkg/ts/testserver/testserver.go` | `pkg/ts/testserver/` |
 | `pkg/ts/testdata/*.json` (16 tapes) | `pkg/ts/testdata/` |
-| `pkg/context/{agents,agentsmd,skills}` + embeds | `pkg/actx/` (package dir rename) |
+| `pkg/context/{agentsmd,skills}` + embeds | `pkg/actx/` (package dir rename; `pkg/context/agents` is not ported — the agent role-definition surface is a clear removal per the owner comments) |
 | `pkg/web/{config,provider,registry,errors,slug}.go` + `errors_test.go`, `registry_test.go` | `pkg/web/` |
 | `pkg/web/builders/builders.go` | `pkg/web/builders/` |
 | `pkg/web/persist/{persist.go,persist_test.go}` | `pkg/web/persist/` (Agent function dropped by patch 0005) |
@@ -44,8 +44,10 @@ Deliberate rewrites (not global string replacement):
   - `0001` local `FrontmatterField` in `pkg/ts` (decouples `ts.DiffSchemaFields` from GMD `pkg/config`).
   - `0002` skip `TestTape_FileWriteFailure` as root (mode-0555 not enforced for euid 0).
   - `0003` actx paths: project `.gmd/agents` → `.veg/agents`; global hardcoded `~/.config/gmd/agents` →
-    `os.UserConfigDir()/veg/agents` (veg convention).
-  - `0004` actx test expectations + root skip for the mode-0000 unreadable-file case.
+    `os.UserConfigDir()/veg/agents` (veg convention). REMOVED: `pkg/actx/agents` is not ported at all — the
+    agent role-definition surface is a clear removal in the owner comments ("agent, llm cmd and anything to
+    do with that").
+  - `0004` actx test expectations + root skip for the mode-0000 unreadable-file case. REMOVED with 0003.
   - `0005` web LLM removal: drops the fusion `Summarizer`/`Synthesize`/`dedupLLM`/`parseKeepIndices` surface
     and their tests, the persist `answer.md`/`Agent` function and its tests, and the LLM-dependent fusion
     integration tests. `fusion.Config` is `Dedup: heuristic|none` only (plan §3.1: deterministic merge, no
@@ -110,7 +112,7 @@ Two upstream test defects found and fixed in patches (failing at upstream 98d8c3
 
 - `client_replay_test.go` referenced `testdata/Replay_Demo.json`; the fixture is `replay_demo.json`
   (fixed mechanically — pure filename).
-- `TestTape_FileWriteFailure` and the agents `unreadable file` subtest assume non-root; skipped at euid 0.
+- `TestTape_FileWriteFailure` assumes non-root; skipped at euid 0.
 
 Dependency notes:
 

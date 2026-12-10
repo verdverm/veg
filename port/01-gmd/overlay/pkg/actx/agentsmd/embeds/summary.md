@@ -62,8 +62,6 @@ Credentials come from the environment (`EXA_API_KEY`, `TAVILY_API_KEY`, `CLOUDFL
 
 - `agentsmd` — AGENTS.md reference content at four detail levels
 - `skills` — skill templates, installed explicitly to harness discovery paths
-- `agents` — agent role definitions, read from `.veg/agents/` (project) or
-  `<UserConfigDir>/veg/agents/` (global)
 
 Read-only commands never write. Only `install` and `uninstall` touch user directories, and both are
 explicit.

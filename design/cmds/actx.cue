@@ -6,7 +6,7 @@ ActxCommand: schema.Command & {
 	Name:  "actx"
 	Usage: "actx"
 	Short: "manage agent context"
-	Long:  "Manage AGENTS.md reference documents, agent skill templates, and agent role definitions."
+	Long:  "Manage AGENTS.md reference documents and agent skill templates."
 
 	OmitRun: true
 
@@ -60,23 +60,6 @@ ActxCommand: schema.Command & {
 		Usage: "show <name>"
 		Short: "output the full content of a context item"
 		Long:  Short
-	}, {
-		Name:    "agents"
-		Usage:   "agents"
-		Short:   "view agent role definitions"
-		Long:    Short
-		OmitRun: true
-		Commands: [{
-			Name:  "list"
-			Usage: "list"
-			Short: "list agent role definitions"
-			Long:  Short
-		}, {
-			Name:  "show"
-			Usage: "show <name>"
-			Short: "output an agent role definition"
-			Long:  Short
-		}]
 	}, {
 		Name:    "agentsmd"
 		Usage:   "agentsmd"

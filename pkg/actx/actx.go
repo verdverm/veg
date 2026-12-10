@@ -4,10 +4,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strings"
 
-	"github.com/verdverm/veg/pkg/actx/agents"
 	"github.com/verdverm/veg/pkg/actx/agentsmd"
 	"github.com/verdverm/veg/pkg/actx/skills"
 	"github.com/verdverm/veg/pkg/cuetils"
@@ -28,49 +26,6 @@ func Scope(global bool) (baseDir string, isGlobal bool, err error) {
 	return baseDir, false, nil
 }
 
-func ListAgents(w io.Writer, global bool) error {
-	baseDir, isGlobal, err := Scope(global)
-	if err != nil {
-		return err
-	}
-	names, err := agents.ListAgents(isGlobal, baseDir)
-	if err != nil {
-		return err
-	}
-	if len(names) == 0 {
-		_, err = fmt.Fprintln(w, "No agent role definitions found.")
-		return err
-	}
-	for _, name := range names {
-		fmt.Fprintf(w, "  %s\n", name)
-	}
-	return nil
-}
-
-func ShowAgent(w io.Writer, name string, global bool) error {
-	baseDir, isGlobal, err := Scope(global)
-	if err != nil {
-		return err
-	}
-	return writeAgent(w, name, isGlobal, baseDir)
-}
-
-func writeAgent(w io.Writer, name string, global bool, baseDir string) error {
-	files, err := agents.ShowAgent(name, global, baseDir)
-	if err != nil {
-		return err
-	}
-	names := make([]string, 0, len(files))
-	for name := range files {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		fmt.Fprintf(w, "=== %s ===\n%s\n", name, files[name])
-	}
-	return nil
-}
-
 func List(w io.Writer, global bool) error {
 	valid, err := agentsmd.ValidNames()
 	if err != nil {
@@ -88,23 +43,6 @@ func List(w io.Writer, global bool) error {
 	fmt.Fprintln(w, "\nSkills:")
 	for _, name := range names {
 		fmt.Fprintf(w, "  skills/%s\n", name)
-	}
-
-	baseDir, isGlobal, err := Scope(global)
-	if err != nil {
-		return err
-	}
-	agentNames, err := agents.ListAgents(isGlobal, baseDir)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(w, "\nAgent role definitions:")
-	if len(agentNames) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		for _, name := range agentNames {
-			fmt.Fprintf(w, "  agents/%s\n", name)
-		}
 	}
 	return nil
 }
@@ -129,19 +67,6 @@ func Show(w io.Writer, name string, global bool) error {
 			matches = append(matches, "skills/"+item)
 		}
 	}
-	baseDir, isGlobal, err := Scope(global)
-	if err != nil {
-		return err
-	}
-	agentNames, err := agents.ListAgents(isGlobal, baseDir)
-	if err != nil {
-		return err
-	}
-	for _, item := range agentNames {
-		if item == name {
-			matches = append(matches, "agents/"+item)
-		}
-	}
 	if len(matches) > 1 {
 		return fmt.Errorf("ambiguous name %q matches: %s\nUse category subcommand to disambiguate", name, strings.Join(matches, ", "))
 	}
@@ -161,9 +86,8 @@ func Show(w io.Writer, name string, global bool) error {
 			fmt.Fprintln(w, content)
 		}
 		return err
-	default:
-		return writeAgent(w, name, isGlobal, baseDir)
 	}
+	return nil
 }
 
 func Status(w io.Writer, global bool) error {
@@ -215,18 +139,6 @@ func Status(w io.Writer, global bool) error {
 			mark = "detected"
 		}
 		fmt.Fprintf(w, "  %s:  %s\n", harness, mark)
-	}
-	agentNames, err := agents.ListAgents(isGlobal, baseDir)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintln(w, "\nAgent role definitions:")
-	if len(agentNames) == 0 {
-		fmt.Fprintln(w, "  (none)")
-	} else {
-		for _, name := range agentNames {
-			fmt.Fprintf(w, "  %s\n", name)
-		}
 	}
 	return nil
 }
