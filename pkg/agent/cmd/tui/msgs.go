@@ -258,21 +258,20 @@ func toolCallEntryCount(call *genai.FunctionCall) int {
 }
 
 // toolStatusToken is the leading marker for a call: the pending spinner while
-// the call is open, the settled response status otherwise (mirroring the
-// event info line's check-when-complete). It renders in the indent in front
-// of the tool name, before the bar.
+// the call is open, a check when it settles, or a cross when it failed. Raw
+// status strings ("ok", "running") never render: the glyph carries the state.
 func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
 	if nEntries > 1 {
 		statuses := make([]string, nEntries)
 		for i := range statuses {
 			if response != nil {
 				if results, ok := toolObjects(response.Response["results"]); ok && i < len(results) {
-					statuses[i] = toolString(results[i]["status"])
+					statuses[i] = toolResultMarker(results[i])
 				}
 				continue
 			}
 			if progress != nil && progress[i] != "" {
-				statuses[i] = progress[i]
+				statuses[i] = toolProgressMarker(progress[i], pending)
 				continue
 			}
 			statuses[i] = pending
@@ -281,12 +280,36 @@ func toolStatusToken(response *genai.FunctionResponse, pending string, progress 
 	}
 
 	if response != nil {
-		return iconCheck
+		return toolResultMarker(response.Response)
 	}
 	if progress != nil && progress[0] != "" {
-		return progress[0]
+		return toolProgressMarker(progress[0], pending)
 	}
 	return pending
+}
+
+// toolProgressMarker maps a live progress status to its glyph: spinner while
+// running, cross on failure. Progress strings never render raw.
+func toolProgressMarker(status, pending string) string {
+	if s := strings.ToLower(status); strings.Contains(s, "fail") || strings.Contains(s, "error") {
+		return iconCross
+	}
+	return pending
+}
+
+// toolResultMarker maps a settled result to its glyph: a cross for a failed
+// status or nonzero exit code, a check otherwise.
+func toolResultMarker(result map[string]any) string {
+	if s := toolString(result["status"]); s != "" && s != "ok" && s != "success" {
+		return iconCross
+	}
+	if code, ok := toolNumber(result["exitCode"]); ok && code != 0 {
+		return iconCross
+	}
+	if toolString(result["error"]) != "" {
+		return iconCross
+	}
+	return iconCheck
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {
@@ -301,17 +324,16 @@ func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *gena
 }
 
 func toolEntryIndent(name string) string {
-	return strings.Repeat(" ", len("  ┃"+name+": "))
+	return strings.Repeat(" ", len("┃"+name+": "))
 }
 
-// formatToolEntry renders one entry with the status marker in the indent in
-// front of the bar: "  ⣾ ┃name: extra" pending, "    ┃name: extra" settled
-// (the check glyph occupies the same slot as the spinner). Every entry
-// carries the same leading slot.
+// formatToolEntry renders one entry with the marker leading: "⣾ ┃name:
+// extra" pending, "┐ ┃name: extra" settled. No indent: the marker occupies the
+// first columns and the bar follows it.
 func formatToolEntry(style lipgloss.Style, name, extra, marker string) string {
-	prefix := "  "
+	prefix := ""
 	if marker != "" {
-		prefix += marker + " "
+		prefix = marker + " "
 	}
 	if extra == "" {
 		return fmt.Sprintf("%s%s\n", prefix, style.Render("┃"+name))

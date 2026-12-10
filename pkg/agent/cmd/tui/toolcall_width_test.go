@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"google.golang.org/genai"
 )
 
@@ -33,9 +34,14 @@ func TestRenderToolCallBoxFitsRail(t *testing.T) {
 
 	// The long script must wrap across lines inside the box, not be dropped:
 	// lipgloss Wrap only breaks on spaces and discarded the backtick-quoted
-	// token whole.
-	joined := strings.Join(lines, "\n")
-	if !strings.Contains(joined, "done") {
-		t.Fatalf("renderMessages() truncated the wrapped script tail:\n%s", joined)
+	// token whole. Soft wrapping may split words across lines and every line
+	// carries border/style noise, so compare stripped, whitespace-free content.
+	var plain strings.Builder
+	for _, line := range lines {
+		stripped := strings.NewReplacer(" ", "", "│", "", "╭", "", "╮", "", "╰", "", "╯", "").Replace(ansi.Strip(line))
+		plain.WriteString(stripped)
+	}
+	if !strings.Contains(plain.String(), "done") {
+		t.Fatalf("renderMessages() truncated the wrapped script tail:\n%s", plain.String())
 	}
 }

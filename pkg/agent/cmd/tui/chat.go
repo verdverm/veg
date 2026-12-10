@@ -58,6 +58,7 @@ const (
 	iconDB     = ""
 	iconClock  = ""
 	iconHost   = "󰋜"
+	iconCross  = ""
 )
 
 const (
