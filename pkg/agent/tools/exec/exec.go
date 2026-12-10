@@ -56,21 +56,31 @@ func batchTimeout(seconds int) time.Duration {
 func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults {
 	results := make([]ExecResult, 0, len(resp.Results))
 	for i, result := range resp.Results {
-		status := "ok"
-		if result.ExitCode != 0 {
-			status = "error"
+		if result.Status == environ.StatusRunning {
+			results = append(results, ExecResult{
+				Index:  i,
+				Status: environ.StatusInterrupted,
+			})
+			continue
+		}
+		if result.Status != environ.StatusOK && result.Status != environ.StatusError {
+			results = append(results, ExecResult{
+				Index:  i,
+				Status: environ.StatusNotRun,
+			})
+			continue
 		}
 		results = append(results, ExecResult{
 			Index:    i,
 			ExitCode: result.ExitCode,
 			Stdout:   result.Stdout,
 			Stderr:   result.Stderr,
-			Status:   status,
+			Status:   result.Status,
 		})
 	}
 	return ExecResults{
 		Results: results,
-		Status:  "interrupted",
+		Status:  environ.StatusInterrupted,
 		Error:   fmt.Sprintf("exec was interrupted: %v", cause),
 	}
 }
@@ -90,7 +100,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	return currStr, nil
 }
 
-func Exec(name, description string) (tool.Tool, error) {
+func Exec(name, description string, progress func(string, int, int, string)) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
 		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
@@ -106,7 +116,35 @@ func Exec(name, description string) (tool.Tool, error) {
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
 
-		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
+		callID := ctx.FunctionCallID()
+		emit := func(index, total int, status string) {
+			if progress != nil {
+				progress(callID, index, total, status)
+			}
+		}
+
+		// Seed every script as pending so a long batch shows its full shape
+		// before any script finishes.
+		if progress != nil {
+			for i := range scripts {
+				emit(i, len(scripts), environ.StatusNotRun)
+			}
+		}
+
+		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts, func(index int, status string) {
+			emit(index, len(scripts), status)
+		})
+		if progress != nil {
+			for i, result := range resp.Results {
+				status := result.Status
+				if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+					if status == environ.StatusRunning || status == environ.StatusNotRun {
+						status = environ.StatusInterrupted
+					}
+				}
+				emit(i, len(resp.Results), status)
+			}
+		}
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			// currEnv is deliberately left alone: an aborted batch never
 			// published a version, so the session keeps its last good state.
@@ -121,9 +159,12 @@ func Exec(name, description string) (tool.Tool, error) {
 
 		results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 		for i, result := range resp.Results {
-			status := "ok"
-			if result.ExitCode != 0 {
-				status = "error"
+			status := result.Status
+			if status == "" {
+				status = environ.StatusOK
+				if result.ExitCode != 0 {
+					status = environ.StatusError
+				}
 			}
 			results.Results[i] = ExecResult{
 				Index:    i,
@@ -137,7 +178,7 @@ func Exec(name, description string) (tool.Tool, error) {
 			if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
 				results.Results[i].Stdout = ""
 				results.Results[i].Stderr = result.Stderr
-				results.Results[i].Status = "error"
+				results.Results[i].Status = environ.StatusError
 				results.Results[i].Error = err.Error()
 			}
 		}

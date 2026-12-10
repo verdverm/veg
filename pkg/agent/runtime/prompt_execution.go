@@ -112,6 +112,7 @@ func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, p
 	if err != nil {
 		return nil, nil, err
 	}
+	prepared.Session.OnActivity = payload.OnActivity
 	a, err := agents.BuildAgentWithSystemPrompt(prepared.Config, prepared.AgentName, prepared.ModelName, r.Models, nil, prepared.SystemPrompt, prepared.Session)
 	if err != nil {
 		return nil, nil, fmt.Errorf("build agent %q: %w", prepared.AgentName, err)

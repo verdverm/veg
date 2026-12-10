@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
 	"github.com/atotto/clipboard"
+	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
 	rootconfig "github.com/verdverm/veg/pkg/config"
 )
@@ -31,7 +32,8 @@ type chatModel struct {
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
-	activity string
+	activity     string
+	toolProgress map[string]map[int]string
 
 	// in-app drag selection over the history viewport
 	sel viewportSelection
@@ -242,6 +244,19 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case activityMsg:
+		if msg.Stage == agents.StageExec {
+			if m.toolProgress == nil {
+				m.toolProgress = make(map[string]map[int]string)
+			}
+			if m.toolProgress[msg.CallID] == nil {
+				m.toolProgress[msg.CallID] = make(map[int]string)
+			}
+			m.toolProgress[msg.CallID][msg.Index] = msg.Status
+			// Route through renderMessagesTo so progress updates keep the same
+			// follow-bottom pinning (and selection handling) as streaming.
+			m.renderMessagesTo()
+			return m, nil
+		}
 		// session activity update (env setup, context loading, ...), shown
 		// as a status line. Separate from sessionUpdatesMsg streaming: this
 		// never touches the message viewport.
@@ -249,6 +264,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
+		} else if msg.Status == agents.StatusCreate {
+			m.activity = activityStyle.Render(m.root.processingMarker() + " " + msg.Message)
 		} else {
 			m.activity = activityStyle.Render("… " + msg.Message)
 		}
@@ -670,6 +687,19 @@ func (m *chatModel) renderChatStatus() string {
 	}
 	if m.root.sessionProcessing() {
 		shortStatus = "running"
+		if last := m.root.sessionLastEvent; last != nil && last.Content != nil {
+			shortStatus = "replying"
+			for _, part := range last.Content.Parts {
+				if part == nil {
+					continue
+				}
+				if part.FunctionCall != nil {
+					shortStatus = "tooling"
+				} else if part.Thought {
+					shortStatus = "thinking"
+				}
+			}
+		}
 		statusStyle = infoStatusRunStyle
 		statusMarker = m.root.processingMarker()
 	}

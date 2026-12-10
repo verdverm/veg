@@ -119,6 +119,9 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 		s.ActivityChan = make(chan agents.Activity, 16)
 		emit := func(stage, msg string, done bool, err error) {
 			activity := agents.Activity{Stage: stage, Message: msg, Done: done, Err: err}
+			if !done && stage == "environ" {
+				activity.Status = agents.StatusCreate
+			}
 			s.Emit(activity)
 			if p.OnActivity != nil {
 				p.OnActivity(activity)
