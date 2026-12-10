@@ -8,7 +8,7 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var actxLong = `Manage AGENTS.md reference documents, agent skill templates, and agent role definitions.`
+var actxLong = `Manage AGENTS.md reference documents and agent skill templates.`
 
 func init() {
 
@@ -62,7 +62,6 @@ func init() {
 	ActxCmd.AddCommand(cmdactx.UninstallCmd)
 	ActxCmd.AddCommand(cmdactx.ListCmd)
 	ActxCmd.AddCommand(cmdactx.ShowCmd)
-	ActxCmd.AddCommand(cmdactx.AgentsCmd)
 	ActxCmd.AddCommand(cmdactx.AgentsmdCmd)
 	ActxCmd.AddCommand(cmdactx.SkillsCmd)
 
