@@ -107,13 +107,11 @@ func TestRenderMessagesPairsCallAndResponse(t *testing.T) {
 	}
 
 	msgs := renderMessages(testRenderModel(events, toolVerbosityFull, thoughtVerbosityLine))
-	if len(msgs) != 1 {
-		t.Fatalf("renderMessages() returned %d messages, want 1", len(msgs))
-	}
-	if !strings.Contains(msgs[0], "printf hello") || !strings.Contains(msgs[0], "hello") {
+	joined := strings.Join(msgs, "\n")
+	if !strings.Contains(joined, "printf hello") || !strings.Contains(joined, "hello") {
 		t.Fatalf("renderMessages() did not include call and response")
 	}
-	if strings.Contains(msgs[0], "...") {
+	if strings.Contains(joined, "…") || strings.Contains(joined, iconCheck) && strings.Contains(joined, "pending") {
 		t.Fatalf("renderMessages() rendered a completed call as pending")
 	}
 }
@@ -127,7 +125,8 @@ func TestRenderMessagesLeavesPendingCallVisible(t *testing.T) {
 	}}
 
 	msgs := renderMessages(testRenderModel(events, toolVerbosityCompact, thoughtVerbosityLine))
-	if len(msgs) != 1 || !strings.Contains(msgs[0], "README.md") || strings.Contains(msgs[0], iconCheck) {
+	joined := strings.Join(msgs, "\n")
+	if !strings.Contains(joined, "README.md") || strings.Contains(joined, iconCheck) {
 		t.Fatalf("renderMessages() did not render the pending call as incomplete")
 	}
 }

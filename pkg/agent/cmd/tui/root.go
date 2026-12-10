@@ -79,10 +79,15 @@ type Model struct {
 	err error
 
 	// session bookkeeping
-	toolVerbosity       toolVerbosity
-	thoughtVerbosity    thoughtVerbosity
-	streamingEvents     map[string]*session.Event
-	streamingOrder      []string
+	toolVerbosity    toolVerbosity
+	thoughtVerbosity thoughtVerbosity
+	streamingEvents  map[string]*session.Event
+	streamingOrder   []string
+
+	// Retained history components from the last render, reused by signature so
+	// settled messages are not re-rendered on every stream batch or frame.
+	components []*component
+
 	currSid             string
 	currSessTitle       string
 	session             session.Session
@@ -726,6 +731,7 @@ func (m *Model) clearSession() {
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
+	m.components = nil
 	m.clearStreamEvents()
 	m.refreshSessionStats()
 

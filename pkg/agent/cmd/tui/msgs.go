@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"google.golang.org/adk/v2/session"
@@ -15,6 +14,9 @@ import (
 
 var toolInfoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
 var thoughtStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+
+// funcStyle colors tool entries, which render inside a turn's rail.
+var funcStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 
 type toolVerbosity int
 
@@ -38,139 +40,6 @@ const (
 
 func (v thoughtVerbosity) next() thoughtVerbosity {
 	return (v + 1) % 3
-}
-
-func renderMessages(m *Model) []string {
-	events := m.chatEvents()
-	userStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-	agentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	funcStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	glam, _ := glamour.NewTermRenderer(
-		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(m.subwidth),
-	)
-
-	calls := make(map[string]*genai.FunctionCall)
-	responses := make(map[string]*genai.FunctionResponse)
-	for _, evt := range events {
-		if evt.Content == nil {
-			continue
-		}
-		for _, part := range evt.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.FunctionCall != nil && part.FunctionCall.ID != "" {
-				calls[part.FunctionCall.ID] = part.FunctionCall
-			}
-			if part.FunctionResponse != nil && part.FunctionResponse.ID != "" {
-				responses[part.FunctionResponse.ID] = part.FunctionResponse
-			}
-		}
-	}
-
-	msgs := make([]string, 0, len(events))
-	turns := completedTurns(m, events)
-	turnOfEvent := make(map[int]int)
-	for ti, tr := range turns {
-		for i := tr.promptIdx + 1; i <= tr.endIdx; i++ {
-			turnOfEvent[i] = ti
-		}
-	}
-	lastTurnMsg := make(map[int]int)
-	for i, evt := range events {
-		pos := fmt.Sprintf("[%d]", i)
-		complete := !evt.Partial
-
-		var author, body string
-		if evt.Author == "user" {
-			author = userStyle.Render(evt.Author)
-		} else {
-			author = agentStyle.Render(evt.Author)
-		}
-		if evt.Content == nil {
-			continue
-		}
-		for _, part := range evt.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.Thought && part.Text != "" {
-				body += formatThoughtMessage(m, part.Text, evt.Partial)
-			} else if part.Text != "" {
-				out, err := glam.Render(part.Text)
-				if err != nil {
-					body += part.Text + "\n"
-				} else {
-					body += out + "\n"
-				}
-			}
-			if part.FunctionCall != nil {
-				r := part.FunctionCall
-				response := responses[r.ID]
-				if response == nil {
-					complete = false
-				}
-				body += formatToolMessage(m, funcStyle, r, response)
-			}
-			if part.FunctionResponse != nil {
-				r := part.FunctionResponse
-				// Only an ID match hides a call's entry. Name matching would let
-				// one response of a repeated tool (e.g. several exec calls) drop
-				// entries for the others and swallow genuine orphan responses.
-				if calls[r.ID] != nil {
-					continue
-				}
-				body += formatStandaloneToolResponse(m, funcStyle, r)
-			}
-		}
-		body = strings.TrimSuffix(body, "\n")
-		if body == "" {
-			continue
-		}
-
-		messageInfo := ""
-		if evt.Author != "user" {
-			messageInfo = formatAgentMessageInfo(m, events, i, complete)
-		}
-		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
-		if messageInfo != "" {
-			msg += "\n  " + messageInfo + "\n\n"
-		}
-		msgs = append(msgs, msg)
-		// Track the last rendered agent message per turn; the turn summary
-		// attaches there. Events skipped above (empty body) must not anchor it.
-		if ti, ok := turnOfEvent[i]; ok && evt.Author != "user" {
-			lastTurnMsg[ti] = len(msgs) - 1
-		}
-	}
-
-	for ti, tr := range turns {
-		pos, ok := lastTurnMsg[ti]
-		if !ok {
-			continue
-		}
-		line := m.turnInfoLine(events, tr)
-		if line != "" {
-			line = infoTurnStatsStyle.Render(line)
-		}
-		// The cost glyph and amount share the cost color, as they do in the
-		// session info area.
-		if cost, ok := m.turnCost(eventID(events, tr.lastAgentIdx)); ok {
-			costSeg := infoCostStyle.Render("$" + cost)
-			if line == "" {
-				line = costSeg
-			} else {
-				line += " · " + costSeg
-			}
-		}
-		if line == "" {
-			continue
-		}
-		msgs[pos] = strings.TrimSuffix(msgs[pos], "\n\n") + "\n  " + line + "\n\n"
-	}
-
-	return msgs
 }
 
 // turnCost previously priced a turn during rendering. Turns are priced in

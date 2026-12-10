@@ -1,0 +1,368 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	"charm.land/glamour/v2"
+	"charm.land/lipgloss/v2"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
+)
+
+// History renders as components rather than one concatenated string.
+// Each component owns its layout and width, so no caller has to hand-indent
+// another component's output, and only components whose inputs changed
+// re-render.
+//
+// Components mirror the shape of the session data. A user prompt event is one
+// component. The agent output that answers it, plus the tool responses that
+// complete it (which the ADK records with the user author), is the next.
+// Components are retained across renders and keyed by signature, so the frame
+// clock and every stream batch stop re-rendering settled history.
+
+// userBorderStyle boxes user prompts. The full border is what separates a
+// request from the agent output that follows it.
+var userBorderStyle = lipgloss.NewStyle().
+	Border(lipgloss.RoundedBorder()).
+	BorderForeground(lipgloss.Color("4")).
+	Padding(0, 1)
+
+// agentRailStyle marks agent output with a left rule only. A second full box
+// would read as another request.
+var agentRailStyle = lipgloss.NewStyle().
+	Border(lipgloss.NormalBorder(), false, false, false, true).
+	BorderForeground(lipgloss.Color("2")).
+	Padding(0, 1)
+
+// component is one rendered block of history: a user prompt, or a run of
+// events answering it.
+type component struct {
+	kind   componentKind
+	events []componentEvent
+
+	// summary is the per-turn git/stats/cost line. It is session-level data
+	// and is attached to the agent component it describes.
+	summary string
+
+	// signature condenses everything the output depends on. rendered records
+	// the signature the cached lines were built from.
+	signature string
+	rendered  string
+	width     int
+	lines     []string
+}
+
+type componentKind int
+
+const (
+	componentUser componentKind = iota
+	componentAgent
+)
+
+// componentEvent is an event with its index in the full session history.
+// Message info walks prior events for the environment and turn counters, so
+// the global index has to travel with the event.
+type componentEvent struct {
+	event *session.Event
+	index int
+}
+
+// renderMessages returns viewport content lines for the current session.
+// The full event slice is threaded through rendering because per-message info
+// is computed against complete history, not a component's slice.
+func renderMessages(m *Model) []string {
+	events := m.chatEvents()
+	components := groupComponents(m, events)
+	m.components = components
+
+	lines := make([]string, 0, len(events))
+	for _, c := range components {
+		lines = append(lines, c.render(m, events, m.subwidth)...)
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+// groupComponents segments history into user and agent components, reusing the
+// previous render's components by signature, and attaches turn summaries.
+func groupComponents(m *Model, events []*session.Event) []*component {
+	previous := make(map[string]*component, len(m.components))
+	for _, c := range m.components {
+		previous[c.signature] = c
+	}
+
+	components := make([]*component, 0, len(events))
+	// add builds a component over events [from, to], reusing a cached one when
+	// the signature matches. A zero-length range renders nothing.
+	add := func(kind componentKind, from, to int) {
+		if from > to {
+			return
+		}
+		c := &component{kind: kind}
+		for i := from; i <= to && i < len(events); i++ {
+			c.events = append(c.events, componentEvent{event: events[i], index: i})
+		}
+		if len(c.events) == 0 {
+			return
+		}
+		c.signature = c.sign(m)
+		if cached, ok := previous[c.signature]; ok {
+			c = cached
+		}
+		components = append(components, c)
+	}
+
+	start := 0
+	for i, evt := range events {
+		if !isPromptEvent(evt) {
+			continue
+		}
+		add(componentAgent, start, i-1)
+		add(componentUser, i, i)
+		start = i + 1
+	}
+	add(componentAgent, start, len(events)-1)
+
+	// A turn summary describes the agent output, so it lands on the agent
+	// component containing the turn's last agent event.
+	for _, tr := range completedTurns(m, events) {
+		line := m.turnInfoLine(events, tr)
+		cost, hasCost := m.turnCost(eventID(events, tr.lastAgentIdx))
+		if line == "" && !hasCost {
+			continue
+		}
+		target := agentComponentFor(components, tr.lastAgentIdx)
+		if target == nil {
+			continue
+		}
+		if line == "" {
+			line = infoCostStyle.Render("$" + cost)
+		} else {
+			line = infoTurnStatsStyle.Render(line)
+			if hasCost {
+				line += " · " + infoCostStyle.Render("$"+cost)
+			}
+		}
+		if target.summary == line {
+			continue
+		}
+		// Attaching the summary changes the output, so the cached lines behind
+		// the old signature no longer describe this component.
+		target.summary = line
+		target.signature = target.sign(m)
+	}
+	return components
+}
+
+// agentComponentFor returns the agent component containing the given event.
+func agentComponentFor(components []*component, index int) *component {
+	for _, c := range components {
+		if c.kind != componentAgent || len(c.events) == 0 {
+			continue
+		}
+		if index >= c.events[0].index && index <= c.events[len(c.events)-1].index {
+			return c
+		}
+	}
+	return nil
+}
+
+// sign folds everything the output depends on into one comparable string.
+// Verbosity and processing state are model-level and change output without
+// changing events, so they belong in it.
+func (c *component) sign(m *Model) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d|%d|%d|%d|", c.kind, m.toolVerbosity, m.thoughtVerbosity, m.subwidth)
+	if m.sessionProcessing() {
+		b.WriteString("p|")
+	}
+	for _, ce := range c.events {
+		parts := 0
+		partial := false
+		if ce.event != nil {
+			partial = ce.event.Partial
+			if ce.event.Content != nil {
+				parts = len(ce.event.Content.Parts)
+			}
+		}
+		fmt.Fprintf(&b, "%s:%d:%d:%t|", eventKey(ce.event), ce.index, parts, partial)
+	}
+	return b.String()
+}
+
+// eventKey prefers the event ID, which is stable across stream batches.
+func eventKey(evt *session.Event) string {
+	if evt == nil {
+		return "nil"
+	}
+	if evt.ID != "" {
+		return evt.ID
+	}
+	return fmt.Sprintf("%d", evt.Timestamp.UnixNano())
+}
+
+// render returns the component's lines, re-rendering only when the width or
+// the signature changed.
+func (c *component) render(m *Model, events []*session.Event, width int) []string {
+	if width <= 0 {
+		return nil
+	}
+	if c.lines != nil && c.width == width && c.rendered == c.signature {
+		return c.lines
+	}
+
+	var lines []string
+	switch c.kind {
+	case componentUser:
+		lines = renderUserTurn(c, width)
+	default:
+		lines = renderAgentTurn(m, c, events, width)
+	}
+	if c.summary != "" {
+		lines = append(lines, "  "+c.summary)
+	}
+	c.width = width
+	c.rendered = c.signature
+	c.lines = lines
+	return lines
+}
+
+// renderUserTurn renders a user prompt as a bordered box.
+func renderUserTurn(c *component, width int) []string {
+	// border (2) + horizontal padding (2)
+	inner := max(1, width-4)
+
+	styled := lipgloss.NewStyle().
+		Foreground(lipgloss.Color("4")).
+		MaxWidth(inner).
+		Render(promptText(c.events[0].event))
+
+	box := userBorderStyle.Width(inner + 2).Render(styled)
+	return strings.Split(box, "\n")
+}
+
+// renderAgentTurn renders a run of events under one left rail. Tool calls and
+// the responses that complete them share an entry, so the run reads as one
+// component instead of an alternating column of authors.
+func renderAgentTurn(m *Model, c *component, events []*session.Event, width int) []string {
+	// rail (1) + horizontal padding (2)
+	inner := max(1, width-3)
+
+	calls, responses := toolIndex(c)
+	glam, err := glamour.NewTermRenderer(
+		glamour.WithStylePath("dark"),
+		glamour.WithWordWrap(inner),
+	)
+	if err != nil {
+		glam = nil
+	}
+
+	var lines []string
+	for _, ce := range c.events {
+		evt := ce.event
+		if evt == nil || evt.Content == nil {
+			continue
+		}
+		complete := !evt.Partial
+
+		var body []string
+		for _, part := range evt.Content.Parts {
+			if part == nil {
+				continue
+			}
+			if part.Thought && part.Text != "" {
+				body = append(body, splitBlock(formatThoughtMessage(m, part.Text, evt.Partial))...)
+			} else if part.Text != "" {
+				body = append(body, renderMarkdown(glam, part.Text)...)
+			}
+			if part.FunctionCall != nil {
+				call := part.FunctionCall
+				response := responses[call.ID]
+				if response == nil {
+					complete = false
+				}
+				body = append(body, splitBlock(formatToolMessage(m, funcStyle, call, response))...)
+			}
+			if part.FunctionResponse != nil {
+				resp := part.FunctionResponse
+				if resp.ID != "" && calls[resp.ID] != nil {
+					continue
+				}
+				body = append(body, splitBlock(formatStandaloneToolResponse(m, funcStyle, resp))...)
+			}
+		}
+		if len(body) == 0 {
+			continue
+		}
+
+		// Full history, not the component's slice: the env and turn counters
+		// scan every event before this one.
+		if info := formatAgentMessageInfo(m, events, ce.index, complete); info != "" {
+			body = append([]string{fmt.Sprintf("%-5d%s", ce.index, info)}, body...)
+		}
+		lines = append(lines, body...)
+	}
+
+	if len(lines) == 0 {
+		return nil
+	}
+
+	rail := agentRailStyle.Width(inner + 3).Render(strings.Join(lines, "\n"))
+	return strings.Split(rail, "\n")
+}
+
+// renderMarkdown renders one text part, falling back to the raw text.
+func renderMarkdown(glam *glamour.TermRenderer, text string) []string {
+	if glam == nil {
+		return splitBlock(text)
+	}
+	out, err := glam.Render(text)
+	if err != nil {
+		return splitBlock(text)
+	}
+	return splitBlock(out)
+}
+
+// promptText returns the visible text of a prompt event.
+func promptText(evt *session.Event) string {
+	if evt == nil || evt.Content == nil {
+		return ""
+	}
+	var texts []string
+	for _, part := range evt.Content.Parts {
+		if part != nil && part.Text != "" && !part.Thought {
+			texts = append(texts, part.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+// toolIndex maps call and response IDs across a component, so a call renders
+// against its own response wherever the two land in the event sequence.
+func toolIndex(c *component) (calls map[string]*genai.FunctionCall, responses map[string]*genai.FunctionResponse) {
+	calls = make(map[string]*genai.FunctionCall)
+	responses = make(map[string]*genai.FunctionResponse)
+	for _, ce := range c.events {
+		if ce.event == nil || ce.event.Content == nil {
+			continue
+		}
+		for _, part := range ce.event.Content.Parts {
+			if part == nil {
+				continue
+			}
+			if part.FunctionCall != nil && part.FunctionCall.ID != "" {
+				calls[part.FunctionCall.ID] = part.FunctionCall
+			}
+			if part.FunctionResponse != nil && part.FunctionResponse.ID != "" {
+				responses[part.FunctionResponse.ID] = part.FunctionResponse
+			}
+		}
+	}
+	return calls, responses
+}
+
+// splitBlock turns a rendered block into lines, dropping its trailing newline.
+func splitBlock(s string) []string {
+	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+}

@@ -26,9 +26,7 @@ type chatModel struct {
 	// model specific
 	viewport   viewport.Model
 	textarea   textarea.Model
-	userStyle  lipgloss.Style
 	agentStyle lipgloss.Style
-	funcStyle  lipgloss.Style
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
@@ -111,9 +109,7 @@ Type a message and press Enter to send.`)
 		keymap:     chatKeymapDefaults,
 		textarea:   ta,
 		viewport:   vp,
-		userStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
 		agentStyle: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		funcStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
 	}
 }
 
@@ -889,6 +885,7 @@ func (m *chatModel) updateMessagesFromEvents() {
 		m.viewport.SetContent("")
 		return
 	}
+
 	messages := renderMessages(m.root)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
 	// The content is already wrapped to the viewport width during rendering
@@ -898,4 +895,11 @@ func (m *chatModel) updateMessagesFromEvents() {
 	// boundary, duplicating styled inline glyphs (e.g. the pending-call spinner)
 	// onto every wrapped line of an entry. Pass the content through unchanged.
 	m.viewport.SetContent(content)
+
+	// Components pre-wrap to their own width, so the viewport never soft wraps:
+	// content rows stay one-to-one with visible rows, which is what the scroll
+	// offsets and selection coordinates assume.
+	// m.viewport.SoftWrap = false
+	// lines := renderMessages(m.root)
+	// m.viewport.SetContentLines(append(lines, "", "", "", ""))
 }
