@@ -22,8 +22,9 @@ type ExecResponse struct {
 }
 
 type ExecBatchResponse struct {
-	Results []ExecResponse
-	NextUri string
+	Results   []ExecResponse
+	Completed int
+	NextUri   string
 }
 
 // Exec runs one script while preserving the original service API.
@@ -79,8 +80,8 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stderr: %w", i, err)
 		}
-		resp.Results = resp.Results[:i+1]
 		working = result
+		resp.Completed = i
 	}
 
 	changed, err := le.hasFilesystemChanges(ctx, base, working)
