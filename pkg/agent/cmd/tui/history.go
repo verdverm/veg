@@ -418,8 +418,11 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 // borderedBlock renders content inside a full single-line border at the
 // given inner width. Content is pre-wrapped (soft-breaking long tokens,
 // since lipgloss Wrap drops unbreakable words whole) so the box never
-// re-wraps and eats its own edges.
+// re-wraps and eats its own edges. Trailing newlines are trimmed first:
+// tool entries end with one, which otherwise rendered as a blank line
+// inside the box.
 func borderedBlock(style lipgloss.Style, inner int, content string) string {
+	content = strings.TrimRight(content, "\n")
 	wrapped := lipgloss.NewStyle().MaxWidth(inner).Render(softWrapLines(content, inner))
 	return style.Render(wrapped)
 }
