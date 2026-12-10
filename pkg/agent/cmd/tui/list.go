@@ -233,7 +233,7 @@ func (m *listModel) HelpText() string {
   D        delete session
   r        refresh sessions
   >        sort sessions
-  enter    apply sort
+  enter    apply sort / open chat
   esc      cancel sorting
 
 Application
