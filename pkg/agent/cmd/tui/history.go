@@ -472,14 +472,16 @@ func renderMarkdown(glam *glamour.TermRenderer, text string) string {
 // agentBarPrefix is the two-column rule in front of regular agent messages.
 const agentBarPrefix = "┃ "
 
-// agentBarBlock prefixes each non-empty line of a rendered markdown block with
-// a thin green bar. Glamour already wrapped at inner, so the prefix would push
+// agentBarBlock prefixes each content line of a rendered markdown block with a
+// thin green bar. Glamour already wrapped at inner, so the prefix would push
 // every line two columns past it; each line is truncated back to fit rather
 // than re-wrapped (markdown styling makes a second wrap pass unreliable).
+// Markdown pads its output with blank rows top and bottom; those get exactly
+// one bar'd blank line above and below the message, interior blanks stay bare.
 func agentBarBlock(rendered string, inner int) string {
 	bar := agentBarStyle.Render(agentBarPrefix)
 	width := max(1, lipgloss.Width(agentBarPrefix))
-	lines := strings.Split(rendered, "\n")
+	lines := strings.Split(strings.TrimSpace(rendered), "\n")
 	for i, line := range lines {
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -489,7 +491,7 @@ func agentBarBlock(rendered string, inner int) string {
 		}
 		lines[i] = bar + line
 	}
-	return strings.Join(lines, "\n")
+	return strings.Join(append([]string{bar}, append(lines, bar)...), "\n")
 }
 
 // promptText returns the visible text of a prompt event.
