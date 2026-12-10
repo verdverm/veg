@@ -166,13 +166,15 @@ func TestPreviewToolOutputTruncates(t *testing.T) {
 }
 
 func testRenderModel(events testEvents, tools toolVerbosity, thoughts thoughtVerbosity) *Model {
-	return &Model{
+	root := &Model{
 		session:          testSession{events: events},
 		subwidth:         80,
 		toolVerbosity:    tools,
 		thoughtVerbosity: thoughts,
 		spinner:          spinner.New(spinner.WithSpinner(spinner.Dot)),
 	}
+	root.chat = &chatModel{}
+	return root
 }
 
 type testEvents []*session.Event

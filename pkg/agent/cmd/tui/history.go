@@ -336,6 +336,13 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 		}
 		complete := !evt.Partial
 
+		// Flush across event boundaries too. A single-block event (info line
+		// only, or one part) never hits the i > 0 flush below, and overwriting
+		// pending without flushing dropped every block but the component's
+		// last one: completed tool calls sit mid-component and vanished,
+		// while interrupted calls survived only because they ended the turn.
+		flush()
+
 		blocks := renderBlocks(m, glam, inner, ce, &complete, calls, responses)
 		if len(blocks) == 0 {
 			continue
