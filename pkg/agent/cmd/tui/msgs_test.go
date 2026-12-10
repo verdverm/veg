@@ -139,12 +139,12 @@ func TestToolVerbosity(t *testing.T) {
 	response := &genai.FunctionResponse{Name: "exec", Response: map[string]any{"status": "ok", "stdout": "hello"}}
 
 	compactModel := testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine)
-	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response)
+	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response, false)
 	if strings.Contains(compact, "hello\n") || strings.Contains(compact, "stdout") {
 		t.Fatalf("compact output included the tool response")
 	}
 	fullModel := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
-	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response)
+	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response, false)
 	if !strings.Contains(full, "stdout") {
 		t.Fatalf("full output omitted the tool response")
 	}

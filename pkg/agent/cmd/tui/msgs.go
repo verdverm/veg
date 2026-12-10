@@ -18,6 +18,10 @@ var thoughtStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
 // funcStyle colors tool entries, which render inside a turn's rail.
 var funcStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
 
+// failureStyle colors the cross and bang markers, which flag a failed or
+// interrupted call against the entry's yellow text.
+var failureStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+
 type toolVerbosity int
 
 const (
@@ -218,7 +222,7 @@ func recentLines(text string, count int) string {
 	return strings.Join(lines, "\n")
 }
 
-func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse) string {
+func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, interrupted bool) string {
 	extra := formatToolCall(call.Name, call.Args)
 	if call.Name == "fs_write" {
 		extra = formatFSWriteCall(m, call.Args)
@@ -226,7 +230,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	// Only the first line of an entry carries the tool status; interior lines
 	// (multi-line script bodies, fs_write content) stay untouched.
 	first, rest, hasMore := strings.Cut(extra, "\n")
-	status := toolStatusToken(response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call))
+	status := toolStatusToken(response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call), interrupted)
 	if hasMore {
 		extra = first + "\n" + rest
 	} else {
@@ -258,12 +262,17 @@ func toolCallEntryCount(call *genai.FunctionCall) int {
 }
 
 // toolStatusToken is the leading marker for a call: the pending spinner while
-// the call is open, a check when it settles, or a cross when it failed. Raw
-// status strings ("ok", "running") never render: the glyph carries the state.
-func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
+// the call is open, a check when it settles, a cross when it failed, or a bang
+// when the turn was interrupted before it settled. Raw status strings ("ok",
+// "running") never render: the glyph carries the state.
+func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int, interrupted bool) string {
 	if nEntries > 1 {
 		statuses := make([]string, nEntries)
 		for i := range statuses {
+			if interrupted {
+				statuses[i] = failureStyle.Render(iconBang)
+				continue
+			}
 			if response != nil {
 				if results, ok := toolObjects(response.Response["results"]); ok && i < len(results) {
 					statuses[i] = toolResultMarker(results[i])
@@ -279,6 +288,9 @@ func toolStatusToken(response *genai.FunctionResponse, pending string, progress 
 		return strings.Join(statuses, " ")
 	}
 
+	if interrupted {
+		return failureStyle.Render(iconBang)
+	}
 	if response != nil {
 		return toolResultMarker(response.Response)
 	}
@@ -292,22 +304,22 @@ func toolStatusToken(response *genai.FunctionResponse, pending string, progress 
 // running, cross on failure. Progress strings never render raw.
 func toolProgressMarker(status, pending string) string {
 	if s := strings.ToLower(status); strings.Contains(s, "fail") || strings.Contains(s, "error") {
-		return iconCross
+		return failureStyle.Render(iconCross)
 	}
 	return pending
 }
 
-// toolResultMarker maps a settled result to its glyph: a cross for a failed
-// status or nonzero exit code, a check otherwise.
+// toolResultMarker maps a settled result to its glyph: a red cross for a
+// failed status, nonzero exit code, or error field; a check otherwise.
 func toolResultMarker(result map[string]any) string {
 	if s := toolString(result["status"]); s != "" && s != "ok" && s != "success" {
-		return iconCross
+		return failureStyle.Render(iconCross)
 	}
 	if code, ok := toolNumber(result["exitCode"]); ok && code != 0 {
-		return iconCross
+		return failureStyle.Render(iconCross)
 	}
 	if toolString(result["error"]) != "" {
-		return iconCross
+		return failureStyle.Render(iconCross)
 	}
 	return iconCheck
 }
