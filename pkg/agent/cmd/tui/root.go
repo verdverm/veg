@@ -385,11 +385,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				_, _ = m.chat.Update(activityMsg{Activity: *msg.activity})
 			}
 			if len(msg.events) > 0 && m.currName == "chat" {
-				atBottom := m.chat.viewport.AtBottom()
-				m.chat.updateMessagesFromEvents()
-				if atBottom {
-					m.chat.viewport.GotoBottom()
-				}
+				m.chat.renderMessagesTo()
 			}
 		}
 		if len(msg.errs) > 0 {
@@ -418,11 +414,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.chat != nil {
-			atBottom := m.chat.viewport.AtBottom()
-			m.chat.updateMessagesFromEvents()
-			if atBottom {
-				m.chat.viewport.GotoBottom()
-			}
+			m.chat.renderMessagesTo()
 		}
 		if m.sessionLoadAgain {
 			m.sessionLoadAgain = false

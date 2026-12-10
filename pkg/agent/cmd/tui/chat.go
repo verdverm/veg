@@ -15,6 +15,7 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/atotto/clipboard"
 	"github.com/verdverm/veg/pkg/agent/config"
+	rootconfig "github.com/verdverm/veg/pkg/config"
 )
 
 type chatModel struct {
@@ -233,7 +234,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.viewport.SetWidth(m.root.subwidth)
 		m.textarea.SetWidth(m.root.subwidth)
-		m.updateMessagesFromEvents()
+		m.renderMessagesTo()
 
 	case TickMsg:
 		if m.root.sessionProcessing() {
@@ -309,12 +310,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keymap.verbosity):
 			m.root.toolVerbosity = m.root.toolVerbosity.next()
-			m.updateMessagesFromEvents()
+			m.renderMessagesTo()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.thoughtVerbosity):
 			m.root.thoughtVerbosity = m.root.thoughtVerbosity.next()
-			m.updateMessagesFromEvents()
+			m.renderMessagesTo()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.pageUp):
@@ -810,12 +811,42 @@ func (m *chatModel) resizeViewport(chatStatus string) {
 	m.viewport.SetHeight(max(0, height))
 }
 
+// nearBottom reports whether the viewport is (effectively) scrolled to the
+// end of its content. The slack band (tui.scroll.nearBottomSlack in the config)
+// absorbs off-by-one offsets and height churn so streaming updates keep
+// following the newest text instead of freezing mid-stream.
+func (m *chatModel) nearBottom() bool {
+	if m.viewport.AtBottom() {
+		return true
+	}
+	slack := max(0, rootconfig.Veg.Tui.Scroll.NearBottomSlack)
+	if slack == 0 {
+		return false
+	}
+	// The history content is pre-wrapped to the viewport width, so total
+	// lines are the max y-offset plus the viewport height.
+	maxOffset := m.viewport.TotalLineCount() - m.viewport.Height()
+	return maxOffset > 0 && m.viewport.YOffset() >= maxOffset-slack
+}
+
+// renderMessagesTo re-renders the message viewport, keeping it pinned to the
+// bottom when it was (effectively) already at the bottom beforehand. Every
+// path that swaps viewport content must use this so tool output filling in
+// during a stream can never freeze the view mid-append.
+func (m *chatModel) renderMessagesTo() {
+	follow := m.nearBottom()
+	m.updateMessagesFromEvents()
+	if follow {
+		m.viewport.GotoBottom()
+	}
+}
+
 func (m *chatModel) updateProcessing() {
-	atBottom := m.viewport.AtBottom()
+	follow := m.nearBottom()
 	if !m.sel.selecting && !m.sel.has() {
 		m.updateMessagesFromEvents()
 	}
-	if atBottom {
+	if follow {
 		m.viewport.GotoBottom()
 	}
 }
