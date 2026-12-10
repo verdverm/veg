@@ -162,9 +162,9 @@ func (d *Dag) HashExportDir(step cue.Value, noCache bool) (*dagger.Directory, *e
 			repo, rcfg, rerr := d.hashGitRepo(src, noCache)
 			if rerr == nil {
 				if rcfg != nil && rcfg.Ref != "" {
-					dir = repo.Ref(rcfg.Ref).Tree()
+					dir = repo.Ref(rcfg.Ref).Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 				} else {
-					dir = repo.Head().Tree()
+					dir = repo.Head().Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 				}
 			} else {
 				err = rerr

@@ -13,6 +13,8 @@ src: {
 		// name: string | *"repo"
 		url: flags.repo
 		ref: string | *flags.ref
+		depth: 0
+		includeTags: true
 	}
 	disk: env.#HostDir & {
 		@env(src-veg-disk)
@@ -23,23 +25,23 @@ src: {
 	}
 	adk: {
 		disk: env.#HostDir & {@env(src-adk-disk), path: flags.adk}
-		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg"}
+		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg", depth: 0, includeTags: true}
 	}
 	extern: {
-		cue: env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master"}
-		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main"}
-		gmd: env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main"}
-		oc: env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev"}
-		pi: env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main"}
+		cue:    env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master", depth: 0, includeTags: true}
+		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main", depth: 0, includeTags: true}
+		gmd:    env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main", depth: 0, includeTags: true}
+		oc:     env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev", depth: 0, includeTags: true}
+		pi:     env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main", depth: 0, includeTags: true}
 		charm: {
-			bubble_ssh: env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main"}
-			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main"}
-			bubbles: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main"}
-			bubbletea: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main"}
-			bubbleup: env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main"}
-			glamour: env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main"}
-			lipgloss: env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main"}
-			x: env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main"}
+			bubble_ssh:   env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main", depth: 0, includeTags: true}
+			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: 0, includeTags: true}
+			bubbles:      env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main", depth: 0, includeTags: true}
+			bubbletea:    env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main", depth: 0, includeTags: true}
+			bubbleup:     env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main", depth: 0, includeTags: true}
+			glamour:      env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main", depth: 0, includeTags: true}
+			lipgloss:     env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main", depth: 0, includeTags: true}
+			x:            env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main", depth: 0, includeTags: true}
 		}
 	}
 
@@ -48,7 +50,7 @@ src: {
 	if flags.src == "repo" {code: repo}
 	if flags.src == "disk" {code: disk}
 	if strings.HasPrefix(flags.src, "https://") {
-		code: env.#GitRepo & {url: flags.src}
+		code: env.#GitRepo & {url: flags.src, depth: 0, includeTags: true}
 	}
 	if strings.HasPrefix(flags.src, ".") {
 		code: env.#HostDir & {path: flags.src}

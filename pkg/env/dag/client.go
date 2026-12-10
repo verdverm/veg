@@ -313,9 +313,9 @@ func (d *Dag) Dir(val cue.Value, noCache bool) (*dagger.Directory, string, error
 			return nil, "", err
 		}
 		if rcfg != nil && rcfg.Ref != "" {
-			return repo.Ref(rcfg.Ref).Tree(), "", nil
+			return repo.Ref(rcfg.Ref).Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags}), "", nil
 		} else {
-			return repo.Head().Tree(), "", nil
+			return repo.Head().Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags}), "", nil
 		}
 	default:
 		return nil, "", fmt.Errorf("unsupported build target(%s): %v", k.Kind, val)
