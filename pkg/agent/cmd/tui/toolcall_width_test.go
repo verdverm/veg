@@ -16,7 +16,7 @@ func TestRenderToolCallBoxFitsRail(t *testing.T) {
 	events := testEvents{
 		{Author: "user", LLMResponse: toolContent("user", &genai.Part{Text: "run something long"})},
 		{Author: "agent", LLMResponse: toolContent("agent", &genai.Part{FunctionCall: &genai.FunctionCall{
-			ID: "call-1",
+			ID:   "call-1",
 			Name: "exec",
 			Args: map[string]any{"script": strings.Repeat("echo hello && ", 40) + "done"},
 		}})},
@@ -29,5 +29,13 @@ func TestRenderToolCallBoxFitsRail(t *testing.T) {
 		if w := lipgloss.Width(line); w > m.subwidth {
 			t.Fatalf("renderMessages() line exceeds subwidth (%d): width=%d %q", m.subwidth, w, line)
 		}
+	}
+
+	// The long script must wrap across lines inside the box, not be dropped:
+	// lipgloss Wrap only breaks on spaces and discarded the backtick-quoted
+	// token whole.
+	joined := strings.Join(lines, "\n")
+	if !strings.Contains(joined, "done") {
+		t.Fatalf("renderMessages() truncated the wrapped script tail:\n%s", joined)
 	}
 }

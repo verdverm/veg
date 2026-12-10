@@ -408,19 +408,36 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 	return blocks
 }
 
-// borderedBlock renders content inside a single-line border at the given
-// inner width. Content is wrapped first so the border never draws a bottom
-// edge mid-block (which would read as a closed frame inside the rail).
+// borderedBlock renders content inside a full single-line border at the
+// given inner width. Content is pre-wrapped (soft-breaking long tokens,
+// since lipgloss Wrap drops unbreakable words whole) so the box never
+// re-wraps and eats its own edges.
 func borderedBlock(style lipgloss.Style, inner int, content string) string {
-	wrapped := lipgloss.NewStyle().MaxWidth(inner).Render(content)
-	box := style.Render(wrapped)
-	// Border adds top and bottom edges; drop the bottom so the block opens
-	// downward instead of closing off the rail.
-	lines := strings.Split(box, "\n")
-	if n := len(lines); n > 2 {
-		lines[n-1] = ""
+	wrapped := lipgloss.NewStyle().MaxWidth(inner).Render(softWrapLines(content, inner))
+	return style.Render(wrapped)
+}
+
+// softWrapLines breaks each line of content at width when it exceeds it.
+// lipgloss Wrap only breaks on spaces, so an unbreakable token (a quoted
+// shell script, a long path) gets dropped whole instead of wrapped: the text
+// simply vanished. Cutting at the width keeps every character.
+func softWrapLines(content string, width int) string {
+	if width <= 0 {
+		return content
 	}
-	return strings.Join(lines, "\n")
+	var out []string
+	for _, line := range strings.Split(content, "\n") {
+		for lipgloss.Width(line) > width {
+			cut := width
+			for lipgloss.Width(line[:cut]) > width {
+				cut--
+			}
+			out = append(out, line[:cut])
+			line = line[cut:]
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n")
 }
 
 // renderMarkdown renders one text part, falling back to the raw text.
