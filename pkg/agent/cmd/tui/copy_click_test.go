@@ -105,9 +105,9 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 
 // TestCopiedMsgTriggersAlert checks that a clipboard write surfaces both the
 // status message and a bubbleup info alert, which then goes active and
-// renders its overlay. Expiration timing is bubbleup's contract (covered by
-// the library's tick lifecycle tests); veg only needs the alert to activate
-// and paint.
+// renders its overlay in the top right. Expiration timing is bubbleup's
+// contract (covered by the library's tick lifecycle tests); veg only needs
+// the alert to activate and paint.
 func TestCopiedMsgTriggersAlert(t *testing.T) {
 	m := &Model{}
 	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
@@ -126,7 +126,27 @@ func TestCopiedMsgTriggersAlert(t *testing.T) {
 	if !model.HasActiveAlert() {
 		t.Fatal("alert cmd did not activate an alert")
 	}
-	if out := ansi.Strip(model.Render(strings.Repeat("hi\n", 5))); !strings.Contains(out, "Copied!") {
+
+	// Placement: render over content and check that the alert text appears on
+	// the top rows with its nerd font glyph.
+	content := strings.Repeat("body line\n", 10)
+	out := ansi.Strip(model.Render(content))
+	if !strings.Contains(out, "Copied!") {
 		t.Fatalf("rendered overlay missing the alert text:\n%s", out)
+	}
+	lines := strings.Split(out, "\n")
+	// The alert box is 3 lines (border, text, border); check the first few rows.
+	found := false
+	for i := 0; i < len(lines) && i < 5; i++ {
+		if strings.Contains(lines[i], "Copied!") {
+			found = true
+			if !strings.Contains(lines[i], bubbleup.InfoNerdSymbol) {
+				t.Fatalf("alert text missing its nerd font glyph:\n%s", lines[i])
+			}
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("alert not placed near the top of the view:\n%s", out)
 	}
 }
