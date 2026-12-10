@@ -32,8 +32,11 @@ src: {
 		oc: env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev"}
 		pi: env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main"}
 		charm: {
+			bubble_ssh: env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main"}
+			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main"}
 			bubbles: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main"}
 			bubbletea: env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main"}
+			bubbleup: env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main"}
 			glamour: env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main"}
 			lipgloss: env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main"}
 			x: env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main"}
