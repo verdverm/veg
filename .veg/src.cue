@@ -25,23 +25,23 @@ src: {
 	}
 	adk: {
 		disk: env.#HostDir & {@env(src-adk-disk), path: flags.adk}
-		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg", depth: 0, includeTags: true}
+		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg", depth: -1, includeTags: true}
 	}
 	extern: {
-		cue:    env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master", depth: 0, includeTags: true}
-		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main", depth: 0, includeTags: true}
-		gmd:    env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main", depth: 0}
-		oc:     env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev", depth: 0, includeTags: true}
-		pi:     env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main", depth: 0, includeTags: true}
+		cue:    env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master", depth: -1, includeTags: true}
+		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main", depth: -1, includeTags: true}
+		gmd:    env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main", depth: -1}
+		oc:     env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev", depth: -1, includeTags: true}
+		pi:     env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main", depth: -1, includeTags: true}
 		charm: {
-			bubble_ssh:   env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main", depth: 0, includeTags: true}
-			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: 0, includeTags: true}
-			bubbles:      env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main", depth: 0, includeTags: true}
-			bubbletea:    env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main", depth: 0, includeTags: true}
-			bubbleup:     env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main", depth: 0, includeTags: true}
-			glamour:      env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main", depth: 0, includeTags: true}
-			lipgloss:     env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main", depth: 0, includeTags: true}
-			x:            env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main", depth: 0, includeTags: true}
+			bubble_ssh:   env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main", depth: -1, includeTags: true}
+			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: -1, includeTags: true}
+			bubbles:      env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main", depth: -1, includeTags: true}
+			bubbletea:    env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main", depth: -1, includeTags: true}
+			bubbleup:     env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main", depth: -1, includeTags: true}
+			glamour:      env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main", depth: -1, includeTags: true}
+			lipgloss:     env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main", depth: -1, includeTags: true}
+			x:            env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main", depth: -1, includeTags: true}
 		}
 	}
 
