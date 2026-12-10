@@ -861,5 +861,11 @@ func (m *chatModel) updateMessagesFromEvents() {
 	}
 	messages := renderMessages(m.root)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
-	m.viewport.SetContent(lipgloss.NewStyle().Width(m.viewport.Width()).Render(content))
+	// The content is already wrapped to the viewport width during rendering
+	// (glamour wraps at subwidth, which equals the viewport width). Re-wrapping
+	// here with a Width style runs lipgloss's wrap writer over the multiline
+	// block a second time and re-emits the active pen style at every line
+	// boundary, duplicating styled inline glyphs (e.g. the pending-call spinner)
+	// onto every wrapped line of an entry. Pass the content through unchanged.
+	m.viewport.SetContent(content)
 }
