@@ -323,20 +323,13 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 
 	var lines []string
 	pending := ""
-	// sep fills the gutter between two blocks with the same green bar that
-	// prefixes each text line, so the left rule runs unbroken through the
-	// blank space instead of breaking at every message boundary.
-	sep := func() {
-		if len(lines) == 0 {
-			return
-		}
-		lines = append(lines, agentBarStyle.Render(agentBarPrefix))
-	}
 	flush := func() {
 		if pending == "" {
 			return
 		}
-		sep()
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
 		lines = append(lines, splitBlock(pending)...)
 		pending = ""
 	}
@@ -472,26 +465,30 @@ func renderMarkdown(glam *glamour.TermRenderer, text string) string {
 // agentBarPrefix is the two-column rule in front of regular agent messages.
 const agentBarPrefix = "┃ "
 
-// agentBarBlock prefixes each content line of a rendered markdown block with a
-// thin green bar. Glamour already wrapped at inner, so the prefix would push
-// every line two columns past it; each line is truncated back to fit rather
-// than re-wrapped (markdown styling makes a second wrap pass unreliable).
-// Markdown pads its output with blank rows top and bottom; those get exactly
-// one bar'd blank line above and below the message, interior blanks stay bare.
+// agentBarBlock prefixes each line of a rendered markdown block with a thin
+// green bar, and adds exactly one bar'd blank line above and below the block.
+// Glamour's output is deterministic: it starts with "\n" and ends with
+// "\n\n". Those structural newlines are sliced off by position, never by
+// checking whether a line looks empty. No string inspection, no filtering.
 func agentBarBlock(rendered string, inner int) string {
 	bar := agentBarStyle.Render(agentBarPrefix)
 	width := max(1, lipgloss.Width(agentBarPrefix))
-	lines := strings.Split(strings.TrimSpace(rendered), "\n")
-	for i, line := range lines {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
+
+	// Glamour always emits "\n" + content + "\n\n". Slice off the structural
+	// leading and trailing newlines by position.
+	content := strings.TrimSuffix(strings.TrimPrefix(rendered, "\n"), "\n\n")
+	lines := strings.Split(content, "\n")
+
+	out := make([]string, 0, len(lines)+2)
+	out = append(out, bar)
+	for _, line := range lines {
 		if avail := inner - width; avail > 0 && lipgloss.Width(line) > avail {
 			line = ansi.Truncate(line, avail, "")
 		}
-		lines[i] = bar + line
+		out = append(out, bar+line)
 	}
-	return strings.Join(append([]string{bar}, append(lines, bar)...), "\n")
+	out = append(out, bar)
+	return strings.Join(out, "\n")
 }
 
 // promptText returns the visible text of a prompt event.
