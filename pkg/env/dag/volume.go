@@ -96,9 +96,9 @@ func (d *Dag) hashCache(step cue.Value) (*hashCacheIndex, error) {
 				return nil, err
 			}
 			if rcfg != nil && rcfg.Ref != "" {
-				dir = repo.Ref(rcfg.Ref).Tree()
+				dir = repo.Ref(rcfg.Ref).Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 			} else {
-				dir = repo.Head().Tree()
+				dir = repo.Head().Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 			}
 
 		case "#container":
@@ -320,9 +320,9 @@ func (d *Dag) stepMountHandler(c *dagger.Container, step cue.Value) (*dagger.Con
 		if rerr == nil {
 			var dir *dagger.Directory
 			if rcfg != nil && rcfg.Ref != "" {
-				dir = repo.Ref(rcfg.Ref).Tree()
+				dir = repo.Ref(rcfg.Ref).Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 			} else {
-				dir = repo.Head().Tree()
+				dir = repo.Head().Tree(dagger.GitRefTreeOpts{Depth: rcfg.Depth, IncludeTags: rcfg.IncludeTags})
 			}
 			c = c.WithMountedDirectory(cfg.Path, dir, dagger.ContainerWithMountedDirectoryOpts{
 				Owner:  cfg.Owner,

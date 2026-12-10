@@ -18,6 +18,8 @@ import (
 	name: string | *"\(url)@\(*ref | "HEAD")"
 
 	// opts
+	depth:                    int  | *1
+	includeTags:              bool | *false
 	keepGitDir:               bool | *true
 	sshKnownHosts?:           string
 	sshAuthSocket?:           #HostSocket

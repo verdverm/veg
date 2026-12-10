@@ -15,6 +15,8 @@ type hashGitRepoConfig struct {
 	Ref  string `json:"ref"`
 
 	// opts
+	Depth                   int       `json:"depth"`
+	IncludeTags             bool      `json:"includeTags"`
 	KeepGitDir              bool      `json:"keepGitDir"`
 	SSHKnownHosts           string    `json:"sshKnownHosts"`
 	SSHAuthSocket           cue.Value `json:"sshAuthSocket"` // host socket

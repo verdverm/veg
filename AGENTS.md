@@ -2,7 +2,6 @@
 
 `veg` is a Go toolkit centered on CUE. It combines code generation, workflows, datamodels, containers, repository scaffolding, agents, and a terminal UI behind the `veg` CLI.
 
-- Repository: `~/verdverm/veg`
 - Go module: `github.com/verdverm/veg`
 - Main binary: `./cmd/veg`
 - Feature metadata: `#veg`
@@ -42,10 +41,56 @@
 | `design/` | CUE definitions for the CLI |
 | `catalogs/` | Generator and environment catalogs |
 | `examples/` | Runnable examples |
-| `.extern/` | Ignored local source trees for core dependencies, including ADK and Dagger |
 | `docs/working/` | Working technical reports and subsystem references |
 
+### Extern repos
+
+`.extern/` - Ignored local source trees for core dependencies and related projects
+
+```text
+.extern/
+├── adk/                 # google.golang.org/adk/v2 — Go agent SDK (go.mod replace target)
+├── charm/               # grouping dir (not a repo); each child is its own git repo
+│   ├── bubble-ssh/
+│   ├── bubble-table/
+│   ├── bubbles/
+│   ├── bubbletea/
+│   ├── bubbleup/
+│   ├── glamour/
+│   ├── lipgloss/
+│   └── x/
+├── cue/                 # cue language, cuecmd, and cuego sources
+├── dagger/              # dagger engine/core reference tree (engine, core, dagql, sdk)
+├── gmd/                 # Go module docs generator
+├── opencode/            # TypeScript coding-agent reference (bun workspace, packages/*)
+└── pi/                  # TypeScript agent reference (npm workspace, apps/*, packages/*)
+```
+
+All repos have a git directory and are mounted into the container.
+
+### Documentation
+
+Documentation is in markdown files
+
+- *.md at the repo root
+- AGENTS.md that are loaded automatically, part of progressive reveal
+- docs/ directory for most things
+
+```text
+docs/
+├── refs/
+│   ├── charm/
+│   └── <more to come...>
+└── working/       
+```
+
 ## Development
+
+### Environment
+
+Your environment runs within Dagger via `veg`.
+Details are in your system prompt.
+Everything you need should be at hand.
 
 ### Build and validate
 
@@ -60,11 +105,11 @@ Format Go changes with `gofmt` and CUE changes with `cue fmt`. Run `go fix` when
 
 ### CLI
 
-- Command implementations live in `cmd/veg/cmd/`; flagpole definitions live in `cmd/veg/flags/`.
-- CLI schemas and command definitions live in `design/`.
-- CLI generation support lives in `catalogs/gen/cli/`.
+- Command implementations live in `cmd/veg/cmd/`; flagpole definitions live in `cmd/veg/flags/`. These are code generated with `veg gen`. Do not manually edit them. Always work through the CUE based designs.
+- CLI schemas and command definitions live in `design/`. This is what you normally modify.
+- CLI generator lives in `catalogs/gen/cli/`. This is the `veg gen` templates and CUE, it is stable. Trust that it works.
 - Keep command behavior in the appropriate `pkg/` subsystem rather than adding business logic to Cobra handlers.
-- `veg mod` proxies CUE module commands.
+- `veg` embeds several `cue` commands as well, with minor modifications.
 
 ### CUE and schemas
 

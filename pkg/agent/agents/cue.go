@@ -119,7 +119,11 @@ func BuildAgent(
 		return nil, err
 	}
 	agt.Project = projectFiles(environMDs)
-	prompt, err := RenderSystemPrompt(cfg, agt)
+	env := cfg.Environs[agt.Environ]
+	if env.Name == "" {
+		env.Name = agt.Environ
+	}
+	prompt, err := RenderSystemPrompt(cfg, agt, env)
 	if err != nil {
 		return nil, err
 	}

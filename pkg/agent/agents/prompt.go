@@ -10,8 +10,9 @@ import (
 )
 
 // RenderSystemPrompt concatenates raw prompt and root project sources, then
-// renders the combined template once.
-func RenderSystemPrompt(cfg *config.Config, agt config.Agent) (string, error) {
+// renders the combined template once. The selected environ is passed to the
+// template as .env so prompt files decide what to use of it.
+func RenderSystemPrompt(cfg *config.Config, agt config.Agent, environ config.Environ) (string, error) {
 	source, err := rawPromptSource(cfg, agt)
 	if err != nil {
 		return "", err
@@ -31,9 +32,7 @@ func RenderSystemPrompt(cfg *config.Config, agt config.Agent) (string, error) {
 	data := map[string]any{
 		"config": cfg,
 		"agent":  agt,
-		"env": map[string]any{
-			"name": agt.Environ,
-		},
+		"env":    environ,
 	}
 	rendered, err := t.Render(data)
 	if err != nil {

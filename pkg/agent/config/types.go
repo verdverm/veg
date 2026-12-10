@@ -191,6 +191,10 @@ type Environ struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 
+	// Prompt is environment-specific text exposed to system prompt templates
+	// as .env.Prompt. Prompt files decide whether and where to include it.
+	Prompt string `json:"prompt,omitempty"`
+
 	Spec      EnvironSpec `json:"spec,omitempty"`
 	SpecValue cue.Value   `json:"specValue,omitempty"`
 }

@@ -2,6 +2,7 @@
 # Any Dagger command may update this file; always commit it with your changes.
 # Run `dagger lock update` to refresh the pinned versions.
 [["version","2"]]
+["","git-sha",["github.com/Evertras/bubble-table","main"],"1a32c598a8a4e6e46e157386014bf26d2d17f099"]
 ["","git-sha",["github.com/anomalyco/opencode","dev"],"1d579ee935682a217a4b119540e312de1b9d94ff"]
 ["","git-sha",["github.com/charmbracelet/bubbles","main"],"e209d47ae15d0c36428dbcff20cd39c95d018267"]
 ["","git-sha",["github.com/charmbracelet/bubbletea","main"],"f1c10be822359ffdfe10c369bd33caaad9dbb0d4"]
@@ -10,8 +11,10 @@
 ["","git-sha",["github.com/charmbracelet/x","main"],"e2f5afe308cec8718e86326a324610d64b42acfc"]
 ["","git-sha",["github.com/cue-lang/cue","master"],"efccc26b4e45f3c3b94439c429481c1c15351193"]
 ["","git-sha",["github.com/dagger/dagger","main"],"a919b7b5ac66f5f21b92689b13720d7280d009f3"]
+["","git-sha",["github.com/daltonsw/bubbleup","main"],"e7a5c53c5150100ad12d7620d4836b592ab66f57"]
 ["","git-sha",["github.com/earendil-works/pi","main"],"2e80809564ae3b477bf08b7e9647185c674416bc"]
 ["","git-sha",["github.com/muesli/reflow","master"],"83f63799117108248750298720ed34dd55d5201a"]
+["","git-sha",["github.com/muhamm-ad/bubble-ssh","main"],"6fc744c50128d55d2aad1f314c03617352c19663"]
 ["","git-sha",["github.com/verdverm/adk-go","veg"],"bd45719cabea15a3822bec1553867974bb506b41"]
 ["","git-sha",["github.com/verdverm/dagger","patches"],"6db86d69d33d80450e3ad39d11d2c4f8dac1761f"]
 ["","git-sha",["github.com/verdverm/gmd","main"],"98d8c3be14c01820fe299c131958e35b09b25587"]

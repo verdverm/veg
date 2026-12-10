@@ -16,7 +16,10 @@ environs: {
 	agent: {
 		@agentic(environ)
 		name:        "agent"
-		description: "optimized image for working on / with veg"
+		description: "optimized image for agents working on veg"
+		prompt:      """
+		hello from the agent environ, your current working dir is /work - the repo root
+		"""
 		specValue:   root.ctr.agent
 	}
 
@@ -44,8 +47,11 @@ ctr: {
 			env.Dir & {path: "/work/.extern/gmd", source: root.src.extern.gmd},
 			env.Dir & {path: "/work/.extern/opencode", source: root.src.extern.oc},
 			env.Dir & {path: "/work/.extern/pi", source: root.src.extern.pi},
+			env.Dir & {path: "/work/.extern/charm/bubble-ssh", source: root.src.extern.charm.bubble_ssh},
+			env.Dir & {path: "/work/.extern/charm/bubble-table", source: root.src.extern.charm.bubble_table},
 			env.Dir & {path: "/work/.extern/charm/bubbles", source: root.src.extern.charm.bubbles},
 			env.Dir & {path: "/work/.extern/charm/bubbletea", source: root.src.extern.charm.bubbletea},
+			env.Dir & {path: "/work/.extern/charm/bubbleup", source: root.src.extern.charm.bubbleup},
 			env.Dir & {path: "/work/.extern/charm/glamour", source: root.src.extern.charm.glamour},
 			env.Dir & {path: "/work/.extern/charm/lipgloss", source: root.src.extern.charm.lipgloss},
 			env.Dir & {path: "/work/.extern/charm/x", source: root.src.extern.charm.x},

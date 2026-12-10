@@ -157,16 +157,23 @@ func sessionString(sess session.Session, key string) (string, error) {
 // ensureEnviron lazily creates the runtime session's pending environment,
 // loads project context files, and renders the corresponding system prompt.
 func ensureEnviron(ctx context.Context, cfg *config.Config, sess session.Session, pe *environ.EnvironCreateOptions, emit func(stage, msg string, done bool, err error)) (string, string, error) {
+	var envCfg config.Environ
 	if pe.FromUri == "" && pe.Name != "" {
 		configured, ok := cfg.Environs[pe.Name]
 		if !ok {
 			return "", "", fmt.Errorf("common.ensureEnviron: unknown environment %q", pe.Name)
 		}
+		envCfg = configured
 		if configured.SpecValue.Exists() {
 			pe.EnvValue = configured.SpecValue
 		} else if configured.Spec.From != "" {
 			pe.FromUri = "oci://" + configured.Spec.From
 		}
+	} else if pe.Name != "" {
+		envCfg = cfg.Environs[pe.Name]
+	}
+	if envCfg.Name == "" {
+		envCfg.Name = pe.Name
 	}
 
 	emit("environ", "creating environ", false, nil)
@@ -199,7 +206,7 @@ func ensureEnviron(ctx context.Context, cfg *config.Config, sess session.Session
 	}
 
 	emit("prompt", "rendering system prompt", false, nil)
-	systemPrompt, err := agents.RenderSystemPrompt(cfg, agt)
+	systemPrompt, err := agents.RenderSystemPrompt(cfg, agt, envCfg)
 	if err != nil {
 		emit("prompt", "rendering system prompt", true, err)
 		return "", "", fmt.Errorf("common.ensureEnviron while rendering system prompt: %w", err)
