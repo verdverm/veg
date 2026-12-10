@@ -18,13 +18,13 @@ type ExecResponse struct {
 	ExitCode int
 	Stdout   string
 	Stderr   string
+	Status   string
 	NextUri  string
 }
 
 type ExecBatchResponse struct {
-	Results   []ExecResponse
-	Completed int
-	NextUri   string
+	Results []ExecResponse
+	NextUri string
 }
 
 // Exec runs one script while preserving the original service API.
@@ -43,9 +43,14 @@ func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecRe
 // before the final container is published. The version is only bumped when the
 // batch actually changed the filesystem, otherwise NextUri is envUri.
 func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string) (ExecBatchResponse, error) {
-	resp := ExecBatchResponse{NextUri: envUri}
+	resp := ExecBatchResponse{
+		Results: make([]ExecResponse, len(scripts)),
+		NextUri: envUri,
+	}
+	for i := range resp.Results {
+		resp.Results[i].Status = "not_run"
+	}
 	if len(scripts) == 0 {
-		resp.Results = []ExecResponse{}
 		return resp, nil
 	}
 
@@ -54,9 +59,9 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		return resp, fmt.Errorf("while looking up environment(%s): %w", envUri, err)
 	}
 	base := working
-	resp.Results = make([]ExecResponse, len(scripts))
 
 	for i, script := range scripts {
+		resp.Results[i].Status = "running"
 		result, err := working.
 			WithExec([]string{"sh", "-c", script}, dagger.ContainerWithExecOpts{
 				Expect:         dagger.ReturnTypeAny,
@@ -80,8 +85,11 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stderr: %w", i, err)
 		}
+		resp.Results[i].Status = "ok"
+		if resp.Results[i].ExitCode != 0 {
+			resp.Results[i].Status = "error"
+		}
 		working = result
-		resp.Completed = i
 	}
 
 	changed, err := le.hasFilesystemChanges(ctx, base, working)
