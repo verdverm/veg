@@ -6,6 +6,7 @@ import (
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
@@ -42,6 +43,10 @@ var toolCallStyle = lipgloss.NewStyle().
 	Border(lipgloss.RoundedBorder()).
 	BorderForeground(lipgloss.Color("3")).
 	Padding(0, 1)
+
+// agentBarStyle is the thin green rule in front of regular agent messages,
+// mirroring the bar before tool call names.
+var agentBarStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 
 // component is one rendered block of history: a user prompt, or a run of
 // events answering it.
@@ -383,7 +388,9 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 		if part.Thought && part.Text != "" {
 			blocks = append(blocks, formatThoughtMessage(m, part.Text, evt.Partial))
 		} else if part.Text != "" {
-			blocks = append(blocks, renderMarkdown(glam, part.Text))
+			// Prefix each rendered line with a thin green bar, matching the bar
+			// in front of tool call names.
+			blocks = append(blocks, agentBarBlock(renderMarkdown(glam, part.Text), inner))
 		}
 		if part.FunctionCall != nil {
 			call := part.FunctionCall
@@ -450,6 +457,29 @@ func renderMarkdown(glam *glamour.TermRenderer, text string) string {
 		return text
 	}
 	return out
+}
+
+// agentBarPrefix is the two-column rule in front of regular agent messages.
+const agentBarPrefix = "┃ "
+
+// agentBarBlock prefixes each non-empty line of a rendered markdown block with
+// a thin green bar. Glamour already wrapped at inner, so the prefix would push
+// every line two columns past it; each line is truncated back to fit rather
+// than re-wrapped (markdown styling makes a second wrap pass unreliable).
+func agentBarBlock(rendered string, inner int) string {
+	bar := agentBarStyle.Render(agentBarPrefix)
+	width := max(1, lipgloss.Width(agentBarPrefix))
+	lines := strings.Split(rendered, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if avail := inner - width; avail > 0 && lipgloss.Width(line) > avail {
+			line = ansi.Truncate(line, avail, "")
+		}
+		lines[i] = bar + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 // promptText returns the visible text of a prompt event.
