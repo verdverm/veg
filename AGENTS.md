@@ -51,8 +51,11 @@
 .extern/
 ├── adk/                 # google.golang.org/adk/v2 — Go agent SDK (go.mod replace target)
 ├── charm/               # grouping dir (not a repo); each child is its own git repo
+│   ├── bubble-ssh/
+│   ├── bubble-table/
 │   ├── bubbles/
 │   ├── bubbletea/
+│   ├── bubbleup/
 │   ├── glamour/
 │   ├── lipgloss/
 │   └── x/
@@ -63,7 +66,23 @@
 └── pi/                  # TypeScript agent reference (npm workspace, apps/*, packages/*)
 ```
 
-Nested repositories are identified by their own `.git` directory: `adk`, `cue`, `dagger`, `gmd`, `opencode`, `pi`, and all five `charm/*` trees. `charm/` itself has none, so treat each `charm/<lib>` as the repo boundary when running git commands.
+All repos have a git directory and are mounted into the container.
+
+### Documentation
+
+Documentation is in markdown files
+
+- *.md at the repo root
+- AGENTS.md that are loaded automatically, part of progressive reveal
+- docs/ directory for most things
+
+```text
+docs/
+├── refs/
+│   ├── charm/
+│   └── <more to come...>
+└── working/       
+```
 
 ## Development
 

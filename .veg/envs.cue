@@ -16,8 +16,10 @@ environs: {
 	agent: {
 		@agentic(environ)
 		name:        "agent"
-		description: "optimized image for working on / with veg"
-		prompt:      "hello from the agent environ"
+		description: "optimized image for agents working on veg"
+		prompt:      """
+		hello from the agent environ, your current working dir is /work - the repo root
+		"""
 		specValue:   root.ctr.agent
 	}
 

@@ -2,10 +2,12 @@
 
 You operate within a containerized environment to help with your tasks.
 
+/work is the `pwd` and the project will be mounted here.
+
 Main setup:
 
-- Debian13: curl, wget, git, make, tree
+- Debian13: curl, wget, git, make, tree, rsync, patch, rg
 - Golang: staticcheck, golangci-lint, gopls
-- Python: Poetry, uv, pylint, pytest, flake8, pyright
+- Python3: Poetry, uv, pylint, pytest, flake8, pyright
 - Node: yarn, pnpm, tsx, typescript
-- `hof` (drop in replacement for `cue`/CUE and then some)
+- `veg` (drop in replacement for `cue`/CUE and then some)
