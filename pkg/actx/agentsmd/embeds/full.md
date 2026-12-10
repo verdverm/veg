@@ -149,10 +149,8 @@ WIKI_SCHEMA.md        conventions + page templates
 | `veg context show <name>` | Content of a named item; ambiguity across categories is an error |
 | `veg context agentsmd [list\|show]` | AGENTS.md reference documents |
 | `veg context skills [list\|show]` | Agent skill templates |
-| `veg context agents [list\|show]` | Agent role definitions |
 
-`--global` targets home-directory scope. Project agent roles read from `.veg/agents/`; global roles
-from `<UserConfigDir>/veg/agents/`. Read-only commands never write user directories.
+`--global` targets home-directory scope. Read-only commands never write user directories.
 
 ### Diagnostics
 
@@ -205,7 +203,7 @@ Upsert ──────────────── chunks + full document i
 ## Architecture
 
 ```
-pkg/actx/         agents, agentsmd, skills + embedded assets
+pkg/actx/         agentsmd, skills + embedded assets
 pkg/chunking/     markdown chunker (heading-aware breakpoints)
 pkg/ts/           Typesense client wrapper, schema/diff, test server
 pkg/wiki/         unified source model, indexing orchestration, filesystem behavior,

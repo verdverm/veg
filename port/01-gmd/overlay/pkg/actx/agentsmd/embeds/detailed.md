@@ -68,7 +68,6 @@ the embedding endpoint. Web search is separate — no combined web+local mode.
 | `veg context show <name>` | Content of a named context item |
 | `veg context agentsmd [list\|show]` | AGENTS.md reference documents |
 | `veg context skills [list\|show]` | Agent skill templates |
-| `veg context agents [list\|show]` | Agent role definitions |
 
 `--global` targets home-directory scope instead of project-local. Read-only commands never write.
 
@@ -93,7 +92,7 @@ Provider credentials are environment-only, never in config files: `EXA_API_KEY`,
 ## Architecture
 
 ```
-pkg/actx/       agents, agentsmd, skills + embedded assets
+pkg/actx/       agentsmd, skills + embedded assets
 pkg/chunking/   markdown chunker (heading-aware breakpoints)
 pkg/ts/         Typesense client wrapper: chunks + documents collections, search, CRUD, schema diff
 pkg/wiki/       unified source model, indexing orchestration, frontmatter, graph, OKF, lint, diagnostics

@@ -23,7 +23,7 @@ find "$DST" \( -name '*.rej' -o -name '*.orig' \) -not -path "$DST/port/*" -dele
 
 # ---------- copy: explicit manifest, nothing else ----------
 mkdir -p pkg/testutil pkg/chunking pkg/ts/testserver pkg/ts/testdata
-mkdir -p pkg/actx/agents pkg/actx/agentsmd/embeds pkg/actx/skills/embeds
+mkdir -p pkg/actx/agentsmd/embeds pkg/actx/skills/embeds
 # web slice (plan §4.2): agent.go, prompts.go, web/embeds/, and pkg/web/exa are
 # NOT copied (LLM agent surface and duplicate legacy client). The narrowed
 # fusion.go is port-owned and comes from the overlay.
@@ -45,8 +45,6 @@ cp "$SRC/pkg/ts/client_integration_test.go"               pkg/ts/
 cp "$SRC/pkg/ts/testserver/testserver.go"                 pkg/ts/testserver/
 cp "$SRC/pkg/ts/testdata/"*.json                          pkg/ts/testdata/
 
-cp "$SRC/pkg/context/agents/agents.go"                    pkg/actx/agents/
-cp "$SRC/pkg/context/agents/agents_test.go"               pkg/actx/agents/
 cp "$SRC/pkg/context/agentsmd/agents.go"                  pkg/actx/agentsmd/
 cp "$SRC/pkg/context/agentsmd/agents_test.go"             pkg/actx/agentsmd/
 cp "$SRC/pkg/context/agentsmd/embeds/"*.md                pkg/actx/agentsmd/embeds/
