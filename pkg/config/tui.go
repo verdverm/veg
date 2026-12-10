@@ -5,6 +5,18 @@ package config
 // projects may override any subset.
 type Tui struct {
 	Theme ThemeConfig `json:"theme"`
+	// Scroll is the behavior scope for viewport scrolling.
+	Scroll ScrollConfig `json:"scroll"`
+}
+
+// ScrollConfig holds chat history scroll behavior.
+type ScrollConfig struct {
+	// NearBottomSlack is how many lines above the bottom of the history still
+	// count as being at the bottom for auto-follow purposes. New content
+	// arriving while effectively-at-bottom keeps the view pinned; a larger
+	// value rides out transient scroll offsets during streaming. Values below
+	// zero are treated as zero (exact bottom only).
+	NearBottomSlack int `json:"nearBottomSlack"`
 }
 
 // ThemeConfig holds one scope per top-level TUI area. Views that have no entry
@@ -93,7 +105,10 @@ type TurnTheme struct {
 
 // DefaultTui is the built-in theme tree, one level per TUI area.
 func DefaultTui() Tui {
-	return Tui{Theme: ThemeConfig{Agent: ThemeAgent{Chat: DefaultChatTheme()}}}
+	return Tui{
+		Theme:  ThemeConfig{Agent: ThemeAgent{Chat: DefaultChatTheme()}},
+		Scroll: ScrollConfig{NearBottomSlack: 2},
+	}
 }
 
 // DefaultChatTheme is the built-in chat theme: the same values as the defaults
