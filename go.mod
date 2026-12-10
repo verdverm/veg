@@ -58,6 +58,7 @@ require (
 	github.com/spf13/pflag v1.1.0
 	github.com/spf13/viper v1.18.2
 	github.com/stretchr/testify v1.12.1
+	go.dalton.dog/bubbleup/v2 v2.0.0
 	go.opentelemetry.io/otel v1.47.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/log v1.47.0
@@ -251,6 +252,7 @@ require (
 	github.com/morikuni/aec v1.1.0 // indirect
 	github.com/muesli/ansi v0.0.0-20230316100256-276c6243b2f6 // indirect
 	github.com/muesli/cancelreader v0.2.2 // indirect
+	github.com/muesli/reflow v0.3.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/naoina/go-stringutil v0.1.0 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
@@ -365,3 +367,5 @@ exclude google.golang.org/protobuf v1.34.1
 replace google.golang.org/adk/v2 => ./.extern/adk
 
 replace github.com/dagger/dagger/engine/distconsts => ./pkg/env/incept/distconsts
+
+replace go.dalton.dog/bubbleup/v2 => ./.extern/charm/bubbleup

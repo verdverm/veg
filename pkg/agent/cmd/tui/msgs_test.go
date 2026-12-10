@@ -38,7 +38,10 @@ func TestFormatToolResponseBatchedResults(t *testing.T) {
 	}
 
 	got := formatToolResponse("exec", response)
-	for _, want := range []string{"ok 0", "--- stdout ---", "hello", "--- stderr ---"} {
+	// The status rides in the entry's leading marker slot (see
+	// TestFormatToolMessageStatusPlacement), not the body: the body leads with
+	// the exit code.
+	for _, want := range []string{"0", "--- stdout ---", "hello", "--- stderr ---"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatToolResponse() = %q, missing %q", got, want)
 		}
@@ -107,13 +110,11 @@ func TestRenderMessagesPairsCallAndResponse(t *testing.T) {
 	}
 
 	msgs := renderMessages(testRenderModel(events, toolVerbosityFull, thoughtVerbosityLine))
-	if len(msgs) != 1 {
-		t.Fatalf("renderMessages() returned %d messages, want 1", len(msgs))
-	}
-	if !strings.Contains(msgs[0], "printf hello") || !strings.Contains(msgs[0], "hello") {
+	joined := strings.Join(msgs, "\n")
+	if !strings.Contains(joined, "printf hello") || !strings.Contains(joined, "hello") {
 		t.Fatalf("renderMessages() did not include call and response")
 	}
-	if strings.Contains(msgs[0], "...") {
+	if strings.Contains(joined, "…") || strings.Contains(joined, iconCheck) && strings.Contains(joined, "pending") {
 		t.Fatalf("renderMessages() rendered a completed call as pending")
 	}
 }
@@ -127,7 +128,8 @@ func TestRenderMessagesLeavesPendingCallVisible(t *testing.T) {
 	}}
 
 	msgs := renderMessages(testRenderModel(events, toolVerbosityCompact, thoughtVerbosityLine))
-	if len(msgs) != 1 || !strings.Contains(msgs[0], "README.md") || strings.Contains(msgs[0], iconCheck) {
+	joined := strings.Join(msgs, "\n")
+	if !strings.Contains(joined, "README.md") || strings.Contains(joined, iconCheck) {
 		t.Fatalf("renderMessages() did not render the pending call as incomplete")
 	}
 }
@@ -137,12 +139,12 @@ func TestToolVerbosity(t *testing.T) {
 	response := &genai.FunctionResponse{Name: "exec", Response: map[string]any{"status": "ok", "stdout": "hello"}}
 
 	compactModel := testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine)
-	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response)
+	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response, false)
 	if strings.Contains(compact, "hello\n") || strings.Contains(compact, "stdout") {
 		t.Fatalf("compact output included the tool response")
 	}
 	fullModel := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
-	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response)
+	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response, false)
 	if !strings.Contains(full, "stdout") {
 		t.Fatalf("full output omitted the tool response")
 	}
@@ -167,13 +169,15 @@ func TestPreviewToolOutputTruncates(t *testing.T) {
 }
 
 func testRenderModel(events testEvents, tools toolVerbosity, thoughts thoughtVerbosity) *Model {
-	return &Model{
+	root := &Model{
 		session:          testSession{events: events},
 		subwidth:         80,
 		toolVerbosity:    tools,
 		thoughtVerbosity: thoughts,
 		spinner:          spinner.New(spinner.WithSpinner(spinner.Dot)),
 	}
+	root.chat = &chatModel{}
+	return root
 }
 
 type testEvents []*session.Event

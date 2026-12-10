@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
 	"google.golang.org/adk/v2/session"
@@ -15,6 +14,13 @@ import (
 
 var toolInfoStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
 var thoughtStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+
+// funcStyle colors tool entries, which render inside a turn's rail.
+var funcStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
+
+// failureStyle colors the cross and bang markers, which flag a failed or
+// interrupted call against the entry's yellow text.
+var failureStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
 
 type toolVerbosity int
 
@@ -38,139 +44,6 @@ const (
 
 func (v thoughtVerbosity) next() thoughtVerbosity {
 	return (v + 1) % 3
-}
-
-func renderMessages(m *Model) []string {
-	events := m.chatEvents()
-	userStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-	agentStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
-	funcStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("3"))
-	glam, _ := glamour.NewTermRenderer(
-		glamour.WithStylePath("dark"),
-		glamour.WithWordWrap(m.subwidth),
-	)
-
-	calls := make(map[string]*genai.FunctionCall)
-	responses := make(map[string]*genai.FunctionResponse)
-	for _, evt := range events {
-		if evt.Content == nil {
-			continue
-		}
-		for _, part := range evt.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.FunctionCall != nil && part.FunctionCall.ID != "" {
-				calls[part.FunctionCall.ID] = part.FunctionCall
-			}
-			if part.FunctionResponse != nil && part.FunctionResponse.ID != "" {
-				responses[part.FunctionResponse.ID] = part.FunctionResponse
-			}
-		}
-	}
-
-	msgs := make([]string, 0, len(events))
-	turns := completedTurns(m, events)
-	turnOfEvent := make(map[int]int)
-	for ti, tr := range turns {
-		for i := tr.promptIdx + 1; i <= tr.endIdx; i++ {
-			turnOfEvent[i] = ti
-		}
-	}
-	lastTurnMsg := make(map[int]int)
-	for i, evt := range events {
-		pos := fmt.Sprintf("[%d]", i)
-		complete := !evt.Partial
-
-		var author, body string
-		if evt.Author == "user" {
-			author = userStyle.Render(evt.Author)
-		} else {
-			author = agentStyle.Render(evt.Author)
-		}
-		if evt.Content == nil {
-			continue
-		}
-		for _, part := range evt.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.Thought && part.Text != "" {
-				body += formatThoughtMessage(m, part.Text, evt.Partial)
-			} else if part.Text != "" {
-				out, err := glam.Render(part.Text)
-				if err != nil {
-					body += part.Text + "\n"
-				} else {
-					body += out + "\n"
-				}
-			}
-			if part.FunctionCall != nil {
-				r := part.FunctionCall
-				response := responses[r.ID]
-				if response == nil {
-					complete = false
-				}
-				body += formatToolMessage(m, funcStyle, r, response)
-			}
-			if part.FunctionResponse != nil {
-				r := part.FunctionResponse
-				// Only an ID match hides a call's entry. Name matching would let
-				// one response of a repeated tool (e.g. several exec calls) drop
-				// entries for the others and swallow genuine orphan responses.
-				if calls[r.ID] != nil {
-					continue
-				}
-				body += formatStandaloneToolResponse(m, funcStyle, r)
-			}
-		}
-		body = strings.TrimSuffix(body, "\n")
-		if body == "" {
-			continue
-		}
-
-		messageInfo := ""
-		if evt.Author != "user" {
-			messageInfo = formatAgentMessageInfo(m, events, i, complete)
-		}
-		msg := fmt.Sprintf("%-6s%s:\n%s\n", pos, author, body)
-		if messageInfo != "" {
-			msg += "\n  " + messageInfo + "\n\n"
-		}
-		msgs = append(msgs, msg)
-		// Track the last rendered agent message per turn; the turn summary
-		// attaches there. Events skipped above (empty body) must not anchor it.
-		if ti, ok := turnOfEvent[i]; ok && evt.Author != "user" {
-			lastTurnMsg[ti] = len(msgs) - 1
-		}
-	}
-
-	for ti, tr := range turns {
-		pos, ok := lastTurnMsg[ti]
-		if !ok {
-			continue
-		}
-		line := m.turnInfoLine(events, tr)
-		if line != "" {
-			line = infoTurnStatsStyle.Render(line)
-		}
-		// The cost glyph and amount share the cost color, as they do in the
-		// session info area.
-		if cost, ok := m.turnCost(eventID(events, tr.lastAgentIdx)); ok {
-			costSeg := infoCostStyle.Render("$" + cost)
-			if line == "" {
-				line = costSeg
-			} else {
-				line += " · " + costSeg
-			}
-		}
-		if line == "" {
-			continue
-		}
-		msgs[pos] = strings.TrimSuffix(msgs[pos], "\n\n") + "\n  " + line + "\n\n"
-	}
-
-	return msgs
 }
 
 // turnCost previously priced a turn during rendering. Turns are priced in
@@ -349,7 +222,7 @@ func recentLines(text string, count int) string {
 	return strings.Join(lines, "\n")
 }
 
-func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse) string {
+func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, interrupted bool) string {
 	extra := formatToolCall(call.Name, call.Args)
 	if call.Name == "fs_write" {
 		extra = formatFSWriteCall(m, call.Args)
@@ -357,7 +230,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	// Only the first line of an entry carries the tool status; interior lines
 	// (multi-line script bodies, fs_write content) stay untouched.
 	first, rest, hasMore := strings.Cut(extra, "\n")
-	first = appendToolStatuses(first, response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call))
+	status := toolStatusToken(response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call), interrupted)
 	if hasMore {
 		extra = first + "\n" + rest
 	} else {
@@ -373,7 +246,9 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 		}
 		extra += output
 	}
-	return formatToolEntry(style, call.Name, extra)
+	// The spinner or status rides in front of the name, in the indent before
+	// the bar, so a pending call reads as working at a glance.
+	return formatToolEntry(style, call.Name, extra, status)
 }
 
 // toolCallEntryCount counts the logical entries of a batched tool call's args
@@ -386,62 +261,96 @@ func toolCallEntryCount(call *genai.FunctionCall) int {
 	return 1
 }
 
-// appendToolStatuses appends the pending spinner or the settled status of the
-// single-entry extra line. Batched tools get their per-script statuses from
-// the response (or live progress) on the caller side, not here.
-func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
+// toolStatusToken is the leading marker for a call: the pending spinner while
+// the call is open, a check when it settles, a cross when it failed, or a bang
+// when the turn was interrupted before it settled. Raw status strings ("ok",
+// "running") never render: the glyph carries the state.
+func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int, interrupted bool) string {
 	if nEntries > 1 {
 		statuses := make([]string, nEntries)
 		for i := range statuses {
+			if interrupted {
+				statuses[i] = failureStyle.Render(iconBang)
+				continue
+			}
 			if response != nil {
 				if results, ok := toolObjects(response.Response["results"]); ok && i < len(results) {
-					statuses[i] = toolString(results[i]["status"])
+					statuses[i] = toolResultMarker(results[i])
 				}
 				continue
 			}
 			if progress != nil && progress[i] != "" {
-				statuses[i] = progress[i]
+				statuses[i] = toolProgressMarker(progress[i], pending)
 				continue
 			}
 			statuses[i] = pending
 		}
-		return extra + " " + strings.Join(statuses, " ")
+		return strings.Join(statuses, " ")
 	}
 
-	status := pending
+	if interrupted {
+		return failureStyle.Render(iconBang)
+	}
 	if response != nil {
-		status = toolString(response.Response["status"])
-	} else if progress != nil {
-		if live := progress[0]; live != "" {
-			status = live
-		}
+		return toolResultMarker(response.Response)
 	}
-	if status != "" {
-		extra += " " + status
+	if progress != nil && progress[0] != "" {
+		return toolProgressMarker(progress[0], pending)
 	}
-	return extra
+	return pending
+}
+
+// toolProgressMarker maps a live progress status to its glyph: spinner while
+// running, cross on failure. Progress strings never render raw.
+func toolProgressMarker(status, pending string) string {
+	if s := strings.ToLower(status); strings.Contains(s, "fail") || strings.Contains(s, "error") {
+		return failureStyle.Render(iconCross)
+	}
+	return pending
+}
+
+// toolResultMarker maps a settled result to its glyph: a red cross for a
+// failed status, nonzero exit code, or error field; a check otherwise.
+func toolResultMarker(result map[string]any) string {
+	if s := toolString(result["status"]); s != "" && s != "ok" && s != "success" {
+		return failureStyle.Render(iconCross)
+	}
+	if code, ok := toolNumber(result["exitCode"]); ok && code != 0 {
+		return failureStyle.Render(iconCross)
+	}
+	if toolString(result["error"]) != "" {
+		return failureStyle.Render(iconCross)
+	}
+	return iconCheck
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {
 	if m.toolVerbosity == toolVerbosityCompact {
-		return formatToolEntry(style, response.Name, "")
+		return formatToolEntry(style, response.Name, "", "")
 	}
 	output := formatToolResponse(response.Name, response.Response)
 	if m.toolVerbosity == toolVerbosityPreview {
 		output = previewToolOutput(output)
 	}
-	return formatToolEntry(style, response.Name, output)
+	return formatToolEntry(style, response.Name, output, "")
 }
 
 func toolEntryIndent(name string) string {
-	return strings.Repeat(" ", len("  ┃"+name+": "))
+	return strings.Repeat(" ", len("┃"+name+": "))
 }
 
-func formatToolEntry(style lipgloss.Style, name, extra string) string {
-	if extra == "" {
-		return fmt.Sprintf("  %s\n", style.Render("┃"+name))
+// formatToolEntry renders one entry with the marker leading: "⣾ ┃name:
+// extra" pending, "┐ ┃name: extra" settled. No indent: the marker occupies the
+// first columns and the bar follows it.
+func formatToolEntry(style lipgloss.Style, name, extra, marker string) string {
+	prefix := ""
+	if marker != "" {
+		prefix = marker + " "
 	}
-	return fmt.Sprintf("  %s: %s\n", style.Render("┃"+name), extra)
+	if extra == "" {
+		return fmt.Sprintf("%s%s\n", prefix, style.Render("┃"+name))
+	}
+	return fmt.Sprintf("%s%s: %s\n", prefix, style.Render("┃"+name), extra)
 }
 
 func previewToolOutput(output string) string {
@@ -564,8 +473,10 @@ func formatSingleToolResponse(name string, response map[string]any) string {
 			extra += "\n" + output
 		}
 	case "exec":
-		extra = fmt.Sprintf("%s %s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
-			toolString(response["status"]), toolString(response["exitCode"]),
+		// The status rides in the entry's leading marker slot; repeating it here
+		// showed "ok ok 0" on settled calls.
+		extra = fmt.Sprintf("%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
+			toolString(response["exitCode"]),
 			toolString(response["stdout"]), toolString(response["stderr"]))
 		if errText := toolString(response["error"]); errText != "" {
 			extra += "\n" + errText

@@ -26,9 +26,7 @@ type chatModel struct {
 	// model specific
 	viewport   viewport.Model
 	textarea   textarea.Model
-	userStyle  lipgloss.Style
 	agentStyle lipgloss.Style
-	funcStyle  lipgloss.Style
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
@@ -37,11 +35,21 @@ type chatModel struct {
 
 	// in-app drag selection over the history viewport
 	sel viewportSelection
+
+	// manual double-click detection: bubbletea v2 emits no double-click event,
+	// so two clicks within doubleClickWindow at nearly the same position count.
+	lastClick              time.Time
+	lastClickX, lastClickY int
 }
 
 const (
 	CHAT_INPUT_MIN_HEIGHT = 1
 	CHAT_INPUT_MAX_HEIGHT = 10
+
+	// doubleClickWindow bounds a second click of the same user message and
+	// doubleClickSlack is how far it may sit from the first click's position.
+	doubleClickWindow = 400 * time.Millisecond
+	doubleClickSlack  = 2
 )
 
 // nerd font glyphs for the chat info area
@@ -60,6 +68,8 @@ const (
 	iconDB     = ""
 	iconClock  = ""
 	iconHost   = "󰋜"
+	iconCross  = "✗"
+	iconBang   = "!"
 )
 
 const (
@@ -111,9 +121,7 @@ Type a message and press Enter to send.`)
 		keymap:     chatKeymapDefaults,
 		textarea:   ta,
 		viewport:   vp,
-		userStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("4")),
 		agentStyle: lipgloss.NewStyle().Foreground(lipgloss.Color("2")),
-		funcStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("3")),
 	}
 }
 
@@ -154,6 +162,19 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea
 			return cmd
 		case tea.MouseClickMsg:
 			if isLeftClick(msg) {
+				now := time.Now()
+				double := now.Sub(m.lastClick) < doubleClickWindow &&
+					abs(m.lastClickX-relX) <= doubleClickSlack && abs(m.lastClickY-relY) <= doubleClickSlack
+				m.lastClick, m.lastClickX, m.lastClickY = now, relX, relY
+
+				// copy-on-click: on a double click over a user prompt, copy the
+				// original message text instead of starting a selection.
+				if double {
+					if text := m.userPromptTextAt(relY); text != "" {
+						return copyUserPromptCmd(text)
+					}
+				}
+
 				m.textarea.Blur()
 				m.sel.click(&m.viewport, relX, relY, msg.Mod&tea.ModShift != 0)
 			}
@@ -205,6 +226,45 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea
 
 func (m *chatModel) Init() tea.Cmd {
 	return textarea.Blink
+}
+
+// userPromptTextAt returns the original (unstyled) text of the user message
+// whose rendered box covers content row relY, or "" when the row belongs to
+// any other component.
+func (m *chatModel) userPromptTextAt(relY int) string {
+	row := m.viewport.YOffset() + relY
+	start := 0
+	for _, c := range m.root.components {
+		if c.kind == componentUser && row >= start && row < start+len(c.lines) {
+			return c.original
+		}
+		start += len(c.lines)
+		// renderMessages inserts blank separators between components: one line
+		// after an agent component, two lines after a user component.
+		if c.kind == componentUser {
+			start += 2
+		} else {
+			start += 1
+		}
+	}
+	return ""
+}
+
+// copyUserPromptCmd writes a user message's original text to the clipboard.
+func copyUserPromptCmd(text string) tea.Cmd {
+	return func() tea.Msg {
+		if err := clipboard.WriteAll(text); err != nil {
+			return errMsg(err)
+		}
+		return copiedMsg{}
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
 }
 
 func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -889,6 +949,7 @@ func (m *chatModel) updateMessagesFromEvents() {
 		m.viewport.SetContent("")
 		return
 	}
+
 	messages := renderMessages(m.root)
 	content := strings.Join(messages, "\n") + "\n\n\n\n"
 	// The content is already wrapped to the viewport width during rendering
@@ -898,4 +959,11 @@ func (m *chatModel) updateMessagesFromEvents() {
 	// boundary, duplicating styled inline glyphs (e.g. the pending-call spinner)
 	// onto every wrapped line of an entry. Pass the content through unchanged.
 	m.viewport.SetContent(content)
+
+	// Components pre-wrap to their own width, so the viewport never soft wraps:
+	// content rows stay one-to-one with visible rows, which is what the scroll
+	// offsets and selection coordinates assume.
+	// m.viewport.SoftWrap = false
+	// lines := renderMessages(m.root)
+	// m.viewport.SetContentLines(append(lines, "", "", "", ""))
 }
