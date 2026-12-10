@@ -21,6 +21,7 @@ type Session struct {
 	// streams LLM chat events. The TUI and websocket clients render these
 	// as a status line showing what the session is currently doing.
 	ActivityChan chan Activity
+	OnActivity   func(Activity)
 
 	Agentic              config.Config
 	Service              session.Service
@@ -39,11 +40,18 @@ type Activity struct {
 	Message string // human readable, e.g. "creating environ veg-agent"
 	Done    bool   // the stage finished
 	Err     error  // non-nil if the stage failed
+
+	CallID string
+	Index  int
+	Status string
 }
 
 // Emit sends an activity update, never blocking. A nil ActivityChan (session
 // without a listener) or a full buffer drops the update.
 func (s *Session) Emit(a Activity) {
+	if s.OnActivity != nil {
+		s.OnActivity(a)
+	}
 	if s.ActivityChan == nil {
 		return
 	}

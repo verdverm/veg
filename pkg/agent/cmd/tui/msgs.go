@@ -115,7 +115,16 @@ func renderMessages(m *Model) []string {
 			}
 			if part.FunctionResponse != nil {
 				r := part.FunctionResponse
-				if r.ID != "" && calls[r.ID] != nil {
+				matched := calls[r.ID] != nil
+				if !matched {
+					for _, call := range calls {
+						if call.Name == r.Name {
+							matched = true
+							break
+						}
+					}
+				}
+				if matched {
 					continue
 				}
 				body += formatStandaloneToolResponse(m, funcStyle, r)
@@ -351,7 +360,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	if call.Name == "fs_write" {
 		extra = formatFSWriteCall(m, call.Args)
 	}
-	extra = appendToolStatuses(extra, response, m.processingMarker())
+	extra = appendToolStatuses(extra, response, m.processingMarker(), m.chat.toolProgress[call.ID])
 	if response != nil && m.toolVerbosity != toolVerbosityCompact {
 		output := formatToolResponse(response.Name, response.Response)
 		if m.toolVerbosity == toolVerbosityPreview {
@@ -365,7 +374,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	return formatToolEntry(style, call.Name, extra)
 }
 
-func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string) string {
+func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string, progress map[int]string) string {
 	statuses := []string{pending}
 	if response != nil {
 		statuses = nil
@@ -384,6 +393,11 @@ func appendToolStatuses(extra string, response *genai.FunctionResponse, pending 
 		status := statuses[0]
 		if i < len(statuses) {
 			status = statuses[i]
+		}
+		if status == "" || response == nil {
+			if live := progress[i]; live != "" {
+				status = live
+			}
 		}
 		if status != "" {
 			lines[i] += " " + status

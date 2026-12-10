@@ -31,7 +31,8 @@ type chatModel struct {
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
-	activity string
+	activity     string
+	toolProgress map[string]map[int]string
 
 	// in-app drag selection over the history viewport
 	sel viewportSelection
@@ -242,6 +243,17 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case activityMsg:
+		if msg.Stage == "exec" {
+			if m.toolProgress == nil {
+				m.toolProgress = make(map[string]map[int]string)
+			}
+			if m.toolProgress[msg.CallID] == nil {
+				m.toolProgress[msg.CallID] = make(map[int]string)
+			}
+			m.toolProgress[msg.CallID][msg.Index] = msg.Status
+			m.updateMessagesFromEvents()
+			return m, nil
+		}
 		// session activity update (env setup, context loading, ...), shown
 		// as a status line. Separate from sessionUpdatesMsg streaming: this
 		// never touches the message viewport.
@@ -670,6 +682,16 @@ func (m *chatModel) renderChatStatus() string {
 	}
 	if m.root.sessionProcessing() {
 		shortStatus = "running"
+		if last := m.root.sessionLastEvent; last != nil {
+			shortStatus = "replying"
+			for _, part := range last.Content.Parts {
+				if part.FunctionCall != nil {
+					shortStatus = "tooling"
+				} else if part.Thought {
+					shortStatus = "thinking"
+				}
+			}
+		}
 		statusStyle = infoStatusRunStyle
 		statusMarker = m.root.processingMarker()
 	}

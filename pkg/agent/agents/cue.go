@@ -182,7 +182,7 @@ func buildAgentWithPrompt(
 		},
 	}
 
-	ts, err := buildTools(cfg, agt, models, environMDs)
+	ts, err := buildTools(cfg, agt, models, environMDs, sess)
 	if err != nil {
 		return nil, fmt.Errorf("while building tools for %q: %w", agt.Name, err)
 	}
@@ -235,7 +235,7 @@ func buildMcp(cfg *config.Config, agt config.Agent, models map[string]model.LLM)
 	return ts, nil
 }
 
-func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string) ([]tool.Tool, error) {
+func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session) ([]tool.Tool, error) {
 	var ts []tool.Tool
 	for _, t := range agt.Tools {
 		// fmt.Printf("%s.tool: %q\n", agt.Name, t)
@@ -284,7 +284,11 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 		// doThings
 		case "exec":
-			T, err = exec.Exec(tcfg.Name, tcfg.Description)
+			T, err = exec.Exec(tcfg.Name, tcfg.Description, func(callID string, index, _ int, status string) {
+				if sess != nil {
+					sess.Emit(Activity{Stage: "exec", CallID: callID, Index: index, Status: status})
+				}
+			})
 		// browser
 		// search like
 		// veg/flow

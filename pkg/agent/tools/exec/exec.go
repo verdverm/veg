@@ -100,7 +100,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	return currStr, nil
 }
 
-func Exec(name, description string) (tool.Tool, error) {
+func Exec(name, description string, progress func(string, int, int, string)) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
 		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
@@ -116,7 +116,22 @@ func Exec(name, description string) (tool.Tool, error) {
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
 
+		if progress != nil {
+			for i := range scripts {
+				progress(ctx.FunctionCallID(), i, len(scripts), "not_run")
+			}
+			progress(ctx.FunctionCallID(), 0, len(scripts), "running")
+		}
 		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
+		if progress != nil {
+			for i, result := range resp.Results {
+				status := result.Status
+				if (errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded)) && status == "running" {
+					status = "interrupted"
+				}
+				progress(ctx.FunctionCallID(), i, len(resp.Results), status)
+			}
+		}
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			// currEnv is deliberately left alone: an aborted batch never
 			// published a version, so the session keeps its last good state.
