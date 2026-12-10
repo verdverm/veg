@@ -323,13 +323,14 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 
 	var lines []string
 	pending := ""
-	// sep marks the gutter between two blocks inside the rail: a full-width
-	// thick green rule, so each message is visually delimited without boxing.
+	// sep fills the gutter between two blocks with the same green bar that
+	// prefixes each text line, so the left rule runs unbroken through the
+	// blank space instead of breaking at every message boundary.
 	sep := func() {
 		if len(lines) == 0 {
 			return
 		}
-		lines = append(lines, strings.Repeat("━", inner+3))
+		lines = append(lines, agentBarStyle.Render(agentBarPrefix))
 	}
 	flush := func() {
 		if pending == "" {
