@@ -78,6 +78,11 @@ const (
 	chatLayerError    = "chat.error"
 	chatLayerInput    = "chat.input"
 	chatLayerInfo     = "chat.info"
+
+	// alertBottomMargin is the blank rows kept between a bottom-right alert
+	// and the bottom of the view: the chat input layer plus its border, so
+	// the notification never covers the textarea.
+	alertBottomMargin = CHAT_INPUT_MAX_HEIGHT + 2
 )
 
 func initialChatModel(root *Model) *chatModel {
@@ -951,7 +956,7 @@ func (m *chatModel) updateMessagesFromEvents() {
 	}
 
 	messages := renderMessages(m.root)
-	content := strings.Join(messages, "\n") + "\n\n\n\n"
+	content := strings.Join(messages, "\n") + "\n" + strings.Repeat("\n", alertBottomMargin)
 	// The content is already wrapped to the viewport width during rendering
 	// (glamour wraps at subwidth, which equals the viewport width). Re-wrapping
 	// here with a Width style runs lipgloss's wrap writer over the multiline

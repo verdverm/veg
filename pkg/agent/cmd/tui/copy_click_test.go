@@ -111,7 +111,7 @@ func TestClickToAlertShowsUp(t *testing.T) {
 	root, cm := renderChatFixture(t)
 	root.chat = cm
 	root.curr = cm
-	root.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
+	root.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
 
 	click := tea.MouseClickMsg(tea.Mouse{Button: tea.MouseLeft, X: 5, Y: 1})
 	cm.HandleMouse(chatLayerMessages, click, 5, 1)
@@ -146,19 +146,20 @@ func TestClickToAlertShowsUp(t *testing.T) {
 	}
 }
 
-// TestCopiedMsgTriggersAlert checks that a clipboard write surfaces the
-// status message and a bubbleup info alert, which then goes active and
-// renders its overlay in the top right. Expiration timing is bubbleup's
+// TestCopiedMsgTriggersAlert checks that a clipboard write activates a
+// bubbleup info alert (the dedicated copy feedback, no status line) which
+// renders its overlay in the bottom right. Expiration timing is bubbleup's
 // contract (covered by the library's tick lifecycle tests); veg only needs
 // the alert to activate and paint.
 func TestCopiedMsgTriggersAlert(t *testing.T) {
 	m := &Model{}
-	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
+	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
 
 	next, cmd := m.Update(copiedMsg{})
 	root := next.(*Model)
-	if root.msg != "copied to clipboard" {
-		t.Fatalf("copiedMsg left msg = %q, want the status line", root.msg)
+	// The alert is the dedicated copy feedback: no status line message.
+	if root.msg != "" {
+		t.Fatalf("copiedMsg set the status line to %q, want it untouched", root.msg)
 	}
 	if cmd == nil {
 		t.Fatal("copiedMsg returned no alert cmd")
@@ -171,17 +172,17 @@ func TestCopiedMsgTriggersAlert(t *testing.T) {
 	}
 
 	// Placement: render over content and check that the alert text appears on
-	// the top rows with its nerd font glyph.
+	// the bottom rows with its nerd font glyph.
 	content := strings.Repeat("body line\n", 10)
 	out := ansi.Strip(model.Render(content))
 	if !strings.Contains(out, "Copied!") {
 		t.Fatalf("rendered overlay missing the alert text:\n%s", out)
 	}
 	lines := strings.Split(out, "\n")
-	// The alert box is 3 lines (border, text, border); check the first few rows.
+	// Bottom placement: the alert rides the last few rows of the content.
 	found := false
-	for i := 0; i < len(lines) && i < 5; i++ {
-		if strings.Contains(lines[i], "Copied!") {
+	for i := len(lines) - 5; i < len(lines); i++ {
+		if i >= 0 && strings.Contains(lines[i], "Copied!") {
 			found = true
 			if !strings.Contains(lines[i], bubbleup.InfoNerdSymbol) {
 				t.Fatalf("alert text missing its nerd font glyph:\n%s", lines[i])
@@ -190,6 +191,6 @@ func TestCopiedMsgTriggersAlert(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("alert not placed near the top of the view:\n%s", out)
+		t.Fatalf("alert not placed near the bottom of the view:\n%s", out)
 	}
 }

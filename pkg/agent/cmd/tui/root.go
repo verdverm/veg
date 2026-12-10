@@ -120,7 +120,8 @@ type Model struct {
 	modelFetchSeen bool
 
 	// alerts renders transient notifications (e.g. "Copied!") as an overlay
-	// in the top right corner of the screen.
+	// in the bottom right corner of the screen; the chat viewport pads blank
+	// rows below its content so the alert stays above the input textarea.
 	alerts bubbleup.AlertModel
 
 	// preset / options bookkeeping
@@ -223,8 +224,9 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 		// sess:      sess,
 	}
 
-	// NerdFont symbols, shown top right for four seconds.
-	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
+	// NerdFont symbols, shown bottom right (padded above the chat input) for
+	// four seconds.
+	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
 
 	switch view {
 	case "list":
@@ -369,7 +371,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Sequence(cmd, tickCmd)
 
 	case copiedMsg:
-		m.msg = "copied to clipboard"
+		// The alert is the dedicated copy feedback; no status line message.
 		return m, m.alerts.NewAlertCmd(bubbleup.InfoKey, "Copied!")
 
 	case selectModelMsg:
