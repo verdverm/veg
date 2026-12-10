@@ -115,13 +115,15 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 	// do we have a source filesystem to attach?
 	if opts.SrcUri != "" {
 		var d *dagger.Directory
+		treeOpts := dagger.GitRefTreeOpts{Depth: 0, IncludeTags: true}
+
 		repo, ref, hasRef := strings.Cut(opts.SrcUri, "#")
 		if strings.HasPrefix(repo, "git@") {
 			r := le.dag.Git(repo)
 			if hasRef {
-				d = r.Ref(ref, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
+				d = r.Ref(ref, dagger.GitRepositoryRefOpts{NoLock: true}).Tree(treeOpts)
 			} else {
-				d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
+				d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree(treeOpts)
 			}
 		} else {
 			suri, err := url.Parse(opts.SrcUri)
@@ -133,17 +135,17 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 			case "git", "http", "https":
 				r := le.dag.Git(strings.TrimSuffix(opts.SrcUri, "#"+suri.Fragment))
 				if suri.Fragment == "" {
-					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
+					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree(treeOpts)
 				} else {
-					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
+					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree(treeOpts)
 				}
 
 			case "ssh":
 				r := le.dag.Git("git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/"))
 				if suri.Fragment == "" {
-					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree()
+					d = r.Head(dagger.GitRepositoryHeadOpts{NoLock: true}).Tree(treeOpts)
 				} else {
-					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree()
+					d = r.Ref(suri.Fragment, dagger.GitRepositoryRefOpts{NoLock: true}).Tree(treeOpts)
 				}
 
 			case "file":
@@ -180,20 +182,6 @@ func (le *localEnviron) Create(opts *EnvironCreateOptions) (envUri string, err e
 
 		// attach point for incoming source, "" will use env default
 		c = c.WithDirectory(opts.DstPath, d)
-		if strings.HasPrefix(opts.SrcUri, "git@") || strings.HasPrefix(opts.SrcUri, "ssh://") {
-			repo, _, _ := strings.Cut(opts.SrcUri, "#")
-			if suri, err := url.Parse(repo); err == nil && strings.HasPrefix(repo, "ssh://") {
-				repo = "git@" + suri.Host + ":" + strings.TrimPrefix(suri.Path, "/")
-			}
-			workdir := opts.DstPath
-			if opts.Workdir != "" {
-				workdir = opts.Workdir
-			}
-			c = c.WithWorkdir(workdir).
-				WithExec([]string{"git", "init"}).
-				WithExec([]string{"git", "remote", "remove", "origin"}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny}).
-				WithExec([]string{"git", "remote", "add", "origin", repo})
-		}
 
 		// opts.DstPath = dp
 		if opts.Workdir != "" {
