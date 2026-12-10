@@ -105,7 +105,9 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 
 // TestCopiedMsgTriggersAlert checks that a clipboard write surfaces both the
 // status message and a bubbleup info alert, which then goes active and
-// expires after its duration.
+// renders its overlay. Expiration timing is bubbleup's contract (covered by
+// the library's tick lifecycle tests); veg only needs the alert to activate
+// and paint.
 func TestCopiedMsgTriggersAlert(t *testing.T) {
 	m := &Model{}
 	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
