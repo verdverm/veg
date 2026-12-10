@@ -120,8 +120,7 @@ type Model struct {
 	modelFetchSeen bool
 
 	// alerts renders transient notifications (e.g. "Copied!") as an overlay
-	// in the bottom right corner of the screen; the chat viewport pads blank
-	// rows below its content so the alert stays above the input textarea.
+	// in the bottom right corner of the screen.
 	alerts bubbleup.AlertModel
 
 	// preset / options bookkeeping
@@ -224,8 +223,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 		// sess:      sess,
 	}
 
-	// NerdFont symbols, shown bottom right (padded above the chat input) for
-	// four seconds.
+	// NerdFont symbols, shown bottom right for four seconds.
 	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
 
 	switch view {
