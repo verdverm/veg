@@ -55,7 +55,6 @@
 │   ├── bubble-table/
 │   ├── bubbles/
 │   ├── bubbletea/
-│   ├── bubbleup/
 │   ├── glamour/
 │   ├── lipgloss/
 │   └── x/

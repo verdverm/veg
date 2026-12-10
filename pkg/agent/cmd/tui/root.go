@@ -13,7 +13,6 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"go.dalton.dog/bubbleup/v2"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
@@ -121,7 +120,7 @@ type Model struct {
 
 	// alerts renders transient notifications (e.g. "Copied!") as an overlay
 	// in the bottom right corner of the screen.
-	alerts bubbleup.AlertModel
+	alerts *Alerts
 
 	// preset / options bookkeeping
 	currPreset  string
@@ -224,7 +223,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 	}
 
 	// NerdFont symbols, shown bottom right for four seconds.
-	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
+	m.alerts = NewAlerts(50)
 
 	switch view {
 	case "list":
@@ -362,15 +361,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if h, ok := m.curr.(mouseHandler); ok {
 				cmd = h.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
 			}
-			up, cmd2 := m.alerts.Update(msg)
-			m.alerts = up.(bubbleup.AlertModel)
-			cmd = tea.Batch(cmd, cmd2)
 		}
 		return m, tea.Sequence(cmd, tickCmd)
 
 	case copiedMsg:
 		// The alert is the dedicated copy feedback; no status line message.
-		return m, m.alerts.NewAlertCmd(bubbleup.InfoKey, "Copied!")
+		m.alerts.Show(LevelInfo, "Copied!", 4*time.Second, BottomRightPosition)
+		return m, nil
 
 	case selectModelMsg:
 		m.applySelectedModel(msg.name)
@@ -567,21 +564,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	// all remaining messages (TickMsg, WindowSizeMsg, ...) are forwarded to
-	// the current view so it can re-render, and tickCmd is returned so the
-	// periodic redraw loop keeps running.
-	//
-	// The alert model also sees every message: its activation alertMsg (from
-	// NewAlertCmd) and its internal tickMsg must reach Update here or the
-	// alert never goes active and never expires.
-	up, alertCmd := m.alerts.Update(msg)
-	if um, ok := up.(bubbleup.AlertModel); ok {
-		m.alerts = um
-	}
 	m.currDims()
 	_, cmd := m.curr.Update(msg)
 	dialogCmd := m.dialogs.update(msg)
-	return m, tea.Sequence(cmd, dialogCmd, alertCmd, mainCmd, tickCmd)
+	return m, tea.Sequence(cmd, dialogCmd, mainCmd, tickCmd)
 }
 
 func (m *Model) View() tea.View {

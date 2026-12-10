@@ -13,7 +13,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
-	"github.com/atotto/clipboard"
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
 	rootconfig "github.com/verdverm/veg/pkg/config"
@@ -192,7 +191,7 @@ func (m *chatModel) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea
 		if msg, ok := msg.(tea.MouseClickMsg); ok && isLeftClick(msg) {
 			text := m.root.err.Error()
 			return func() tea.Msg {
-				if err := clipboard.WriteAll(text); err != nil {
+				if err := writeClipboard(text); err != nil {
 					return errMsg(err)
 				}
 				return copiedMsg{}
@@ -253,7 +252,7 @@ func (m *chatModel) userPromptTextAt(relY int) string {
 // copyUserPromptCmd writes a user message's original text to the clipboard.
 func copyUserPromptCmd(text string) tea.Cmd {
 	return func() tea.Msg {
-		if err := clipboard.WriteAll(text); err != nil {
+		if err := writeClipboard(text); err != nil {
 			return errMsg(err)
 		}
 		return copiedMsg{}

@@ -1,14 +1,12 @@
 package tui
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	bubbleup "go.dalton.dog/bubbleup/v2"
 	"google.golang.org/genai"
 )
 
@@ -28,6 +26,16 @@ func renderChatFixture(t *testing.T) (*Model, *chatModel) {
 		cm.textarea.Blur()
 	}
 	return root, cm
+}
+
+// stubClipboard captures copied text without an OS clipboard.
+func stubClipboard(t *testing.T) *string {
+	t.Helper()
+	var got string
+	prev := writeClipboard
+	writeClipboard = func(text string) error { got = text; return nil }
+	t.Cleanup(func() { writeClipboard = prev })
+	return &got
 }
 
 // TestUserPromptTextAtLocatesUserMessageBox checks that a row inside a
@@ -61,6 +69,7 @@ func TestUserPromptTextAtLocatesUserMessageBox(t *testing.T) {
 // nearly the same position returns a copy command for the user's text.
 func TestDoubleClickCopiesUserMessage(t *testing.T) {
 	_, cm := renderChatFixture(t)
+	copied := stubClipboard(t)
 
 	click := func(x, y int) tea.MouseClickMsg {
 		return tea.MouseClickMsg(tea.Mouse{Button: tea.MouseLeft, X: x, Y: y})
@@ -79,8 +88,8 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 		t.Fatalf("late second click produced a copy cmd (%v), want none", cmd)
 	}
 
-	// Within the window, at the same place: copy. The installed xclip stub
-	// round-trips through /tmp/veg-clipboard-test, so verify content.
+	// Within the window, at the same place: copy. The stubbed clipboard
+	// records the text, so verify content.
 	cmd := cm.HandleMouse(chatLayerMessages, click(5, 1), 5, 1)
 	if cmd == nil {
 		t.Fatal("double click over the user message produced no cmd")
@@ -90,13 +99,8 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 	case errMsg:
 		t.Fatalf("double click copy failed: %v", v)
 	case copiedMsg:
-		// read back what was written and verify content
-		out, err := os.ReadFile("/tmp/veg-clipboard-test")
-		if err != nil {
-			t.Fatalf("could not read clipboard stub file: %v", err)
-		}
-		if string(out) != "copy me" {
-			t.Fatalf("clipboard contents = %q, want %q", string(out), "copy me")
+		if *copied != "copy me" {
+			t.Fatalf("clipboard contents = %q, want %q", *copied, "copy me")
 		}
 	default:
 		t.Fatalf("unexpected copy result: %#v", msg)
@@ -105,13 +109,13 @@ func TestDoubleClickCopiesUserMessage(t *testing.T) {
 
 // TestClickToAlertShowsUp drives the full chain the way the program loop
 // does: double click over a user message -> clipboard write cmd -> copiedMsg
-// -> root Update -> alert activation cmd -> root Update -> alert active and
-// painted in the rendered view.
+// -> root Update -> alert armed and painted in the rendered view.
 func TestClickToAlertShowsUp(t *testing.T) {
 	root, cm := renderChatFixture(t)
 	root.chat = cm
 	root.curr = cm
-	root.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
+	root.alerts = NewAlerts(50)
+	stubClipboard(t)
 
 	click := tea.MouseClickMsg(tea.Mouse{Button: tea.MouseLeft, X: 5, Y: 1})
 	cm.HandleMouse(chatLayerMessages, click, 5, 1)
@@ -124,19 +128,11 @@ func TestClickToAlertShowsUp(t *testing.T) {
 		t.Fatalf("copy cmd returned %#v, want copiedMsg", msg)
 	}
 
-	// copiedMsg routes through root Update exactly as bubbletea delivers it,
-	// then the alert cmd's message must land back in root Update: before the
-	// forwarding fix it fell through to the view and the alert never showed.
-	next, cmd := root.Update(msg)
+	// copiedMsg routes through root Update exactly as bubbletea delivers it;
+	// the alert is armed by a plain method call, no cmd round trip needed.
+	next, _ := root.Update(msg)
 	root = next.(*Model)
-	if cmd == nil {
-		t.Fatal("copiedMsg produced no alert cmd")
-	}
-	alertMsg := cmd()
-
-	next, _ = root.Update(alertMsg)
-	root = next.(*Model)
-	if !root.alerts.HasActiveAlert() {
+	if !root.alerts.Active() {
 		t.Fatal("alert did not activate after the click chain")
 	}
 
@@ -146,35 +142,28 @@ func TestClickToAlertShowsUp(t *testing.T) {
 	}
 }
 
-// TestCopiedMsgTriggersAlert checks that a clipboard write activates a
-// bubbleup info alert (the dedicated copy feedback, no status line) which
-// renders its overlay in the bottom right. Expiration timing is bubbleup's
-// contract (covered by the library's tick lifecycle tests); veg only needs
-// the alert to activate and paint.
+// TestCopiedMsgTriggersAlert checks that a clipboard write arms an info alert
+// (the dedicated copy feedback, no status line) which renders its overlay in
+// the bottom right and expires on its own after its duration.
 func TestCopiedMsgTriggersAlert(t *testing.T) {
 	m := &Model{}
-	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.BottomRightPosition)
+	m.alerts = NewAlerts(50)
 
-	next, cmd := m.Update(copiedMsg{})
+	next, _ := m.Update(copiedMsg{})
 	root := next.(*Model)
 	// The alert is the dedicated copy feedback: no status line message.
 	if root.msg != "" {
 		t.Fatalf("copiedMsg set the status line to %q, want it untouched", root.msg)
 	}
-	if cmd == nil {
-		t.Fatal("copiedMsg returned no alert cmd")
-	}
 
-	up, _ := root.alerts.Update(cmd())
-	model := up.(bubbleup.AlertModel)
-	if !model.HasActiveAlert() {
-		t.Fatal("alert cmd did not activate an alert")
+	if !root.alerts.Active() {
+		t.Fatal("copiedMsg did not arm an alert")
 	}
 
 	// Placement: render over content and check that the alert text appears on
-	// the bottom rows with its nerd font glyph.
+	// the bottom rows.
 	content := strings.Repeat("body line\n", 10)
-	out := ansi.Strip(model.Render(content))
+	out := ansi.Strip(root.alerts.Render(content))
 	if !strings.Contains(out, "Copied!") {
 		t.Fatalf("rendered overlay missing the alert text:\n%s", out)
 	}
@@ -184,13 +173,20 @@ func TestCopiedMsgTriggersAlert(t *testing.T) {
 	for i := len(lines) - 5; i < len(lines); i++ {
 		if i >= 0 && strings.Contains(lines[i], "Copied!") {
 			found = true
-			if !strings.Contains(lines[i], bubbleup.InfoNerdSymbol) {
-				t.Fatalf("alert text missing its nerd font glyph:\n%s", lines[i])
-			}
 			break
 		}
 	}
 	if !found {
 		t.Fatalf("alert not placed near the bottom of the view:\n%s", out)
+	}
+
+	// Expiry: once past its duration the alert clears itself without any
+	// external stimulus.
+	root.alerts.state.end = time.Now().Add(-time.Second)
+	if root.alerts.Active() {
+		t.Fatal("expired alert still reports active")
+	}
+	if out := root.alerts.Render(content); out != content {
+		t.Fatal("expired alert still overlays content")
 	}
 }
