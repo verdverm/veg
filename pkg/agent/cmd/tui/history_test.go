@@ -31,9 +31,9 @@ func TestRenderUserPromptIsBorderedComponent(t *testing.T) {
 	}
 }
 
-// TestRenderAgentOutputIsBoxed checks that agent text renders inside a rounded
-// box, the same treatment tool calls get, so a message reads as one unit.
-func TestRenderAgentOutputIsBoxed(t *testing.T) {
+// TestRenderAgentOutputHasNoClosedBorder checks that agent output uses the
+// left rail only: no right or bottom border segments anywhere.
+func TestRenderAgentOutputHasNoClosedBorder(t *testing.T) {
 	events := testEvents{{
 		Author:      "agent",
 		LLMResponse: toolContent("agent", &genai.Part{Text: "agent says hi"}),
@@ -45,9 +45,12 @@ func TestRenderAgentOutputIsBoxed(t *testing.T) {
 	if !strings.Contains(plain, "agent says hi") {
 		t.Fatalf("renderMessages() dropped agent text:\n%s", plain)
 	}
-	for _, glyph := range []string{"╭", "╰"} {
-		if !strings.Contains(plain, glyph) {
-			t.Fatalf("renderMessages() agent text is not boxed (%q missing):\n%s", glyph, plain)
+	if !strings.Contains(plain, "│") {
+		t.Fatalf("renderMessages() agent output has no left rail:\n%s", plain)
+	}
+	for _, glyph := range []string{"╭", "╰", "┐", "┘"} {
+		if strings.Contains(plain, glyph) {
+			t.Fatalf("renderMessages() agent output should not have a closed border (%q):\n%s", glyph, plain)
 		}
 	}
 }

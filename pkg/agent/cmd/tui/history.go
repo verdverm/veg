@@ -48,13 +48,6 @@ var toolCallStyle = lipgloss.NewStyle().
 // mirroring the bar before tool call names.
 var agentBarStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 
-// agentMessageStyle boxes regular agent messages inside the rail. The same
-// rounded border tool calls use, so text and calls share one visual language.
-var agentMessageStyle = lipgloss.NewStyle().
-	Border(lipgloss.RoundedBorder()).
-	BorderForeground(lipgloss.Color("2")).
-	Padding(0, 1)
-
 // component is one rendered block of history: a user prompt, or a run of
 // events answering it.
 type component struct {
@@ -330,13 +323,19 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 
 	var lines []string
 	pending := ""
+	// sep marks the gutter between two blocks inside the rail: a full-width
+	// thick green rule, so each message is visually delimited without boxing.
+	sep := func() {
+		if len(lines) == 0 {
+			return
+		}
+		lines = append(lines, strings.Repeat("━", inner+3))
+	}
 	flush := func() {
 		if pending == "" {
 			return
 		}
-		if len(lines) > 0 {
-			lines = append(lines, "")
-		}
+		sep()
 		lines = append(lines, splitBlock(pending)...)
 		pending = ""
 	}
@@ -395,10 +394,9 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 		if part.Thought && part.Text != "" {
 			blocks = append(blocks, formatThoughtMessage(m, part.Text, evt.Partial))
 		} else if part.Text != "" {
-			// Regular agent text gets the same bordered treatment as tool calls:
-			// the content is bar-prefixed and boxed so a message reads as one unit
-			// inside the rail instead of loose lines with blank gutters.
-			blocks = append(blocks, borderedBlock(agentMessageStyle, inner-4, agentBarBlock(renderMarkdown(glam, part.Text), inner)))
+			// Prefix each rendered line with a thin green bar, matching the bar
+			// in front of tool call names.
+			blocks = append(blocks, agentBarBlock(renderMarkdown(glam, part.Text), inner))
 		}
 		if part.FunctionCall != nil {
 			call := part.FunctionCall
