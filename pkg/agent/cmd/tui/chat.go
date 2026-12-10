@@ -682,9 +682,12 @@ func (m *chatModel) renderChatStatus() string {
 	}
 	if m.root.sessionProcessing() {
 		shortStatus = "running"
-		if last := m.root.sessionLastEvent; last != nil {
+		if last := m.root.sessionLastEvent; last != nil && last.Content != nil {
 			shortStatus = "replying"
 			for _, part := range last.Content.Parts {
+				if part == nil {
+					continue
+				}
 				if part.FunctionCall != nil {
 					shortStatus = "tooling"
 				} else if part.Thought {
