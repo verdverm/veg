@@ -54,6 +54,10 @@ type component struct {
 	kind   componentKind
 	events []componentEvent
 
+	// original holds the unstyled text of a user prompt event (plain source,
+	// no markdown styling), captured at render time so clicks can copy it.
+	original string
+
 	// summary is the per-turn git/stats/cost line. It is session-level data
 	// and is attached to the agent component it describes.
 	summary string
@@ -277,6 +281,7 @@ func (c *component) render(m *Model, events []*session.Event) []string {
 	var lines []string
 	switch c.kind {
 	case componentUser:
+		c.original = promptText(c.events[0].event)
 		lines = renderUserTurn(c, width)
 	default:
 		lines = renderAgentTurn(m, c, events, width)

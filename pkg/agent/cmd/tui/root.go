@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"go.dalton.dog/bubbleup/v2"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
@@ -118,6 +119,10 @@ type Model struct {
 	// costs can be recomputed exactly once when it lands.
 	modelFetchSeen bool
 
+	// alerts renders transient notifications (e.g. "Copied!") as an overlay
+	// in the top right corner of the screen.
+	alerts bubbleup.AlertModel
+
 	// preset / options bookkeeping
 	currPreset  string
 	currAgent   string
@@ -217,6 +222,9 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 		spinner:   spinner.New(spinner.WithSpinner(spinner.Dot)),
 		// sess:      sess,
 	}
+
+	// NerdFont symbols, shown top right for four seconds.
+	m.alerts = bubbleup.NewAlertModel(50, true, 4*time.Second).WithPosition(bubbleup.TopRightPosition)
 
 	switch view {
 	case "list":
@@ -354,12 +362,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if h, ok := m.curr.(mouseHandler); ok {
 				cmd = h.HandleMouse(msg.ID, msg.Mouse, msg.RelX, msg.RelY)
 			}
+			up, cmd2 := m.alerts.Update(msg)
+			m.alerts = up.(bubbleup.AlertModel)
+			cmd = tea.Batch(cmd, cmd2)
 		}
 		return m, tea.Sequence(cmd, tickCmd)
 
 	case copiedMsg:
 		m.msg = "copied to clipboard"
-		return m, nil
+		return m, m.alerts.NewAlertCmd(bubbleup.InfoKey, "Copied!")
 
 	case selectModelMsg:
 		m.applySelectedModel(msg.name)
@@ -626,7 +637,7 @@ func (m *Model) View() tea.View {
 
 	comp := lipgloss.NewCompositor(root)
 
-	content := comp.Render()
+	content := m.alerts.Render(comp.Render())
 	view := tea.NewView(content)
 
 	view.AltScreen = true
