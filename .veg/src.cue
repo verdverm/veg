@@ -38,7 +38,6 @@ src: {
 			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: -1, includeTags: true}
 			bubbles:      env.#GitRepo & {url: "https://github.com/charmbracelet/bubbles", ref: "main", depth: -1, includeTags: true}
 			bubbletea:    env.#GitRepo & {url: "https://github.com/charmbracelet/bubbletea", ref: "main", depth: -1, includeTags: true}
-			bubbleup:     env.#GitRepo & {url: "https://github.com/daltonsw/bubbleup", ref: "main", depth: -1, includeTags: true}
 			glamour:      env.#GitRepo & {url: "https://github.com/charmbracelet/glamour", ref: "main", depth: -1, includeTags: true}
 			lipgloss:     env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main", depth: -1, includeTags: true}
 			x:            env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main", depth: -1, includeTags: true}

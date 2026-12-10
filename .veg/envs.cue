@@ -51,7 +51,6 @@ ctr: {
 			env.Dir & {path: "/work/.extern/charm/bubble-table", source: root.src.extern.charm.bubble_table},
 			env.Dir & {path: "/work/.extern/charm/bubbles", source: root.src.extern.charm.bubbles},
 			env.Dir & {path: "/work/.extern/charm/bubbletea", source: root.src.extern.charm.bubbletea},
-			env.Dir & {path: "/work/.extern/charm/bubbleup", source: root.src.extern.charm.bubbleup},
 			env.Dir & {path: "/work/.extern/charm/glamour", source: root.src.extern.charm.glamour},
 			env.Dir & {path: "/work/.extern/charm/lipgloss", source: root.src.extern.charm.lipgloss},
 			env.Dir & {path: "/work/.extern/charm/x", source: root.src.extern.charm.x},
