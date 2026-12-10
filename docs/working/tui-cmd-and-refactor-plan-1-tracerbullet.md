@@ -263,7 +263,7 @@ pkg/tui/
 cmd/veg/cmd/tui.go # replaces TuiRun stub: args → route → tuiapp.Run
 ```
 
-Import direction is enforced and testable (see §6): `core` and `components`
+Import direction is a design convention (§7): `core` and `components`
 import only Charm + stdlib. `modules/*` import `core` (+ optionally a narrow
 service interface they define). Only `app.go` may know module constructors.
 Nothing imports `pkg/agent`.
@@ -413,7 +413,6 @@ revision tags.
 | 7 | ✅ modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide (golden files land with step 9 harness) |
 | 8 | ✅ back/forward + status-bar contributions + status items | router history, status fold |
 | 9 | ✅ headless program harness (per `tui-testing.md` §5 helper shape) + content goldens (terminal-byte goldens deliberately deferred: renderer-sensitive) | nav workflow, dialog workflow, race runs |
-| 10 | ✅ import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
 
 Deliberately not in this phase: real services, `$` commands, streaming,
 transcript caching, optimistic prompts, autocomplete, multi-session stores,
@@ -455,7 +454,6 @@ Key test targets for this phase specifically:
 | Cursor resolution with overlay open | parent-relative GetLayer trap |
 | Mock event stream arrives, is revision-guarded, races clean | background pattern proof |
 | Content goldens for every page at 3 widths | layout discipline |
-| Import-direction lint | keeps core domain-free forever |
 
 Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 `-count=20` for flake hunting.
@@ -470,7 +468,7 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 - [ ] Help (`ctrl+?`) shows aggregated, structured sections from all modules; help text lives with contributors.
 - [ ] Dialogs open/consume/close/toggle correctly; focus restores; conflicts with a focused editor are impossible per tests.
 - [ ] All four test layers present; `go test -race ./pkg/tui/...` clean; goldens stable across runs (`-count=20`).
-- [ ] `pkg/tui/core` + `components` import zero domain packages (lint-enforced).
+- [ ] `pkg/tui/core` + `components` import zero domain packages (by convention, review-enforced).
 - [ ] `veg agent` and `pkg/agent/cmd/tui` untouched and still working (`go build` + existing tests pass).
 
 ---
