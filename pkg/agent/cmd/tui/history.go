@@ -48,6 +48,13 @@ var toolCallStyle = lipgloss.NewStyle().
 // mirroring the bar before tool call names.
 var agentBarStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("2"))
 
+// agentMessageStyle boxes regular agent messages inside the rail. The same
+// rounded border tool calls use, so text and calls share one visual language.
+var agentMessageStyle = lipgloss.NewStyle().
+	Border(lipgloss.RoundedBorder()).
+	BorderForeground(lipgloss.Color("2")).
+	Padding(0, 1)
+
 // component is one rendered block of history: a user prompt, or a run of
 // events answering it.
 type component struct {
@@ -388,9 +395,10 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 		if part.Thought && part.Text != "" {
 			blocks = append(blocks, formatThoughtMessage(m, part.Text, evt.Partial))
 		} else if part.Text != "" {
-			// Prefix each rendered line with a thin green bar, matching the bar
-			// in front of tool call names.
-			blocks = append(blocks, agentBarBlock(renderMarkdown(glam, part.Text), inner))
+			// Regular agent text gets the same bordered treatment as tool calls:
+			// the content is bar-prefixed and boxed so a message reads as one unit
+			// inside the rail instead of loose lines with blank gutters.
+			blocks = append(blocks, borderedBlock(agentMessageStyle, inner-4, agentBarBlock(renderMarkdown(glam, part.Text), inner)))
 		}
 		if part.FunctionCall != nil {
 			call := part.FunctionCall
