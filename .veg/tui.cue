@@ -12,7 +12,7 @@ package config
 tui: {
 	// chat history auto-follow: lines above the bottom that still count as
 	// being at the bottom. 0 = exact bottom only.
-	scroll: nearBottomSlack: 2
+	scroll: nearBottomSlack: 42
 
 	theme: agent: chat: {
 		// first line, left to right

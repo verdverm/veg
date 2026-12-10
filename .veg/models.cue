@@ -15,6 +15,7 @@ models: [string]~(n, _): {
 
 models: {
   "primary":   { id: "primary",     baseurl: "http://192.168.4.26:31604/v1"},
+  "qwen4-35b":   { id: "qwen4-35b",     baseurl: "http://192.168.4.26:31604/v1"},
   "qwen-flash":   { id: "qwen-flash",     baseurl: "http://192.168.4.26:31604/v1"},
   "qwen-max":   { id: "opencode_go/qwen4-max",     baseurl: "http://192.168.4.26:31604/v1"},
   "glm-5.3":   { id: "opencode_go/glm-5.3",     baseurl: "http://192.168.4.26:31604/v1"},

@@ -10,7 +10,7 @@ embeds: embed & {@agentic(embed)}
 
 defaults: {
 	agent:   "coding_assist"
-	model:   "qwen-flash"
+	model:   "qwen4-35b"
 	environ: "agent"
 } @agentic(defaults)
 

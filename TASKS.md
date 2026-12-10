@@ -106,6 +106,7 @@ Minor side quests:
 - [ ] (auth): setup some way to tell which header and env key to supply to openai config
 - [ ] (auth): extra provider headers, like OpenCode session ID for routing/cache
 - [ ] (agent/tui): use OTEL to stream exec, how to stream write? Use the real final when actually done
+- [ ] (tui): scroll not working when event output crosses the bottom (and user is not "scrolled" to bottom, need to be within event height, or check before adding to decide)
 
 Major side quests:
 
