@@ -35,6 +35,14 @@ var agentRailStyle = lipgloss.NewStyle().
 	BorderForeground(lipgloss.Color("2")).
 	Padding(0, 1)
 
+// toolCallStyle borders each tool call inside the agent rail. The rounded
+// border separates one call (with its paired response) from the text and the
+// next call without nesting another full-height frame inside the rail.
+var toolCallStyle = lipgloss.NewStyle().
+	Border(lipgloss.RoundedBorder()).
+	BorderForeground(lipgloss.Color("3")).
+	Padding(0, 1)
+
 // component is one rendered block of history: a user prompt, or a run of
 // events answering it.
 type component struct {
@@ -76,10 +84,17 @@ func renderMessages(m *Model) []string {
 	components := groupComponents(m, events)
 	m.components = components
 
-	lines := make([]string, 0, len(events))
-	for _, c := range components {
+	lines := make([]string, 0, len(events)*2+len(events))
+	for i, c := range components {
 		lines = append(lines, c.render(m, events, m.subwidth)...)
-		lines = append(lines, "")
+		// blank line between components, doubled after a user prompt so the
+		// box reads as a distinct exchange from the answer below it
+		if i < len(components)-1 {
+			lines = append(lines, "")
+			if c.kind == componentUser {
+				lines = append(lines, "")
+			}
+		}
 	}
 	return lines
 }
@@ -242,9 +257,9 @@ func renderUserTurn(c *component, width int) []string {
 	return strings.Split(box, "\n")
 }
 
-// renderAgentTurn renders a run of events under one left rail. Tool calls and
-// the responses that complete them share an entry, so the run reads as one
-// component instead of an alternating column of authors.
+// renderAgentTurn renders a run of events under one left rail. Each event is
+// its own block with spacing around it, and tool calls (with their paired
+// responses) are bordered boxes inside the rail so they read as discrete units.
 func renderAgentTurn(m *Model, c *component, events []*session.Event, width int) []string {
 	// rail (1) + horizontal padding (2)
 	inner := max(1, width-3)
@@ -259,6 +274,18 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 	}
 
 	var lines []string
+	pending := ""
+	flush := func() {
+		if pending == "" {
+			return
+		}
+		if len(lines) > 0 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, splitBlock(pending)...)
+		pending = ""
+	}
+
 	for _, ce := range c.events {
 		evt := ce.event
 		if evt == nil || evt.Content == nil {
@@ -266,43 +293,24 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 		}
 		complete := !evt.Partial
 
-		var body []string
-		for _, part := range evt.Content.Parts {
-			if part == nil {
-				continue
-			}
-			if part.Thought && part.Text != "" {
-				body = append(body, splitBlock(formatThoughtMessage(m, part.Text, evt.Partial))...)
-			} else if part.Text != "" {
-				body = append(body, renderMarkdown(glam, part.Text)...)
-			}
-			if part.FunctionCall != nil {
-				call := part.FunctionCall
-				response := responses[call.ID]
-				if response == nil {
-					complete = false
-				}
-				body = append(body, splitBlock(formatToolMessage(m, funcStyle, call, response))...)
-			}
-			if part.FunctionResponse != nil {
-				resp := part.FunctionResponse
-				if resp.ID != "" && calls[resp.ID] != nil {
-					continue
-				}
-				body = append(body, splitBlock(formatStandaloneToolResponse(m, funcStyle, resp))...)
-			}
-		}
-		if len(body) == 0 {
+		blocks := renderBlocks(m, glam, inner, ce, &complete, calls, responses)
+		if len(blocks) == 0 {
 			continue
 		}
 
 		// Full history, not the component's slice: the env and turn counters
 		// scan every event before this one.
 		if info := formatAgentMessageInfo(m, events, ce.index, complete); info != "" {
-			body = append([]string{fmt.Sprintf("%-5d%s", ce.index, info)}, body...)
+			blocks = append([]string{fmt.Sprintf("%-5d%s", ce.index, info)}, blocks...)
 		}
-		lines = append(lines, body...)
+		for i, b := range blocks {
+			if i > 0 {
+				flush()
+			}
+			pending = b
+		}
 	}
+	flush()
 
 	if len(lines) == 0 {
 		return nil
@@ -312,16 +320,65 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 	return strings.Split(rail, "\n")
 }
 
+// renderBlocks renders one event's parts into separate blocks: text and
+// thoughts flow as content, each tool call becomes its own bordered box.
+func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentEvent, complete *bool, calls map[string]*genai.FunctionCall, responses map[string]*genai.FunctionResponse) []string {
+	evt := ce.event
+	var blocks []string
+
+	for _, part := range evt.Content.Parts {
+		if part == nil {
+			continue
+		}
+		if part.Thought && part.Text != "" {
+			blocks = append(blocks, formatThoughtMessage(m, part.Text, evt.Partial))
+		} else if part.Text != "" {
+			blocks = append(blocks, renderMarkdown(glam, part.Text))
+		}
+		if part.FunctionCall != nil {
+			call := part.FunctionCall
+			response := responses[call.ID]
+			if response == nil {
+				*complete = false
+			}
+			blocks = append(blocks, borderedBlock(toolCallStyle, inner, formatToolMessage(m, funcStyle, call, response)))
+		}
+		if part.FunctionResponse != nil {
+			resp := part.FunctionResponse
+			if resp.ID != "" && calls[resp.ID] != nil {
+				continue
+			}
+			blocks = append(blocks, formatStandaloneToolResponse(m, funcStyle, resp))
+		}
+	}
+	return blocks
+}
+
+// borderedBlock renders content inside a single-line border at the given
+// inner width. Content is wrapped first so the border never draws a bottom
+// edge mid-block (which would read as a closed frame inside the rail).
+func borderedBlock(style lipgloss.Style, inner int, content string) string {
+	wrapped := lipgloss.NewStyle().MaxWidth(inner).Render(content)
+	box := style.Render(wrapped)
+	// Border adds top and bottom edges; drop the bottom so the block opens
+	// downward instead of closing off the rail.
+	lines := strings.Split(box, "\n")
+	if n := len(lines); n > 2 {
+		lines[n-1] = ""
+	}
+	return strings.Join(lines, "\n")
+}
+
 // renderMarkdown renders one text part, falling back to the raw text.
-func renderMarkdown(glam *glamour.TermRenderer, text string) []string {
+func renderMarkdown(glam *glamour.TermRenderer, text string) string {
 	if glam == nil {
-		return splitBlock(text)
+		return text
 	}
 	out, err := glam.Render(text)
 	if err != nil {
-		return splitBlock(text)
+		return text
 	}
-	return splitBlock(out)
+	return out
 }
 
 // promptText returns the visible text of a prompt event.
