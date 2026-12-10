@@ -99,17 +99,22 @@ func renderMessages(m *Model) []string {
 	return lines
 }
 
-// groupComponents segments history into user and agent components, reusing the
-// previous render's components by signature, and attaches turn summaries.
+// groupComponents segments history into user and agent components, reusing
+// the previous render's components when their events match, and attaches turn
+// summaries.
 func groupComponents(m *Model, events []*session.Event) []*component {
+	// Reuse is keyed by event identity only (kind + each event's index/key),
+	// not the full signature: the signature includes model-level rendering
+	// inputs like width and verbosity that change without the events changing,
+	// and a miss there would rebuild and discard every cached component.
 	previous := make(map[string]*component, len(m.components))
 	for _, c := range m.components {
-		previous[c.signature] = c
+		previous[c.identity()] = c
 	}
 
 	components := make([]*component, 0, len(events))
 	// add builds a component over events [from, to], reusing a cached one when
-	// the signature matches. A zero-length range renders nothing.
+	// its events match. A zero-length range renders nothing.
 	add := func(kind componentKind, from, to int) {
 		if from > to {
 			return
@@ -121,8 +126,13 @@ func groupComponents(m *Model, events []*session.Event) []*component {
 		if len(c.events) == 0 {
 			return
 		}
+		id := c.identity()
 		c.signature = c.sign(m)
-		if cached, ok := previous[c.signature]; ok {
+		if cached, ok := previous[id]; ok {
+			// Streaming replaces events wholesale (merged deltas are new
+			// pointers under the same ID), so adopt the fresh event slice too.
+			cached.events = c.events
+			cached.signature = c.signature
 			c = cached
 		}
 		components = append(components, c)
@@ -183,9 +193,23 @@ func agentComponentFor(components []*component, index int) *component {
 	return nil
 }
 
+// identity describes the component's event membership: kind plus each event's
+// stable key and index. It changes only when the underlying history changes,
+// never because of width, verbosity, or processing state.
+func (c *component) identity() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d", c.kind)
+	for _, ce := range c.events {
+		fmt.Fprintf(&b, ":%s@%d", eventKey(ce.event), ce.index)
+	}
+	return b.String()
+}
+
 // sign folds everything the output depends on into one comparable string.
 // Verbosity and processing state are model-level and change output without
-// changing events, so they belong in it.
+// changing events, so they belong in it. Content length per event matters too:
+// streaming merges deltas into the same event, so its text grows while its
+// part count stays fixed.
 func (c *component) sign(m *Model) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d|%d|%d|%d|", c.kind, m.toolVerbosity, m.thoughtVerbosity, m.subwidth)
@@ -195,13 +219,19 @@ func (c *component) sign(m *Model) string {
 	for _, ce := range c.events {
 		parts := 0
 		partial := false
+		textLen := 0
 		if ce.event != nil {
 			partial = ce.event.Partial
 			if ce.event.Content != nil {
 				parts = len(ce.event.Content.Parts)
+				for _, p := range ce.event.Content.Parts {
+					if p != nil {
+						textLen += len(p.Text)
+					}
+				}
 			}
 		}
-		fmt.Fprintf(&b, "%s:%d:%d:%t|", eventKey(ce.event), ce.index, parts, partial)
+		fmt.Fprintf(&b, "%s:%d:%d:%t:%d|", eventKey(ce.event), ce.index, parts, partial, textLen)
 	}
 	return b.String()
 }
@@ -218,12 +248,15 @@ func eventKey(evt *session.Event) string {
 }
 
 // render returns the component's lines, re-rendering only when the width or
-// the signature changed.
+// the signature changed. While a turn is processing the cache is bypassed
+// entirely: spinners and elapsed durations advance every tick, and settled
+// components would otherwise freeze mid-turn like the pre-component renderer
+// never did.
 func (c *component) render(m *Model, events []*session.Event, width int) []string {
 	if width <= 0 {
 		return nil
 	}
-	if c.lines != nil && c.width == width && c.rendered == c.signature {
+	if !m.sessionProcessing() && c.lines != nil && c.width == width && c.rendered == c.signature {
 		return c.lines
 	}
 
