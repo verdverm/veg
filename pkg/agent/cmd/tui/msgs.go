@@ -115,16 +115,10 @@ func renderMessages(m *Model) []string {
 			}
 			if part.FunctionResponse != nil {
 				r := part.FunctionResponse
-				matched := calls[r.ID] != nil
-				if !matched {
-					for _, call := range calls {
-						if call.Name == r.Name {
-							matched = true
-							break
-						}
-					}
-				}
-				if matched {
+				// Only an ID match hides a call's entry. Name matching would let
+				// one response of a repeated tool (e.g. several exec calls) drop
+				// entries for the others and swallow genuine orphan responses.
+				if calls[r.ID] != nil {
 					continue
 				}
 				body += formatStandaloneToolResponse(m, funcStyle, r)
@@ -360,7 +354,15 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	if call.Name == "fs_write" {
 		extra = formatFSWriteCall(m, call.Args)
 	}
-	extra = appendToolStatuses(extra, response, m.processingMarker(), m.chat.toolProgress[call.ID])
+	// Only the first line of an entry carries the tool status; interior lines
+	// (multi-line script bodies, fs_write content) stay untouched.
+	first, rest, hasMore := strings.Cut(extra, "\n")
+	first = appendToolStatuses(first, response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call))
+	if hasMore {
+		extra = first + "\n" + rest
+	} else {
+		extra = first
+	}
 	if response != nil && m.toolVerbosity != toolVerbosityCompact {
 		output := formatToolResponse(response.Name, response.Response)
 		if m.toolVerbosity == toolVerbosityPreview {
@@ -374,36 +376,50 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	return formatToolEntry(style, call.Name, extra)
 }
 
-func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string, progress map[int]string) string {
-	statuses := []string{pending}
-	if response != nil {
-		statuses = nil
-		if results, ok := toolObjects(response.Response["results"]); ok {
-			for _, result := range results {
-				statuses = append(statuses, toolString(result["status"]))
+// toolCallEntryCount counts the logical entries of a batched tool call's args
+// (the "requests" array), falling back to 1 for single-entry calls. Statuses
+// are per-entry, not per rendered line.
+func toolCallEntryCount(call *genai.FunctionCall) int {
+	if requests, ok := toolObjects(call.Args["requests"]); ok && len(requests) > 0 {
+		return len(requests)
+	}
+	return 1
+}
+
+// appendToolStatuses appends the pending spinner or the settled status of the
+// single-entry extra line. Batched tools get their per-script statuses from
+// the response (or live progress) on the caller side, not here.
+func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
+	if nEntries > 1 {
+		statuses := make([]string, nEntries)
+		for i := range statuses {
+			if response != nil {
+				if results, ok := toolObjects(response.Response["results"]); ok && i < len(results) {
+					statuses[i] = toolString(results[i]["status"])
+				}
+				continue
 			}
+			if progress != nil && progress[i] != "" {
+				statuses[i] = progress[i]
+				continue
+			}
+			statuses[i] = pending
 		}
-		if len(statuses) == 0 {
-			statuses = append(statuses, toolString(response.Response["status"]))
-		}
+		return extra + " " + strings.Join(statuses, " ")
 	}
 
-	lines := strings.Split(extra, "\n")
-	for i := range lines {
-		status := statuses[0]
-		if i < len(statuses) {
-			status = statuses[i]
-		}
-		if status == "" || response == nil {
-			if live := progress[i]; live != "" {
-				status = live
-			}
-		}
-		if status != "" {
-			lines[i] += " " + status
+	status := pending
+	if response != nil {
+		status = toolString(response.Response["status"])
+	} else if progress != nil {
+		if live := progress[0]; live != "" {
+			status = live
 		}
 	}
-	return strings.Join(lines, "\n")
+	if status != "" {
+		extra += " " + status
+	}
+	return extra
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {

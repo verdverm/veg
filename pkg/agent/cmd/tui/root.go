@@ -1048,6 +1048,7 @@ func (m *Model) refreshQueueStateCmd(sid string) tea.Cmd {
 }
 
 func (m *Model) applyQueueState(prompts []*vegsession.Prompt) {
+	previousActive := m.activePromptID
 	m.queueCount = 0
 	m.activePromptID = ""
 	for _, prompt := range prompts {
@@ -1064,6 +1065,12 @@ func (m *Model) applyQueueState(prompts []*vegsession.Prompt) {
 				m.msg = ""
 			}
 		}
+	}
+	// Exec progress is keyed by call ID and only lives for the duration of a
+	// running prompt. Drop it once no prompt is active so the map cannot grow
+	// without bound across a long session.
+	if previousActive != "" && m.activePromptID == "" && m.chat != nil {
+		m.chat.toolProgress = nil
 	}
 }
 

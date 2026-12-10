@@ -8,6 +8,16 @@ import (
 	dagger "dagger.io/dagger/core"
 )
 
+// Shared per-script status vocabulary for exec batches. pkg/agent/agents
+// aliases these so the exec tool and TUI can reference one source.
+const (
+	StatusOK          = "ok"
+	StatusError       = "error"
+	StatusNotRun      = "not_run"
+	StatusRunning     = "running"
+	StatusInterrupted = "interrupted"
+)
+
 type ExecRequest struct {
 	Script  string
 	Workdir string
@@ -29,7 +39,7 @@ type ExecBatchResponse struct {
 
 // Exec runs one script while preserving the original service API.
 func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecResponse, error) {
-	batch, err := le.ExecBatch(ctx, envUri, []string{script})
+	batch, err := le.ExecBatch(ctx, envUri, []string{script}, nil)
 	if err != nil {
 		return ExecResponse{}, err
 	}
@@ -42,13 +52,17 @@ func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecRe
 // exit codes are per-request results; infrastructure failures abort the batch
 // before the final container is published. The version is only bumped when the
 // batch actually changed the filesystem, otherwise NextUri is envUri.
-func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string) (ExecBatchResponse, error) {
+//
+// onScript, when set, is called with the index and new status of each script
+// as it starts ("running") and finishes ("ok", "error"), giving live progress
+// during a long batch.
+func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string, onScript func(int, string)) (ExecBatchResponse, error) {
 	resp := ExecBatchResponse{
 		Results: make([]ExecResponse, len(scripts)),
 		NextUri: envUri,
 	}
 	for i := range resp.Results {
-		resp.Results[i].Status = "not_run"
+		resp.Results[i].Status = StatusNotRun
 	}
 	if len(scripts) == 0 {
 		return resp, nil
@@ -61,7 +75,13 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 	base := working
 
 	for i, script := range scripts {
-		resp.Results[i].Status = "running"
+		// Emit the in-progress transition through onScript so progress listeners
+		// observe each "running" start; a cancelled batch leaves the last status
+		// at "running" (relabelled interrupted by the exec tool).
+		if onScript != nil {
+			onScript(i, StatusRunning)
+		}
+		resp.Results[i].Status = StatusRunning
 		result, err := working.
 			WithExec([]string{"sh", "-c", script}, dagger.ContainerWithExecOpts{
 				Expect:         dagger.ReturnTypeAny,
@@ -85,9 +105,12 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stderr: %w", i, err)
 		}
-		resp.Results[i].Status = "ok"
+		resp.Results[i].Status = StatusOK
 		if resp.Results[i].ExitCode != 0 {
-			resp.Results[i].Status = "error"
+			resp.Results[i].Status = StatusError
+		}
+		if onScript != nil {
+			onScript(i, resp.Results[i].Status)
 		}
 		working = result
 	}
@@ -97,9 +120,20 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		return resp, fmt.Errorf("exec batch: %w", err)
 	}
 	if !changed {
+		// A no-op batch still ran against the live container, which may carry
+		// execution-time configuration absent from the published image. Keep it
+		// under its current tag so later lookups do not silently lose that
+		// config. When envUri was only resolved through the published-image
+		// fallback (no metadata), persist a metadata record for it; otherwise the
+		// live container would be unrecoverable after restart and its config lost.
 		le.mx.Lock()
 		le.containers[current.Eid+":"+current.Tag] = working
 		le.mx.Unlock()
+		if current.Eid == "" || current.Tag == "" {
+			if perr := le.persistEnviron(envUri, &current, working); perr != nil {
+				return resp, fmt.Errorf("exec batch: recording unchanged environment(%s): %w", envUri, perr)
+			}
+		}
 		return resp, nil
 	}
 

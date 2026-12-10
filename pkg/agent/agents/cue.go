@@ -286,7 +286,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 		case "exec":
 			T, err = exec.Exec(tcfg.Name, tcfg.Description, func(callID string, index, _ int, status string) {
 				if sess != nil {
-					sess.Emit(Activity{Stage: "exec", CallID: callID, Index: index, Status: status})
+					sess.Emit(Activity{Stage: StageExec, CallID: callID, Index: index, Status: status})
 				}
 			})
 		// browser

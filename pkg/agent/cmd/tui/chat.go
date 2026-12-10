@@ -14,6 +14,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"cuelang.org/go/cue"
 	"github.com/atotto/clipboard"
+	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
 	rootconfig "github.com/verdverm/veg/pkg/config"
 )
@@ -243,7 +244,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case activityMsg:
-		if msg.Stage == "exec" {
+		if msg.Stage == agents.StageExec {
 			if m.toolProgress == nil {
 				m.toolProgress = make(map[string]map[int]string)
 			}
@@ -251,7 +252,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.toolProgress[msg.CallID] = make(map[int]string)
 			}
 			m.toolProgress[msg.CallID][msg.Index] = msg.Status
-			m.updateMessagesFromEvents()
+			// Route through renderMessagesTo so progress updates keep the same
+			// follow-bottom pinning (and selection handling) as streaming.
+			m.renderMessagesTo()
 			return m, nil
 		}
 		// session activity update (env setup, context loading, ...), shown
@@ -261,6 +264,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
+		} else if msg.Status == agents.StatusCreate {
+			m.activity = activityStyle.Render(m.root.processingMarker() + " " + msg.Message)
 		} else {
 			m.activity = activityStyle.Render("… " + msg.Message)
 		}

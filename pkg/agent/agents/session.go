@@ -34,6 +34,27 @@ type Session struct {
 	PromptPending bool
 }
 
+// Activity stage names. The TUI recognizes these to route activity updates
+// (exec progress vs. status line).
+const (
+	StageExec    = "exec"
+	StageEnviron = "environ"
+)
+
+// Per-script status vocabulary for exec batches and environ creation. The
+// exec-batch states live in pkg/agent/services/environ; they are aliased here
+// so the exec tool and TUI reference a single source.
+const (
+	StatusOK          = environ.StatusOK
+	StatusError       = environ.StatusError
+	StatusNotRun      = environ.StatusNotRun
+	StatusRunning     = environ.StatusRunning
+	StatusInterrupted = environ.StatusInterrupted
+)
+
+// StatusCreate marks an environment being created (environ stage activity).
+const StatusCreate = "creating"
+
 // Activity is a session-level status update, distinct from LLM chat events.
 type Activity struct {
 	Stage   string // machine name, e.g. "environ", "context", "prompt"
@@ -47,7 +68,9 @@ type Activity struct {
 }
 
 // Emit sends an activity update, never blocking. A nil ActivityChan (session
-// without a listener) or a full buffer drops the update.
+// without a listener) or a full buffer drops the update. OnActivity, when
+// set, runs synchronously on the caller's goroutine before the buffered
+// channel send.
 func (s *Session) Emit(a Activity) {
 	if s.OnActivity != nil {
 		s.OnActivity(a)

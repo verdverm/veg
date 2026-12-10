@@ -56,17 +56,17 @@ func batchTimeout(seconds int) time.Duration {
 func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults {
 	results := make([]ExecResult, 0, len(resp.Results))
 	for i, result := range resp.Results {
-		if result.Status == "running" {
+		if result.Status == environ.StatusRunning {
 			results = append(results, ExecResult{
 				Index:  i,
-				Status: "interrupted",
+				Status: environ.StatusInterrupted,
 			})
 			continue
 		}
-		if result.Status != "ok" && result.Status != "error" {
+		if result.Status != environ.StatusOK && result.Status != environ.StatusError {
 			results = append(results, ExecResult{
 				Index:  i,
-				Status: "not_run",
+				Status: environ.StatusNotRun,
 			})
 			continue
 		}
@@ -80,7 +80,7 @@ func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults
 	}
 	return ExecResults{
 		Results: results,
-		Status:  "interrupted",
+		Status:  environ.StatusInterrupted,
 		Error:   fmt.Sprintf("exec was interrupted: %v", cause),
 	}
 }
@@ -116,20 +116,33 @@ func Exec(name, description string, progress func(string, int, int, string)) (to
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
 
+		callID := ctx.FunctionCallID()
+		emit := func(index, total int, status string) {
+			if progress != nil {
+				progress(callID, index, total, status)
+			}
+		}
+
+		// Seed every script as pending so a long batch shows its full shape
+		// before any script finishes.
 		if progress != nil {
 			for i := range scripts {
-				progress(ctx.FunctionCallID(), i, len(scripts), "not_run")
+				emit(i, len(scripts), environ.StatusNotRun)
 			}
-			progress(ctx.FunctionCallID(), 0, len(scripts), "running")
 		}
-		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts)
+
+		resp, err := environ.Client().ExecBatch(execCtx, currUri, scripts, func(index int, status string) {
+			emit(index, len(scripts), status)
+		})
 		if progress != nil {
 			for i, result := range resp.Results {
 				status := result.Status
-				if (errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded)) && status == "running" {
-					status = "interrupted"
+				if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+					if status == environ.StatusRunning || status == environ.StatusNotRun {
+						status = environ.StatusInterrupted
+					}
 				}
-				progress(ctx.FunctionCallID(), i, len(resp.Results), status)
+				emit(i, len(resp.Results), status)
 			}
 		}
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
@@ -146,9 +159,12 @@ func Exec(name, description string, progress func(string, int, int, string)) (to
 
 		results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 		for i, result := range resp.Results {
-			status := "ok"
-			if result.ExitCode != 0 {
-				status = "error"
+			status := result.Status
+			if status == "" {
+				status = environ.StatusOK
+				if result.ExitCode != 0 {
+					status = environ.StatusError
+				}
 			}
 			results.Results[i] = ExecResult{
 				Index:    i,
@@ -162,7 +178,7 @@ func Exec(name, description string, progress func(string, int, int, string)) (to
 			if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
 				results.Results[i].Stdout = ""
 				results.Results[i].Stderr = result.Stderr
-				results.Results[i].Status = "error"
+				results.Results[i].Status = environ.StatusError
 				results.Results[i].Error = err.Error()
 			}
 		}
