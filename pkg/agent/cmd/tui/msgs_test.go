@@ -38,7 +38,10 @@ func TestFormatToolResponseBatchedResults(t *testing.T) {
 	}
 
 	got := formatToolResponse("exec", response)
-	for _, want := range []string{"ok 0", "--- stdout ---", "hello", "--- stderr ---"} {
+	// The status rides in the entry's leading marker slot (see
+	// TestFormatToolMessageStatusPlacement), not the body: the body leads with
+	// the exit code.
+	for _, want := range []string{"0", "--- stdout ---", "hello", "--- stderr ---"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("formatToolResponse() = %q, missing %q", got, want)
 		}

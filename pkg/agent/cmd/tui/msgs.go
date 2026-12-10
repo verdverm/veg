@@ -226,7 +226,7 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 	// Only the first line of an entry carries the tool status; interior lines
 	// (multi-line script bodies, fs_write content) stay untouched.
 	first, rest, hasMore := strings.Cut(extra, "\n")
-	first = appendToolStatuses(first, response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call))
+	status := toolStatusToken(response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call))
 	if hasMore {
 		extra = first + "\n" + rest
 	} else {
@@ -242,7 +242,9 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 		}
 		extra += output
 	}
-	return formatToolEntry(style, call.Name, extra)
+	// The spinner or status rides in front of the name, in the indent before
+	// the bar, so a pending call reads as working at a glance.
+	return formatToolEntry(style, call.Name, extra, status)
 }
 
 // toolCallEntryCount counts the logical entries of a batched tool call's args
@@ -255,10 +257,11 @@ func toolCallEntryCount(call *genai.FunctionCall) int {
 	return 1
 }
 
-// appendToolStatuses appends the pending spinner or the settled status of the
-// single-entry extra line. Batched tools get their per-script statuses from
-// the response (or live progress) on the caller side, not here.
-func appendToolStatuses(extra string, response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
+// toolStatusToken is the leading marker for a call: the pending spinner while
+// the call is open, the settled response status otherwise (mirroring the
+// event info line's check-when-complete). It renders in the indent in front
+// of the tool name, before the bar.
+func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int) string {
 	if nEntries > 1 {
 		statuses := make([]string, nEntries)
 		for i := range statuses {
@@ -274,43 +277,46 @@ func appendToolStatuses(extra string, response *genai.FunctionResponse, pending 
 			}
 			statuses[i] = pending
 		}
-		return extra + " " + strings.Join(statuses, " ")
+		return strings.Join(statuses, " ")
 	}
 
-	status := pending
 	if response != nil {
-		status = toolString(response.Response["status"])
-	} else if progress != nil {
-		if live := progress[0]; live != "" {
-			status = live
-		}
+		return iconCheck
 	}
-	if status != "" {
-		extra += " " + status
+	if progress != nil && progress[0] != "" {
+		return progress[0]
 	}
-	return extra
+	return pending
 }
 
 func formatStandaloneToolResponse(m *Model, style lipgloss.Style, response *genai.FunctionResponse) string {
 	if m.toolVerbosity == toolVerbosityCompact {
-		return formatToolEntry(style, response.Name, "")
+		return formatToolEntry(style, response.Name, "", "")
 	}
 	output := formatToolResponse(response.Name, response.Response)
 	if m.toolVerbosity == toolVerbosityPreview {
 		output = previewToolOutput(output)
 	}
-	return formatToolEntry(style, response.Name, output)
+	return formatToolEntry(style, response.Name, output, "")
 }
 
 func toolEntryIndent(name string) string {
 	return strings.Repeat(" ", len("  ┃"+name+": "))
 }
 
-func formatToolEntry(style lipgloss.Style, name, extra string) string {
-	if extra == "" {
-		return fmt.Sprintf("  %s\n", style.Render("┃"+name))
+// formatToolEntry renders one entry with the status marker in the indent in
+// front of the bar: "  ⣾ ┃name: extra" pending, "    ┃name: extra" settled
+// (the check glyph occupies the same slot as the spinner). Every entry
+// carries the same leading slot.
+func formatToolEntry(style lipgloss.Style, name, extra, marker string) string {
+	prefix := "  "
+	if marker != "" {
+		prefix += marker + " "
 	}
-	return fmt.Sprintf("  %s: %s\n", style.Render("┃"+name), extra)
+	if extra == "" {
+		return fmt.Sprintf("%s%s\n", prefix, style.Render("┃"+name))
+	}
+	return fmt.Sprintf("%s%s: %s\n", prefix, style.Render("┃"+name), extra)
 }
 
 func previewToolOutput(output string) string {
@@ -433,8 +439,10 @@ func formatSingleToolResponse(name string, response map[string]any) string {
 			extra += "\n" + output
 		}
 	case "exec":
-		extra = fmt.Sprintf("%s %s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
-			toolString(response["status"]), toolString(response["exitCode"]),
+		// The status rides in the entry's leading marker slot; repeating it here
+		// showed "ok ok 0" on settled calls.
+		extra = fmt.Sprintf("%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
+			toolString(response["exitCode"]),
 			toolString(response["stdout"]), toolString(response["stderr"]))
 		if errText := toolString(response["error"]); errText != "" {
 			extra += "\n" + errText
