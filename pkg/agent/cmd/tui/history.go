@@ -54,11 +54,17 @@ type component struct {
 	summary string
 
 	// signature condenses everything the output depends on. rendered records
-	// the signature the cached lines were built from.
+	// the state the cached lines were built from.
 	signature string
 	rendered  string
-	width     int
-	lines     []string
+	// processing records whether the session was mid-turn when the cached
+	// lines were rendered. The settle transition (processing -> idle) changes
+	// no event ID, index, or text length, so a signature-only comparison
+	// would keep serving lines built while the turn was still open: the tool
+	// call box vanishes once the response event lands in a later frame.
+	processing bool
+	width      int
+	lines      []string
 }
 
 type componentKind int
@@ -86,9 +92,7 @@ func renderMessages(m *Model) []string {
 
 	lines := make([]string, 0, len(events)*2+len(events))
 	for i, c := range components {
-		lines = append(lines, c.render(m, events, m.subwidth)...)
-		// blank line between components, doubled after a user prompt so the
-		// box reads as a distinct exchange from the answer below it
+		lines = append(lines, c.render(m, events)...)
 		if i < len(components)-1 {
 			lines = append(lines, "")
 			if c.kind == componentUser {
@@ -247,16 +251,21 @@ func eventKey(evt *session.Event) string {
 	return fmt.Sprintf("%d", evt.Timestamp.UnixNano())
 }
 
-// render returns the component's lines, re-rendering only when the width or
-// the signature changed. While a turn is processing the cache is bypassed
-// entirely: spinners and elapsed durations advance every tick, and settled
-// components would otherwise freeze mid-turn like the pre-component renderer
-// never did.
-func (c *component) render(m *Model, events []*session.Event, width int) []string {
+// render returns the component's lines, re-rendering only when its inputs
+// changed. While a turn is processing the cache is bypassed entirely:
+// spinners and elapsed durations advance every tick, and settled components
+// would otherwise freeze mid-turn like the pre-component renderer never did.
+// When the session settles, lines built mid-turn must be rebuilt too: the
+// settle transition adds the completed response parts to the turn's agent
+// component without changing any event ID or part count, so the signature
+// alone can keep serving stale lines with the tool call missing.
+func (c *component) render(m *Model, events []*session.Event) []string {
+	width := m.subwidth
 	if width <= 0 {
 		return nil
 	}
-	if !m.sessionProcessing() && c.lines != nil && c.width == width && c.rendered == c.signature {
+	if !m.sessionProcessing() && c.lines != nil && c.width == width &&
+		c.rendered == c.signature && c.processing == m.sessionProcessing() {
 		return c.lines
 	}
 
@@ -272,6 +281,7 @@ func (c *component) render(m *Model, events []*session.Event, width int) []strin
 	}
 	c.width = width
 	c.rendered = c.signature
+	c.processing = m.sessionProcessing()
 	c.lines = lines
 	return lines
 }
