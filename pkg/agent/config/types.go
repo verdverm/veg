@@ -191,9 +191,8 @@ type Environ struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 
-	// Prompt is environment-specific text appended to the end of the system
-	// prompt for sessions running in this environ. It is literal text: Go
-	// template actions inside it are not rendered.
+	// Prompt is environment-specific text exposed to system prompt templates
+	// as .env.Prompt. Prompt files decide whether and where to include it.
 	Prompt string `json:"prompt,omitempty"`
 
 	Spec      EnvironSpec `json:"spec,omitempty"`

@@ -78,7 +78,11 @@ func SessionCreate(ctx context.Context, ar Runtime, payload CreatePayload) (sess
 		}
 	}
 
-	systemPrompt, err := agents.RenderSystemPrompt(cfg, agt, cfg.Environs[envName])
+	envCfg := cfg.Environs[envName]
+	if envCfg.Name == "" {
+		envCfg.Name = envName
+	}
+	systemPrompt, err := agents.RenderSystemPrompt(cfg, agt, envCfg)
 	if err != nil {
 		return nil, fmt.Errorf("in 'session.create' while rendering system prompt: %w", err)
 	}

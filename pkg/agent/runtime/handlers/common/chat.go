@@ -172,6 +172,9 @@ func ensureEnviron(ctx context.Context, cfg *config.Config, sess session.Session
 	} else if pe.Name != "" {
 		envCfg = cfg.Environs[pe.Name]
 	}
+	if envCfg.Name == "" {
+		envCfg.Name = pe.Name
+	}
 
 	emit("environ", "creating environ", false, nil)
 	envURI, err := environ.Client().Create(pe)
