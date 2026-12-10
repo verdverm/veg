@@ -15,6 +15,10 @@ import (
 var selectionStyle = lipgloss.NewStyle().Reverse(true)
 
 // copiedMsg reports a successful clipboard write so the root can show status.
+// writeClipboard is indirected over clipboard.WriteAll so tests can capture
+// copied text without an OS clipboard; set to clipboard.WriteAll by default.
+var writeClipboard = clipboard.WriteAll
+
 type copiedMsg struct{}
 
 type selectMode int
@@ -189,7 +193,7 @@ func (s *viewportSelection) copyCmd(vp *viewport.Model) tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		if err := clipboard.WriteAll(text); err != nil {
+		if err := writeClipboard(text); err != nil {
 			return errMsg(err)
 		}
 		return copiedMsg{}
