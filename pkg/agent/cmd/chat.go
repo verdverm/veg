@@ -62,6 +62,8 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 }
 
 // resolveSrc maps a --src value to a srcUri while preserving SSH remotes.
+// Only a leading @ builds the https://host/org/repo#ref form; all other
+// values pass through unchanged.
 func resolveSrc(src string) (string, error) {
 	if strings.HasPrefix(src, ".") || strings.HasPrefix(src, "/") || strings.HasPrefix(src, "file://") {
 		d, err := filepath.Abs(strings.TrimPrefix(src, "file://"))
@@ -69,6 +71,17 @@ func resolveSrc(src string) (string, error) {
 			return "", err
 		}
 		return "file://" + d, nil
+	}
+	if strings.HasPrefix(src, "@") {
+		repo, ref, hasRef := strings.Cut(src[1:], "@")
+		if !hasRef {
+			repo, ref = src[1:], ""
+		}
+		uri := "https://" + repo
+		if ref != "" {
+			uri += "#" + ref
+		}
+		return uri, nil
 	}
 	return src, nil
 }
