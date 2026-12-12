@@ -8,7 +8,7 @@ import (
 
 // Definition for a generator
 Generator: {
-	schemas.Hof
+	schemas.Veg
 	#veg: gen: root: true
 
 	// Base directory for the output
@@ -52,7 +52,7 @@ Generator: {
 		// Map of names to formatter config values.
 		//   Supports multiple configurations for a formatter,
 		//   particularly useful for prettier.
-		// Hof has defaults it will use if none are specified
+		// Veg has defaults it will use if none are specified
 
 		// map from file extensions to formatters
 		Formatters: [string]~(Extension, _): {
@@ -116,4 +116,4 @@ Generator: {
 
 // deprecated
 #Generator:    Generator
-#HofGenerator: Generator
+#VegGenerator: Generator

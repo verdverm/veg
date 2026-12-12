@@ -19,10 +19,6 @@ GoVersion:   %s
 OS / Arch:   %s %s
 
 
-Author:   verdverm
-Homepage: https://github.com/verdverm/veg
-GitHub:   https://github.com/verdverm/veg
-
 `
 
 var VersionLong = `Print the build version for veg`

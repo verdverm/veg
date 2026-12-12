@@ -41,7 +41,7 @@ func RegisterDefaults(context *vegcontext.Context) {
 	context.Register("gen.Str", gen.NewStr)
 	context.Register("gen.UUID", gen.NewUUID)
 
-	context.Register("veg.Template", veg.NewHofTemplate)
+	context.Register("veg.Template", veg.NewVegTemplate)
 
 	context.Register("kv.Mem", kv.NewMem)
 

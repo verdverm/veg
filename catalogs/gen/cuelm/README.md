@@ -1,4 +1,4 @@
-# Cuelm
+# catalogs/gen/cuelm
 
 ![latest tag](https://img.shields.io/github/v/tag/hofstadter-io/cuelm)
 

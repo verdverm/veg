@@ -7,7 +7,7 @@ import (
 
 // something you can launch or deploy, this amounts to AsService in Dagger
 #Service: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true
 		kind: "service"

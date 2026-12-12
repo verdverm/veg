@@ -7,7 +7,7 @@ import (
 TuiCommand: schema.Command & {
 	Name:  "tui"
 	Usage: "tui"
-	Short: "a terminal interface to Hof and CUE"
+	Short: "a terminal interface to Veg and CUE"
 	Long:  Short
 	// Hidden: true
 }

@@ -1,6 +1,6 @@
-# hofmod-cli
+# catalogs/gen/cli
 
-A [hof](https://github.com/verdverm/veg) generator for creating advanced Golang CLIs.
+A [veg](https://github.com/verdverm/veg) generator for creating advanced Golang CLIs.
 
 Design your CLI structure, arguments, flags, and a whole host of addons
 and then generate the implementation. Changed your mind about what your
@@ -21,20 +21,20 @@ CLI should look like? Redesign, regenerate, and keep adding you custom code.
 ### Sites to see:
 
 - [Schema](./schema) - the design spec your write a CLI in
-- [Generator](./gen) - [hof](https://github.com/verdverm/veg) generator definition you invoke
+- [Generator](./gen) - [veg](https://github.com/verdverm/veg) generator definition you invoke
 - [Templates](./templates) and [partials](./partials) - files which implement the code
-- [Example](https://github.com/verdverm/veg) - the [hof](https://github.com/verdverm/veg) tool leverages and powers this, see the `hof.cue` and `design` directory for relevant files
+- [Example](https://github.com/verdverm/veg) - the [veg](https://github.com/verdverm/veg) tool leverages and powers this, see the `veg.cue` and `design` directory for relevant files
 
 ### Usage
 
-You'll need the [hof](https://github.com/verdverm/veg) tool installed.
-You can download `hof` from [the releases page](https://github.com/verdverm/veg/releases).
+You'll need the [veg](https://github.com/verdverm/veg) tool installed.
+You can download `veg` from [the releases page](https://github.com/verdverm/veg/releases).
 
 Let's start a new project:
 
 ```
 # Start a project
-hof init github.com/verdverm/my-cli
+veg init github.com/verdverm/my-cli
 cd my-cli
 ```
 
@@ -46,17 +46,17 @@ module github.com/verdverm/my-cli
 cue master
 
 require (
-    github.com/verdverm/vegmod-cli v0.7.0
+    github.com/verdverm/veg/catalogs/gen/cli v0.7.0
 )
 ```
 
 To fetch the module, run:
 
 ```
-hof mod vendor cue
+veg mod vendor cue
 
 # and after the next file, run
-hof gen
+veg gen
 ```
 
 Create a file named `cli.cue` and add the following content:
@@ -65,21 +65,21 @@ Create a file named `cli.cue` and add the following content:
 package cli
 
 import (
-	"github.com/verdverm/vegmod-cli/schema"
+	"github.com/verdverm/veg/catalogs/gen/cli/schema"
 
 	"github.com/verdverm/veg/design/cli/cmds"
 )
 
 # Typically we put the cli under a nested directory
-#Outdir: "./cmd/hof"
+#Outdir: "./cmd/veg"
 
 #CLI: schema.#Cli & {
     # Name and package path (matches outdir)
-	Name:    "hof"
+	Name:    "veg"
 	Package: "github.com/verdverm/veg/cmd/veg"
 
     # Usage and help
-	Usage:      "hof"
+	Usage:      "veg"
 	Short:      "Polyglot Development Tool and Framework"
 	Long:       Short
 	CustomHelp: #RootCustomHelp
@@ -109,7 +109,7 @@ import (
 		Short:   ""
 		Type:    "string"
 		Default: ""
-		Help:    "Path to a hof configuration file"
+		Help:    "Path to a veg configuration file"
 	}, ...]
 
     # Subcommands and nested down as far as you need
@@ -127,9 +127,9 @@ import (
 }
 ```
 
-(this was adapted from the [hof](https://github.com/verdverm/veg t) tool)
+(this was adapted from the [veg](https://github.com/verdverm/veg) tool)
 
-Now run `hof gen` to generate your code.
+Now run `veg gen` to generate your code.
 Try adding implementation, and then build:
 
 ```
@@ -138,5 +138,5 @@ go build -o my-cli cmd/my-cli/main.go
 ./my-cli
 ```
 
-Update your designs, rerun `hof gen`, rebuild
+Update your designs, rerun `veg gen`, rebuild
 and keep iterating away!

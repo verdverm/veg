@@ -56,7 +56,7 @@ FlowLongHelp: """
 	
 	'veg flow' is very similar to 'cue cmd' and built on the same flow engine.
 	Tasks and dependencies are inferred.
-	Hof flow has a slightly different interface and more task types.
+	Veg flow has a slightly different interface and more task types.
 	
 	Docs: https://github.com/verdverm/veg/wiki/data-flow
 	

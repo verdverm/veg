@@ -7,7 +7,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var tuiLong = `a terminal interface to Hof and CUE`
+var tuiLong = `a terminal interface to Veg and CUE`
 
 func TuiRun(args []string) (err error) {
 
@@ -21,7 +21,7 @@ var TuiCmd = &cobra.Command{
 
 	Use: "tui",
 
-	Short: "a terminal interface to Hof and CUE",
+	Short: "a terminal interface to Veg and CUE",
 
 	Long: tuiLong,
 

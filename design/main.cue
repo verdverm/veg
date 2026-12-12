@@ -55,7 +55,6 @@ CLI: schema.Cli & {
 	//
 	// Addons
 	//
-	Releases:    CliReleases
 	Updates:     true
 	EnablePProf: true
 }

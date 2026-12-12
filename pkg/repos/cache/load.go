@@ -14,10 +14,10 @@ import (
 	"github.com/verdverm/veg/pkg/repos/utils"
 )
 
-const NoCacheEnvVar = "HOF_NOCACHE"
+const NoCacheEnvVar = "VEG_NOCACHE"
 var noCache = false
 
-const CustomCacheDirEnvVar = "HOF_CACHE"
+const CustomCacheDirEnvVar = "VEG_CACHE"
 var cacheBaseDir string
 var modBaseDir string
 var srcBaseDir string

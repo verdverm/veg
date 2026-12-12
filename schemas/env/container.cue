@@ -29,7 +29,7 @@ Ref: {
 // Definition for a container env
 #Container: {
 	// always configure a veg node around containers
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "container"
@@ -71,7 +71,7 @@ DefaultLabels: {
 }
 
 #DockerBuild: {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true
 		kind: "dockerBuild"

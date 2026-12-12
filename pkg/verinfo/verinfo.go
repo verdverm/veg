@@ -17,7 +17,7 @@ var (
 	BuildArch = "Unknown"
 
 	// the version we can fetch with veg mod; injected into templates
-	VegVersion       = "v0.6.10"
+	VegVersion       = "v0.0.2"
 	VegSchemaVersion = "v0.0.2"
 
 	CueVersion = "Unknown"

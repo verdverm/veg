@@ -42,17 +42,17 @@ func init() {
 		defaultVersion = v
 	}
 
-	ds := os.Getenv("HOF_FMT_DEBUG")
+	ds := os.Getenv("VEG_FMT_DEBUG")
 	if ds != "" {
 		dv, err := strconv.ParseBool(ds)
 		if err != nil {
-			fmt.Println("Error parsing HOF_FMT_DEBUG:", err)
+			fmt.Println("Error parsing VEG_FMT_DEBUG:", err)
 		} else {
 			debug = dv
 		}
 	}
 
-	ov := os.Getenv("HOF_FMT_VERSION")
+	ov := os.Getenv("VEG_FMT_VERSION")
 	if ov != "" {
 		defaultVersion = ov
 	}
@@ -62,18 +62,18 @@ func init() {
 		formatters[fmtr] = &Formatter{Name: fmtr, Version: defaultVersion}
 	}
 
-	val := os.Getenv("HOF_FMT_DISABLED")
+	val := os.Getenv("VEG_FMT_DISABLED")
 	if val != "" {
 		dv, err := strconv.ParseBool(val)
 		if err != nil {
-			fmt.Println("Error parsing HOF_FMT_DISABLED:", err)
+			fmt.Println("Error parsing VEG_FMT_DISABLED:", err)
 		} else {
 			FORMAT_DISABLED = dv
 			DOCKER_FORMAT_DISABLED = dv
 		}
 	}
 
-	hr := os.Getenv("HOF_FMT_REGISTRY")
+	hr := os.Getenv("VEG_FMT_REGISTRY")
 	if hr != "" {
 		CONTAINER_REPO = hr
 	}

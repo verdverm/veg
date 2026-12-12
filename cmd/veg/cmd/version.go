@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/verdverm/veg/pkg/verinfo"
 	"github.com/verdverm/veg/pkg/container"
+	"github.com/verdverm/veg/pkg/verinfo"
 )
 
 const versionMessage = `veg - the high code framework
@@ -68,8 +68,8 @@ var VersionCmd = &cobra.Command{
 			verinfo.CueVersion,
 			verinfo.BuildOS,
 			verinfo.BuildArch,
-			filepath.Join(configDir,"veg"),
-			filepath.Join(cacheDir,"veg"),
+			filepath.Join(configDir, "veg"),
+			filepath.Join(cacheDir, "veg"),
 			rt,
 		)
 	},
@@ -79,17 +79,7 @@ func init() {
 	help := VersionCmd.HelpFunc()
 	usage := VersionCmd.UsageFunc()
 
-	thelp := func(cmd *cobra.Command, args []string) {
-		if VersionCmd.Name() == cmd.Name() {
-		}
-		help(cmd, args)
-	}
-	tusage := func(cmd *cobra.Command) error {
-		if VersionCmd.Name() == cmd.Name() {
-		}
-		return usage(cmd)
-	}
-	VersionCmd.SetHelpFunc(thelp)
-	VersionCmd.SetUsageFunc(tusage)
+	VersionCmd.SetHelpFunc(help)
+	VersionCmd.SetUsageFunc(usage)
 
 }

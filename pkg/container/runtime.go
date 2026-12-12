@@ -38,7 +38,7 @@ type Runtime interface {
 }
 
 func newRuntime(bin RuntimeBinary) runtime {
-	_, debug := os.LookupEnv("HOF_CONTAINER_DEBUG")
+	_, debug := os.LookupEnv("VEG_CONTAINER_DEBUG")
 
 	return runtime{
 		bin:   bin,

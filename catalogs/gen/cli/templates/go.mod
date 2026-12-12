@@ -1,3 +1,3 @@
 module {{ .CLI.Module }}
 
-go 1.18
+go 1.27

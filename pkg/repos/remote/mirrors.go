@@ -44,7 +44,7 @@ func init() {
 const (
 	vegDir             = "veg"
 	mirrorsFileName    = "mirrors.json"
-	mirrorsFileNameEnv = "HOF_MOD_MIRRORFILE"
+	mirrorsFileNameEnv = "VEG_MOD_MIRRORFILE"
 )
 
 // Holds the mirror mappings

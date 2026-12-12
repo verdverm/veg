@@ -114,15 +114,15 @@ type ProgramVersion struct {
 }
 
 func CheckUpdate(manual bool) (ver ProgramVersion, err error) {
-	if !manual && os.Getenv("HOF_UPDATES_DISABLED") != "" {
+	if !manual && os.Getenv("VEG_UPDATES_DISABLED") != "" {
 		return
 	}
 	UpdateStarted = true
 	cur := ProgramVersion{Version: "v" + verinfo.Version}
 
-	checkURL := "https://api.github.com/repos/verdverm/veg/releases/latest"
+	checkURL := "<no value>/latest"
 	if UpdateVersionFlag != "" {
-		checkURL = "https://api.github.com/repos/verdverm/veg/releases/tags/" + UpdateVersionFlag
+		checkURL = "<no value>/tags/" + UpdateVersionFlag
 		manual = true
 	}
 
@@ -199,7 +199,7 @@ func CheckUpdate(manual bool) (ver ProgramVersion, err error) {
 }
 
 func WaitPrintUpdateAvailable() {
-	if os.Getenv("HOF_UPDATES_DISABLED") != "" {
+	if os.Getenv("VEG_UPDATES_DISABLED") != "" {
 		return
 	}
 	for i := 0; i < 20 && !UpdateStarted && !UpdateChecked && !UpdateErrored; i++ {

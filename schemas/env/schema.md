@@ -1,4 +1,4 @@
-# `hof def ./schemas/env`
+# `veg def ./schemas/env`
 
 ```cue
 package env
@@ -21,16 +21,16 @@ _cmdCommon: {
 	}
 }
 #Cmd: {
-	schemas.Hof
+	schemas.Veg
 	_cmdCommon
-	#hof: {
+	#veg: {
 		env: {
 			root: true
 			kind: "cmd"
 		}
 	}
 	$kind: "cmd"
-	name:  string | *#hof.metadata.name
+	name:  string | *#veg.metadata.name
 
 	// set tasks type and names
 	tasks: {
@@ -40,7 +40,7 @@ _cmdCommon: {
 		{
 			[k=string]: {
 				name: k
-				// steps: [...[...{name: "\(#hof.metadata.name).\(k)"}]]
+				// steps: [...[...{name: "\(#veg.metadata.name).\(k)"}]]
 			}
 		}
 	}
@@ -69,15 +69,15 @@ Ref: {
 
 // Definition for a container env
 #Container: {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "container"
 		}
 	}
 
-	// duplicative, but needed for the decoding switch statement simplicity (it uses $kind, while `veg node` uses #hof.kind)
+	// duplicative, but needed for the decoding switch statement simplicity (it uses $kind, while `veg node` uses #veg.kind)
 	$kind: "#container"
 
 	// the name of the container or environment
@@ -113,8 +113,8 @@ DefaultLabels: {
 	"org.opencontainers.image.commit":  string | *"dirty"
 }
 #DockerBuild: {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "dockerBuild"
@@ -136,8 +136,8 @@ DefaultLabels: {
 // #Changes calcs the changeset between two directories
 // is a: *dagger.Changeset
 #Changes: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "changes"
@@ -158,8 +158,8 @@ Changes: Step & {
 
 // create a #File from #Changes or git-like patch
 #PatchFile: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "patchFile"
@@ -201,8 +201,8 @@ EnvAll: Step & {
 
 // sets a secret in the system
 #Secret: Step & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "secret"
@@ -225,8 +225,8 @@ SecretVars: Step & {
 	}
 }
 #Error: {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "error"
@@ -306,8 +306,8 @@ DefaultTerm: Step & {
 	insecureRootCapabilities?:      bool
 }
 #ExportDir: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "exportDir"
@@ -339,8 +339,8 @@ DefaultTerm: Step & {
 	wipe: bool | *false
 }
 #ExportFile: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "exportFile"
@@ -355,8 +355,8 @@ DefaultTerm: Step & {
 	allowParentDirPath?: bool
 }
 #ExportImageFile: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "exportImageFile"
@@ -369,8 +369,8 @@ DefaultTerm: Step & {
 	image: #Container
 }
 #ExportImage: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "exportImage"
@@ -386,8 +386,8 @@ DefaultTerm: Step & {
 // a file ref that can be used within CUE
 // is a: *dagger.File
 #File: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "file"
@@ -420,8 +420,8 @@ File: Step & {
 // a dir ref that can be used within CUE
 // is a: *dagger.Directory
 #Dir: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "dir"
@@ -478,8 +478,8 @@ Dir: Step & {
 // use the RootFS of a container as a dir ref that can be used within CUE
 // is a: *dagger.Directory
 #RootFS: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "rootfs"
@@ -491,8 +491,8 @@ Dir: Step & {
 	source: _
 }
 #GitRepo: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "gitRepo"
@@ -520,8 +520,8 @@ Dir: Step & {
 //   such that [dagger,localhost,remote,kubernetes] becomes indistinguishable
 // this is implemented with go.os/exec.Cmd, so mirrors it closely
 #HostExec: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostExec"
@@ -554,8 +554,8 @@ Dir: Step & {
 
 // access an image in host container runtime
 #HostImage: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostImage"
@@ -567,8 +567,8 @@ Dir: Step & {
 	name: string
 }
 #HostFile: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostFile"
@@ -589,8 +589,8 @@ Dir: Step & {
 	noCache?: bool
 }
 #HostDir: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostDir"
@@ -627,8 +627,8 @@ Dir: Step & {
 // Creates a service that forwards traffic to a specified address via the host.
 // (proxy via the host?) (or is this how we expose: environ -> host)
 #HostService: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostService"
@@ -652,8 +652,8 @@ Dir: Step & {
 // Creates a tunnel that forwards traffic from the host to a service.
 // (host -> environ)
 #HostTunnel: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostTunnel"
@@ -678,8 +678,8 @@ Dir: Step & {
 
 // Accesses a Unix socket on the host.
 #HostSocket: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "hostSocket"
@@ -698,8 +698,8 @@ Dir: Step & {
 // data: any CUE value
 // hmmm, can we reverse this one?
 #CuefigSBOM: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "cuefigSBOM"
@@ -714,8 +714,8 @@ Dir: Step & {
 
 // something you can launch or deploy, this amounts to AsService in Dagger
 #Service: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "service"
@@ -794,8 +794,8 @@ Expose: Step & {
 	experimentalSkipHealthchecks?: bool
 }
 #Space: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "space"
@@ -829,8 +829,8 @@ Expose: Step & {
 	}
 }
 #Cache: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "cache"
@@ -917,16 +917,16 @@ WithoutUser: {
 	$kind: "withoutUser"
 }
 #Task: {
-	schemas.Hof
+	schemas.Veg
 	_cmdCommon
-	#hof: {
+	#veg: {
 		env: {
 			root: true
 			kind: "task"
 		}
 	}
 	$kind: "task"
-	name:  string | *#hof.metadata.name
+	name:  string | *#veg.metadata.name
 
 	// ideally, this is more dag/flow like
 	steps: [...]
@@ -951,8 +951,8 @@ WithoutUser: {
 // #Shouldi resolves then or else
 //   based on a diff and patterns
 #Shouldi: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "shouldi"
@@ -990,8 +990,8 @@ Terminal: Step & {
 	insecureRootCapabilities?:      bool
 }
 #PublishImage: Ref & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "publishImage"
@@ -1012,8 +1012,8 @@ RootFS: Step & {
 	source: _
 }
 UnixSocket: Step & {
-	schemas.Hof
-	#hof: {
+	schemas.Veg
+	#veg: {
 		env: {
 			root: true
 			kind: "unixSocket"

@@ -136,7 +136,7 @@ DatamodelRootHelp: """
 	The intention is to define a data model for your entire application once,
 	then use this source of truth to generate code from database to server to client.
 	
-	Hof's schema for datamodels is minimal and flexible, allowing you to define the
+	Veg's schema for datamodels is minimal and flexible, allowing you to define the
 	shape based on your application. You can have multiple datamodels as well.
 	You can also control and where and how history should be tracked. This history
 	is included during code generation so that database migrations and functions

@@ -19,12 +19,12 @@ func SSHCredentials(machine string) (SSHMachine, error) {
 	usr := "git"
 
 	// first look for a usr override, can be used for key var or default location
-	if u := os.Getenv("HOF_SSHUSR"); u != "" {
+	if u := os.Getenv("VEG_SSHUSR"); u != "" {
 		usr = u
 	}
 
 	// look for env var key location
-	if key := os.Getenv("HOF_SSHKEY"); key != "" {
+	if key := os.Getenv("VEG_SSHKEY"); key != "" {
 		pks, err := ssh.NewPublicKeysFromFile(usr, key, "")
 		if err != nil {
 			return SSHMachine{}, err

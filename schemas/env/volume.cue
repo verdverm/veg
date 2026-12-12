@@ -5,7 +5,7 @@ import (
 )
 
 #Cache: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true
 		kind: "cache"

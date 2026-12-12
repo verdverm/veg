@@ -15,14 +15,14 @@ var (
 	BuildArch = "Unknown"
 
 	// todo, look this up from deps
-	CueVersion = "0.13.1"
+	CueVersion = "0.18.0"
 
 	// this is a version we can fetch with veg mod
 	// the value gets injected into templates in various places
 	// the default here is set to something useful for dev
 	// the release version is the same as the cli running it
-	HofVersion       = "v0.6.10"
-	HofSchemaVersion = "v0.0.2"
+	VegVersion       = "v0.0.2"
+	VegSchemaVersion = "v0.0.2"
 )
 
 func init() {
@@ -54,6 +54,6 @@ func init() {
 
 	// released binary override
 	if Version != "Local" {
-		HofVersion = Version
+		VegVersion = Version
 	}
 }

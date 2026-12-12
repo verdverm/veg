@@ -83,8 +83,7 @@ Creator: gen.Generator & {
 		for file in [
 			// "debug.yaml",
 			"cue.mod/module.cue",
-			"cli.cue",
-			"Makefile",
+			".veg/cli.cue",
 		] {TemplatePath: file, Filepath: file},
 	]
 

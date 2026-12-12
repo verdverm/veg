@@ -39,8 +39,8 @@ func InitModule(name string, rootflags flags.RootPflagpole, cmdflags flags.GenFl
 	// construct template input data
 	data := map[string]interface{}{
 		"CueVer":       verinfo.CueVersion,
-		"HofSchemaVer": verinfo.VegSchemaVersion,
-		"HofVer":       ver,
+		"VegSchemaVer": verinfo.VegSchemaVersion,
+		"VegVer":       ver,
 		"Module":       module,
 		"Name":         name,
 		"Package":      pkg,
@@ -211,7 +211,7 @@ func (R *Runtime) adhocAsModule() error {
 		"Diff3":       R.GenFlags.Diff3,
 		"Entrypoints": R.Entrypoints,
 		"Generators":  gens,
-		"HofVer":      ver,
+		"VegVer":      ver,
 		"Inputs":      ins,
 		"Module":      module,
 		"Name":        name,
@@ -547,7 +547,7 @@ language: {
 }
 deps: {
 	"github.com/verdverm/veg/schemas@v0": {
-		v: "{{ .HofSchemaVer }}"
+		v: "{{ .VegSchemaVer }}"
 	}	
 }
 `

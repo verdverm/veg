@@ -14,7 +14,7 @@ import (
 //   such that [dagger,localhost,remote,kubernetes] becomes indistinguishable
 // this is implemented with go.os/exec.Cmd, so mirrors it closely
 #HostExec: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostExec"
@@ -47,7 +47,7 @@ import (
 
 // access an image in host container runtime
 #HostImage: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostImage"
@@ -60,7 +60,7 @@ import (
 }
 
 #HostFile: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostFile"
@@ -82,7 +82,7 @@ import (
 }
 
 #HostDir: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostDir"
@@ -119,7 +119,7 @@ import (
 // Creates a service that forwards traffic to a specified address via the host.
 // (proxy via the host?) (or is this how we expose: environ -> host)
 #HostService: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostService"
@@ -143,7 +143,7 @@ import (
 // Creates a tunnel that forwards traffic from the host to a service.
 // (host -> environ)
 #HostTunnel: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostTunnel"
@@ -169,7 +169,7 @@ import (
 
 // Accesses a Unix socket on the host.
 #HostSocket: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "hostSocket"
@@ -186,7 +186,7 @@ import (
 // #HostPatch
 
 UnixSocket: Step & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "unixSocket"

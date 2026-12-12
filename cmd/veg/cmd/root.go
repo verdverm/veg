@@ -150,7 +150,7 @@ func RunInt() int {
 
 func RunErr() error {
 
-	if fn := os.Getenv("HOF_CPU_PROFILE"); fn != "" {
+	if fn := os.Getenv("VEG_CPU_PROFILE"); fn != "" {
 		f, err := os.Create(fn)
 		if err != nil {
 			log.Fatal("Could not create file for CPU profile:", err)
