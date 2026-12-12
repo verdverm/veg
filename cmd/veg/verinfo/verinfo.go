@@ -15,7 +15,7 @@ var (
 	BuildArch = "Unknown"
 
 	// todo, look this up from deps
-	CueVersion = "0.13.1"
+	CueVersion = "0.18.0"
 
 	// this is a version we can fetch with veg mod
 	// the value gets injected into templates in various places
