@@ -1,4 +1,4 @@
-# vegmod-cli
+# vegmod/cli
 
 A [veg](https://github.com/verdverm/veg) generator for creating advanced Golang CLIs.
 

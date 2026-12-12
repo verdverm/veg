@@ -79,17 +79,7 @@ func init() {
 	help := VersionCmd.HelpFunc()
 	usage := VersionCmd.UsageFunc()
 
-	thelp := func(cmd *cobra.Command, args []string) {
-		if VersionCmd.Name() == cmd.Name() {
-		}
-		help(cmd, args)
-	}
-	tusage := func(cmd *cobra.Command) error {
-		if VersionCmd.Name() == cmd.Name() {
-		}
-		return usage(cmd)
-	}
-	VersionCmd.SetHelpFunc(thelp)
-	VersionCmd.SetUsageFunc(tusage)
+	VersionCmd.SetHelpFunc(help)
+	VersionCmd.SetUsageFunc(usage)
 
 }

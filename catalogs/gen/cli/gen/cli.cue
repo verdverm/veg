@@ -245,6 +245,6 @@ Generator: veg.Generator & {
 	...
 }
 
-// backwards compat
+// deprecated
 #VegGenerator: Generator
 #Generator:    Generator
