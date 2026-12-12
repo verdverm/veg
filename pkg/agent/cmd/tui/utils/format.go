@@ -37,11 +37,3 @@ func TrimEnvRegistry(uri string) string {
 	}
 	return uri
 }
-
-// Abs returns |v|.
-func Abs(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
-}
