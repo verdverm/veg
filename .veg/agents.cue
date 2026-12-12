@@ -9,7 +9,7 @@ import (
 embeds: embed & {@agentic(embed)}
 
 defaults: {
-	agent:   "coding_assist"
+	agent:   "coding"
 	model:   "qwen4-35b"
 	environ: "agent"
 } @agentic(defaults)
@@ -37,6 +37,25 @@ agents: veggie: {
 	// model: "qwen-3.6"
 	// model: "gemma-4"
 	tools: []
+}
+
+agents: coding: {
+	description: string | *"An agent to assist with software development tasks."
+	promptFiles: ["agents/coding_assistant.md"]
+	environ:     "agent"
+	tools: [
+		"fs_read",
+		"fs_list",
+		"fs_glob",
+		"fs_grep",
+
+		"fs_write",
+		"fs_edit",
+		"fs_del",
+
+		"exec",
+		// "@coding_context_provider",
+	]
 }
 
 agents: coding_assist: {
