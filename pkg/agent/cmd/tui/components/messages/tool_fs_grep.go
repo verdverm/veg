@@ -8,6 +8,8 @@ import (
 // fsGrepComponent renders content searches.
 type fsGrepComponent struct{}
 
+func (fsGrepComponent) Name() string { return "fs_grep" }
+
 func (fsGrepComponent) Call(_ Deps, args map[string]any) string {
 	return strings.TrimSpace(fmt.Sprintf("%s %s %s", ToolString(args["path"]), ToolString(args["glob"]), ToolString(args["regexp"])))
 }

@@ -1,11 +1,14 @@
 package views
 
 import (
+	"time"
+
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 )
 
-// Transcript rendering lives in components/messages; the Model builds the
-// Deps each render needs and exposes the entry color the renderer takes.
+// Transcript rendering lives in components/messages as a component tree
+// (Session > Message > Part). The Model builds the Deps and InfoStyles each
+// render needs; no rendering decisions live in this package.
 type (
 	toolVerbosity    = messages.ToolVerbosity
 	thoughtVerbosity = messages.ThoughtVerbosity
@@ -21,23 +24,6 @@ const (
 	thoughtVerbosityFull    = messages.ThoughtVerbosityFull
 )
 
-var (
-	funcStyle = messages.ToolFuncStyle()
-)
-
-// msgDeps snapshots the model state the message renderers read.
-func (m *Model) msgDeps() messages.Deps {
-	return messages.Deps{
-		CurrEnv:          m.currEnv,
-		Spinner:          m.processingMarker,
-		Processing:       m.sessionProcessing,
-		Cost:             func(eventID string) string { cost, _ := m.eventCost(eventID); return cost },
-		ToolProgress:     m.chat.toolProgress,
-		ToolVerbosity:    m.toolVerbosity,
-		ThoughtVerbosity: m.thoughtVerbosity,
-	}
-}
-
 // message glyphs shared with components/messages
 const (
 	iconCheck = messages.IconCheck
@@ -46,6 +32,19 @@ const (
 	iconCross = messages.IconCross
 	iconBang  = messages.IconBang
 )
+
+// msgDeps snapshots the model state the transcript components read.
+func (m *Model) msgDeps() messages.Deps {
+	return messages.Deps{
+		Spinner:          m.processingMarker,
+		Processing:       m.sessionProcessing,
+		Since:            time.Since,
+		Styles:           messages.DefaultStyles(m.isDark),
+		InfoStyles:       m.msgInfoStyles(),
+		ToolVerbosity:    m.toolVerbosity,
+		ThoughtVerbosity: m.thoughtVerbosity,
+	}
+}
 
 // sessionProcessing reports whether a turn is mid-flight: a prompt is active
 // or stream events are arriving.
@@ -58,7 +57,7 @@ func (m *Model) processingMarker() string {
 	return m.spinner.View()
 }
 
-// msgInfoStyles wraps the themed per-message info styles for the renderer.
+// msgInfoStyles wraps the themed per-message info styles for the transcript.
 func (m *Model) msgInfoStyles() messages.InfoStyles {
 	return messages.InfoStyles{
 		Marker:    infoMsgMarkerStyle,

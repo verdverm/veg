@@ -3,6 +3,8 @@ package messages
 // fsListComponent renders directory listings.
 type fsListComponent struct{}
 
+func (fsListComponent) Name() string { return "fs_list" }
+
 func (fsListComponent) Call(_ Deps, args map[string]any) string {
 	return ToolString(args["path"])
 }

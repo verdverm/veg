@@ -2,207 +2,138 @@ package messages
 
 import (
 	"fmt"
-	"strings"
 
-	"charm.land/lipgloss/v2"
+	tea "charm.land/bubbletea/v2"
 	"google.golang.org/genai"
 )
 
-// ToolCall renders one call (optionally paired with its response) into one
-// line per logical entry. A batched call shows one marker per entry instead
-// of stacking every spinner or check on the first line.
-func ToolCall(d Deps, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, interrupted bool) string {
-	requests, batched := ToolObjects(call.Args["requests"])
-	callBody := func(args map[string]any) string {
-		return Lookup(call.Name).Call(d, args)
-	}
-	var callEntries []string
-	if batched && len(requests) > 0 {
-		for _, req := range requests {
-			callEntries = append(callEntries, callBody(req))
-		}
-	} else {
-		callEntries = []string{callBody(call.Args)}
-	}
-
-	var respEntries []string
-	if response != nil && d.ToolVerbosity != ToolVerbosityCompact {
-		// Format each result on its own so no joined-body splitting is
-		// needed: entry i pairs with result i directly.
-		if results, ok := ToolObjects(response.Response["results"]); ok && len(results) > 0 {
-			for _, result := range results {
-				body := Lookup(response.Name).Response(d, result)
-				if d.ToolVerbosity == ToolVerbosityPreview {
-					body = PreviewToolOutput(body)
-				}
-				respEntries = append(respEntries, body)
-			}
-		} else if joined := ToolBody(d, response.Name, response.Response); joined != "" {
-			if d.ToolVerbosity == ToolVerbosityPreview {
-				joined = PreviewToolOutput(joined)
-			}
-			respEntries = []string{joined}
-		}
-	}
-
-	nEntries := max(len(callEntries), len(respEntries))
-	if nEntries == 0 {
-		nEntries = 1
-	}
-	// The header rides with the first entry that has a call body; results
-	// alone render without one.
-	headerAt := -1
-	for i := range nEntries {
-		if i < len(callEntries) && callEntries[i] != "" {
-			headerAt = i
-			break
-		}
-	}
-	entryMarker := func(i int) string {
-		switch {
-		case interrupted:
-			return failureStyle.Render(IconBang)
-		case response != nil:
-			results, hasResults := ToolObjects(response.Response["results"])
-			if hasResults && i < len(results) {
-				return ToolResultMarker(results[i])
-			}
-			if !batched || len(requests) != nEntries {
-				return ToolResultMarker(response.Response)
-			}
-			// Batched call whose results ran out before its requests.
-			return ""
-		default:
-			if progress, ok := d.ToolProgress[call.ID]; ok && progress[i] != "" {
-				return toolProgressMarker(progress[i], d.Spinner())
-			}
-			return d.Spinner()
-		}
-	}
-
-	header := ""
-	if headerAt >= 0 {
-		header = style.Render("┃"+call.Name) + ": "
-	}
-	var entries []string
-	for i := 0; i < nEntries; i++ {
-		marker := entryMarker(i)
-		if marker == "" && i >= len(callEntries) && i >= len(respEntries) {
-			// Nothing to show for this slot; keep it out of the render.
-			continue
-		}
-		body := []string{}
-		if i < len(callEntries) && callEntries[i] != "" {
-			body = append(body, callEntries[i])
-		}
-		if i < len(respEntries) && respEntries[i] != "" {
-			body = append(body, strings.Split(respEntries[i], "\n")...)
-		}
-		if len(body) == 0 {
-			entries = append(entries, marker+" "+strings.TrimSuffix(header, ": "))
-			continue
-		}
-		// The marker leads the entry's first line.
-		if headerAt == i {
-			// The tool name rides on that line too: marker, then
-			// "┃name:", then the body.
-			body[0] = marker + " " + header + body[0]
-		} else if marker != "" {
-			body[0] = marker + " " + body[0]
-		}
-		entries = append(entries, strings.Join(body, "\n"))
-	}
-	if len(entries) == 0 {
-		return FormatToolEntry(style, call.Name, "", entryMarker(0))
-	}
-	// The header rides with its entry; every entry gets its own line.
-	return strings.Join(entries, "\n") + "\n"
+// Tool is the contract every per-tool component implements in its own file.
+// A tool receives both the call and the response and makes its own body
+// rendering choices; the shared frame in this file handles markers, the name
+// bar, batch pairing, and verbosity around it.
+type Tool interface {
+	// Name is the function-call name this component renders.
+	Name() string
+	// Call renders the body for one request's arguments (unbatched by the
+	// frame), shown after "┃name:".
+	Call(d Deps, args map[string]any) string
+	// Response renders the body for one settled result; "" falls back to
+	// the raw JSON of the result.
+	Response(d Deps, resp map[string]any) string
 }
 
-// StandaloneToolResponse renders a tool result that arrived without its
-// request (no matching call in the component).
-func StandaloneToolResponse(d Deps, style lipgloss.Style, response *genai.FunctionResponse) string {
-	if d.ToolVerbosity == ToolVerbosityCompact {
-		return FormatToolEntry(style, response.Name, "", "")
-	}
-	output := ToolBody(d, response.Name, response.Response)
-	if d.ToolVerbosity == ToolVerbosityPreview {
-		output = PreviewToolOutput(output)
-	}
-	return FormatToolEntry(style, response.Name, output, "")
+// ToolPart is the Part for one tool call paired with its response. The
+// Message builds one per function call (or orphan response) and forwards
+// messages to it. Per-tool body rendering is delegated to the Tool value.
+type ToolPart struct {
+	deps   Deps
+	styles Styles
+	tool   Tool
+
+	call        *genai.FunctionCall
+	response    *genai.FunctionResponse
+	interrupted bool
+
+	// progress carries live per-entry status strings while the call runs.
+	progress map[int]string
+
+	width    int
+	rendered string
 }
 
-// toolProgressMarker maps a live progress status to its glyph: spinner while
-// running, cross on failure. Progress strings never render raw.
-func toolProgressMarker(status, pending string) string {
-	if s := strings.ToLower(status); strings.Contains(s, "fail") || strings.Contains(s, "error") {
-		return failureStyle.Render(IconCross)
+// NewTool builds a tool part for a call and its response. Either may be nil:
+// the response while pending, the call when the response arrived alone.
+func NewTool(deps Deps, styles Styles, call *genai.FunctionCall, response *genai.FunctionResponse) *ToolPart {
+	name := ""
+	if call != nil {
+		name = call.Name
+	} else if response != nil {
+		name = response.Name
 	}
-	return pending
+	return &ToolPart{
+		deps:     deps,
+		styles:   styles,
+		tool:     Lookup(name),
+		call:     call,
+		response: response,
+		width:    1,
+	}
 }
 
-// ToolResultMarker maps a settled result to its glyph: a red cross for a
-// failed status, nonzero exit code, or error field; a check otherwise.
-func ToolResultMarker(result map[string]any) string {
-	if s := ToolString(result["status"]); s != "" && s != "ok" && s != "success" {
-		return failureStyle.Render(IconCross)
-	}
-	if code, ok := ToolNumber(result["exitCode"]); ok && code != 0 {
-		return failureStyle.Render(IconCross)
-	}
-	if ToolString(result["error"]) != "" {
-		return failureStyle.Render(IconCross)
-	}
-	return IconCheck
+// Name returns the tool's function name.
+func (t *ToolPart) Name() string { return t.tool.Name() }
+
+// SetCall updates the call (streaming may replace it under the same ID).
+func (t *ToolPart) SetCall(c *genai.FunctionCall) {
+	t.call = c
+	t.rendered = ""
 }
 
-// FormatToolEntry renders one entry with the marker leading: the marker
-// occupies the first columns and the bar follows it.
-func FormatToolEntry(style lipgloss.Style, name, extra, marker string) string {
-	prefix := ""
-	if marker != "" {
-		prefix = marker + " "
-	}
-	if extra == "" {
-		return fmt.Sprintf("%s%s\n", prefix, style.Render("┃"+name))
-	}
-	return fmt.Sprintf("%s%s: %s\n", prefix, style.Render("┃"+name), extra)
+// SetResponse attaches the response once it arrives (it lands in a later
+// event than the call).
+func (t *ToolPart) SetResponse(r *genai.FunctionResponse) {
+	t.response = r
+	t.rendered = ""
 }
 
-// ToolEntryIndent aligns batched entries under their tool name.
-func ToolEntryIndent(name string) string {
-	return strings.Repeat(" ", len("┃"+name+": "))
+// SetInterrupted marks the call as interrupted before it settled.
+func (t *ToolPart) SetInterrupted() {
+	t.interrupted = true
+	t.rendered = ""
 }
 
-// PreviewToolOutput truncates a rendered tool output to a preview-sized
-// window.
-func PreviewToolOutput(output string) string {
-	const maxLines = 12
-	const maxRunes = 2000
-
-	runes := []rune(output)
-	truncated := false
-	if len(runes) > maxRunes {
-		output = string(runes[:maxRunes])
-		truncated = true
-	}
-	lines := strings.Split(output, "\n")
-	if len(lines) > maxLines {
-		output = strings.Join(lines[:maxLines], "\n")
-		truncated = true
-	}
-	if truncated {
-		output += "\n... output truncated; ctrl+o for full output"
-	}
-	return output
+// SetStyles applies a theme.
+func (t *ToolPart) SetStyles(s Styles) {
+	t.styles = s
+	t.rendered = ""
 }
 
-// RecentLines returns the last count lines of text.
-func RecentLines(text string, count int) string {
-	text = strings.TrimSuffix(text, "\n")
-	lines := strings.Split(text, "\n")
-	if len(lines) > count {
-		lines = lines[len(lines)-count:]
+// SetDeps refreshes the shell state the part reads.
+func (t *ToolPart) SetDeps(d Deps) {
+	t.deps = d
+	t.rendered = ""
+}
+
+// SetWidth lays the part out for the given width.
+func (t *ToolPart) SetWidth(w int) {
+	t.width = w
+	t.rendered = ""
+}
+
+// Init carries no startup work.
+func (t *ToolPart) Init() tea.Cmd { return nil }
+
+// Update handles the messages that change this part's output; anything else
+// is ignored. ProgressMsg for another call ID is not this part's business.
+func (t *ToolPart) Update(msg tea.Msg) (Part, tea.Cmd) {
+	switch msg := msg.(type) {
+	case StatusMsg, VerbosityMsg, ClockMsg:
+		// The shell pushes fresh closures through SetDeps; only invalidate.
+		t.rendered = ""
+	case ProgressMsg:
+		if t.call == nil || msg.CallID != t.call.ID {
+			return t, nil
+		}
+		if t.progress == nil {
+			t.progress = make(map[int]string)
+		}
+		t.progress[msg.Index] = msg.Status
+		t.rendered = ""
 	}
-	return strings.Join(lines, "\n")
+	return t, nil
+}
+
+// Signature covers the inputs the frame and the tool body depend on.
+func (t *ToolPart) Signature() string {
+	return fmt.Sprintf("%s|%d|%d|%d|%t|%t", t.tool.Name(), t.width, t.deps.ToolVerbosity,
+		t.deps.ThoughtVerbosity, t.interrupted, t.response != nil)
+}
+
+// View renders the call with its paired response, cached until an input
+// changes.
+func (t *ToolPart) View() string {
+	if t.rendered == "" {
+		t.rendered = t.render()
+	}
+	return t.rendered
 }

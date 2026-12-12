@@ -1,8 +1,13 @@
 package messages
 
 // cacheComponent renders cache put/write/remove/edit calls. All four share
-// one rendering: the key leads, the status trails.
-type cacheComponent struct{}
+// one body layout: the key leads, the status trails. The registry holds one
+// instance per registered name so Name reports the call's own name.
+type cacheComponent struct {
+	name string
+}
+
+func (c cacheComponent) Name() string { return c.name }
 
 func (cacheComponent) Call(_ Deps, args map[string]any) string {
 	return ToolString(args["key"])

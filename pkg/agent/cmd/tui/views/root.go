@@ -20,6 +20,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/alerts"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/dialogs"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
 	"github.com/verdverm/veg/pkg/agent/models"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -86,9 +87,9 @@ type Model struct {
 	streamingEvents  map[string]*session.Event
 	streamingOrder   []string
 
-	// Retained history components from the last render, reused by signature so
-	// settled messages are not re-rendered on every stream batch or frame.
-	components []*component
+	// Retained transcript component tree for the current session; messages
+	// are matched by event ID so settled history is not re-rendered.
+	transcript *messages.Session
 
 	currSid             string
 	currSessTitle       string
@@ -736,7 +737,7 @@ func (m *Model) clearSession() {
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
-	m.components = nil
+	m.transcript = nil
 	m.clearStreamEvents()
 	m.refreshSessionStats()
 
@@ -1078,10 +1079,11 @@ func (m *Model) applyQueueState(prompts []*vegsession.Prompt) {
 		}
 	}
 	// Exec progress is keyed by call ID and only lives for the duration of a
-	// running prompt. Drop it once no prompt is active so the map cannot grow
-	// without bound across a long session.
-	if previousActive != "" && m.activePromptID == "" && m.chat != nil {
-		m.chat.toolProgress = nil
+	// running prompt. Drop it once no prompt is active so it cannot grow
+	// without bound across a long session; progress lives on the tool parts
+	// themselves, so clearing the transcript's render cache is enough.
+	if previousActive != "" && m.activePromptID == "" && m.transcript != nil {
+		m.transcript.Invalidate()
 	}
 }
 

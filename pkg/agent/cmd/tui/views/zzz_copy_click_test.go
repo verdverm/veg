@@ -46,22 +46,12 @@ func stubClipboard(t *testing.T) *string {
 func TestUserPromptTextAtLocatesUserMessageBox(t *testing.T) {
 	root, cm := renderChatFixture(t)
 
-	var user *component
-	for _, c := range root.components {
-		if c.kind == componentUser {
-			user = c
-		}
-	}
-	if user == nil || user.original != "copy me" {
-		t.Fatalf("fixture captured user component with original %q", user.original)
-	}
-
-	got := cm.userPromptTextAt(1)
-	if got != "copy me" {
+	if got := cm.userPromptTextAt(1); got != "copy me" {
 		t.Fatalf("userPromptTextAt() inside the user box = %q, want %q", got, "copy me")
 	}
 	// Agent output rows are not user messages: no copy target there.
-	if got := cm.userPromptTextAt(len(user.lines) + 2); got != "" {
+	userLines := len(root.transcript.Messages()[0].Lines())
+	if got := cm.userPromptTextAt(userLines + 2); got != "" {
 		t.Fatalf("userPromptTextAt() in agent output = %q, want empty", got)
 	}
 }

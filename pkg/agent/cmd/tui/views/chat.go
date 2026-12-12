@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/dialogs"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
 	"os"
 	"path/filepath"
@@ -31,8 +32,7 @@ type chatModel struct {
 
 	// current session activity (env setup, context loading, ...), separate
 	// from chat message streaming. Shown as a status line above the input.
-	activity     string
-	toolProgress map[string]map[int]string
+	activity string
 
 	// in-app drag selection over the history viewport
 	sel utils.Selection
@@ -226,24 +226,12 @@ func (m *chatModel) Init() tea.Cmd {
 
 // userPromptTextAt returns the original (unstyled) text of the user message
 // whose rendered box covers content row relY, or "" when the row belongs to
-// any other component.
+// any other component. Row accounting lives in the transcript component.
 func (m *chatModel) userPromptTextAt(relY int) string {
-	row := m.viewport.YOffset() + relY
-	start := 0
-	for _, c := range m.root.components {
-		if c.kind == componentUser && row >= start && row < start+len(c.lines) {
-			return c.original
-		}
-		start += len(c.lines)
-		// renderMessages inserts blank separators between components: one line
-		// after an agent component, two lines after a user component.
-		if c.kind == componentUser {
-			start += 2
-		} else {
-			start += 1
-		}
+	if m.root.transcript == nil {
+		return ""
 	}
-	return ""
+	return m.root.transcript.UserTextAt(m.viewport.YOffset() + relY)
 }
 
 // copyUserPromptCmd writes a user message's original text to the clipboard.
@@ -303,13 +291,11 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case activityMsg:
 		if msg.Stage == agents.StageExec {
-			if m.toolProgress == nil {
-				m.toolProgress = make(map[string]map[int]string)
+			// Live exec progress is owned by the tool part it describes; route
+			// it through the transcript like any other component message.
+			if m.root.transcript != nil {
+				m.root.transcript.Update(messages.ProgressMsg{CallID: msg.CallID, Index: msg.Index, Status: msg.Status})
 			}
-			if m.toolProgress[msg.CallID] == nil {
-				m.toolProgress[msg.CallID] = make(map[int]string)
-			}
-			m.toolProgress[msg.CallID][msg.Index] = msg.Status
 			// Route through renderMessagesTo so progress updates keep the same
 			// follow-bottom pinning (and selection handling) as streaming.
 			m.renderMessagesTo()

@@ -3,6 +3,8 @@ package messages
 // fsGlobComponent renders path-glob matches.
 type fsGlobComponent struct{}
 
+func (fsGlobComponent) Name() string { return "fs_glob" }
+
 func (fsGlobComponent) Call(_ Deps, args map[string]any) string {
 	return ToolString(args["glob"])
 }

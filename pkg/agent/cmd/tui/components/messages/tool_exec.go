@@ -5,6 +5,8 @@ import "fmt"
 // execComponent renders shell command calls.
 type execComponent struct{}
 
+func (execComponent) Name() string { return "exec" }
+
 func (execComponent) Call(_ Deps, args map[string]any) string {
 	if script := ToolString(args["script"]); script != "" {
 		return fmt.Sprintf("`%s`", script)
