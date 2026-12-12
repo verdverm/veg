@@ -145,13 +145,16 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 }
 
 type SessionDefaults struct {
-	Agent         string            `json:"agent"`
-	Model         string            `json:"model"`
-	Environ       string            `json:"environ"`
-	AuthHeader    string            `json:"authHeader"`
-	AuthEnvVar    string            `json:"authEnvVar"`
-	SessionHeader string            `json:"sessionHeader"`
-	Headers       map[string]string `json:"headers"`
+	Agent         string `json:"agent"`
+	Model         string `json:"model"`
+	Environ       string `json:"environ"`
+	AuthHeader    string `json:"authHeader"`
+	AuthEnvVar    string `json:"authEnvVar"`
+	SessionHeader string `json:"sessionHeader"`
+	// AuthPrefix is prepended to the env var secret in the auth header,
+	// e.g. "Bearer " for gateways that require it in the raw value.
+	AuthPrefix string            `json:"authPrefix"`
+	Headers    map[string]string `json:"headers"`
 }
 
 type ProjectConfig struct {
@@ -179,6 +182,7 @@ type Model struct {
 	AuthHeader    string            `json:"authHeader"`
 	AuthEnvVar    string            `json:"authEnvVar"`
 	SessionHeader string            `json:"sessionHeader"`
+	AuthPrefix    string            `json:"authPrefix"`
 	Headers       map[string]string `json:"headers"`
 }
 

@@ -65,9 +65,32 @@ func TestHeaderTransport(t *testing.T) {
 	client := newHTTPClient(HeaderConfig{
 		AuthHeader:    "X-API-Key",
 		AuthEnvVar:    "TEST_PROVIDER_KEY",
+		AuthPrefix:    "Bearer ",
 		SessionHeader: "X-Conversation",
 	})
 	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+}
+
+// TestHeaderTransportNoAuth checks a provider without auth config sends
+// nothing: no auth header even when unrelated keys exist in the environment.
+func TestHeaderTransportNoAuth(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "stranger")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != "" {
+			t.Errorf("auth header = %q, want none", got)
+		}
+	}))
+	defer server.Close()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := newHTTPClient(HeaderConfig{SessionHeader: "X-Session-ID"}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

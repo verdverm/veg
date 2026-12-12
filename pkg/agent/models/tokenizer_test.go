@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestVLLMTokenizer(t *testing.T) {
+func TestHTTPTokenizer(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/tokenize" {
 			t.Fatalf("path = %s", r.URL.Path)
@@ -30,7 +30,7 @@ func TestVLLMTokenizer(t *testing.T) {
 	}))
 	defer server.Close()
 
-	tokenizer := NewVLLMTokenizer("qwen", server.URL+"/v1", HeaderConfig{})
+	tokenizer := NewHTTPTokenizer("qwen", server.URL+"/v1", HeaderConfig{})
 	count, err := tokenizer.CountTokens(context.Background(), "hello")
 	if err != nil {
 		t.Fatal(err)

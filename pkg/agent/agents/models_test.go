@@ -34,4 +34,18 @@ func TestResolveModel(t *testing.T) {
 	if model.Headers["X-Model"] != "model" || model.Headers["X-Provider"] != "override" || model.Headers["X-Default"] != "def" {
 		t.Fatalf("model header overrides not applied: %v", model.Headers)
 	}
+	// nothing configured means no auth settings at all
+	bare := ResolveModel(config.SessionDefaults{}, nil, config.Model{Name: "local"})
+	if bare.AuthHeader != "" || bare.AuthEnvVar != "" || bare.AuthPrefix != "" || bare.SessionHeader != "" {
+		t.Fatalf("empty config should leave auth unset: %+v", bare)
+	}
+	// auth prefix flows through the merge
+	prefixed := ResolveModel(
+		config.SessionDefaults{AuthHeader: "Authorization", AuthEnvVar: "GATEWAY_KEY", AuthPrefix: "Bearer "},
+		nil,
+		config.Model{Provider: "other"},
+	)
+	if prefixed.AuthPrefix != "Bearer " {
+		t.Fatalf("auth prefix not applied: %+v", prefixed)
+	}
 }

@@ -13,6 +13,7 @@ import (
 type HeaderConfig struct {
 	AuthHeader    string
 	AuthEnvVar    string
+	AuthPrefix    string
 	SessionHeader string
 	Headers       map[string]string
 }
@@ -21,6 +22,7 @@ func NewHeaderConfig(m config.Model) HeaderConfig {
 	return HeaderConfig{
 		AuthHeader:    m.AuthHeader,
 		AuthEnvVar:    m.AuthEnvVar,
+		AuthPrefix:    m.AuthPrefix,
 		SessionHeader: m.SessionHeader,
 		Headers:       maps.Clone(m.Headers),
 	}
@@ -37,7 +39,7 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req = req.Clone(req.Context())
 	if t.config.AuthHeader != "" && t.config.AuthEnvVar != "" {
 		if key := os.Getenv(t.config.AuthEnvVar); key != "" {
-			req.Header.Set(t.config.AuthHeader, "Bearer "+key)
+			req.Header.Set(t.config.AuthHeader, t.config.AuthPrefix+key)
 		}
 	}
 	if t.config.SessionHeader != "" {

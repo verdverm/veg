@@ -187,9 +187,6 @@ func (r *Runtime) handleMessage(c *Client, m *Message) {
 
 func (R *Runtime) init() (err error) {
 	R.Agentic = agentconfig.NewConfig()
-	R.Agentic.Defaults.AuthHeader = "Authorization"
-	R.Agentic.Defaults.AuthEnvVar = "OPENAI_API_KEY"
-	R.Agentic.Defaults.SessionHeader = "X-Session-ID"
 	// err = R.ReadConfig()
 	// if err != nil {
 	// 	return fmt.Errorf("while reading config: %w", err)
@@ -275,7 +272,7 @@ func (R *Runtime) initModels() (err error) {
 
 			case "openai", "":
 				headers := models.NewHeaderConfig(m)
-				// limits.SetTokenizer(models.NewVLLMTokenizer(m.Id, m.BaseURL, headers))
+				// limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)

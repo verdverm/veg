@@ -6,7 +6,6 @@ package models
 
 import (
 	"context"
-	"os"
 
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/openaimodel"
@@ -15,15 +14,11 @@ import (
 // OpenAI returns an upstream OpenAI-compatible model using the Responses API
 // against the given gateway base URL. Responses exposes reasoning streams and
 // tool calls through one persistent response. Credentials live at the gateway,
-// so the API key here is only a placeholder unless the gateway passes one
-// through.
+// so no API key is configured here unless a model explicitly sets an auth
+// header + env var.
 func OpenAI(ctx context.Context, modelName, baseURL string, headers HeaderConfig) (model.LLM, error) {
-	apiKey := ""
-	if headers.AuthHeader == "Authorization" && headers.AuthEnvVar != "" {
-		apiKey = os.Getenv(headers.AuthEnvVar)
-	}
 	return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
-		APIKey:     apiKey,
+		APIKey:     "",
 		BaseURL:    baseURL,
 		API:        openaimodel.APIResponses,
 		HTTPClient: newHTTPClient(headers),
