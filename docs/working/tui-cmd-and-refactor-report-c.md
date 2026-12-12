@@ -641,3 +641,17 @@ React and VS Code will be other implementations.
   `.extern/charm/bubbles/viewport/viewport.go`.
 - Nested layers, hit bounds, and parent-relative layer positions:
   `.extern/charm/lipgloss/layer.go`.
+
+
+--- thoughts and notes on report ---
+
+Let's go with Option 2 from A / B, they are very similar, I like B's directory layout just before it presents options. Keep in mind, eventually we will have React/Web and VS Code versions of these things too. The system should be designed in a way that these various frontends look very similar, and the core business logic lives in the Go code and server (thought the CLI / TUI gets to bypass the API, eventually this will be refactored, hence the current handler common/abstraction/<implementations>)
+
+Random thoughts while reading:
+- what else from below might get easier, or can we mock as we build out overall arch and flow (generally too)
+- can layouts be nested like React? What about context providers?
+- I suspect there is a lot of business logic that does not belong in ./pkg/tui (currently in  ./pkg/agent/cmd/tui)
+- the $<cmd> in the chat input is bad arch, those concepts should be decoupled more I suspect, at least the parsing and handling ought to be in a separate function all together
+- I'm definitely ok with not using Charm/bubble's builtin help system if we don't need it. What we have seems to work well enough
+- what does redoing chat history look like with multiple components? What does click/focus registering look like when a message component lives under a scrollable view component?
+- how do we do optimistic updates? what about auto-complete?
