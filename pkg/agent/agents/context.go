@@ -55,10 +55,11 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	}
 	sort.Strings(paths)
 	// Injection is a batch of whole-file reads of its own, so it is bounded by
-	// the batch limit and the per-turn output budget. Excess files are simply
-	// not injected; the model never learns of them.
-	if err := limits.CheckBatch("context_injection", len(paths)); err != nil {
-		paths = paths[:limits.Get().MaxBatchRequests]
+	// the batch limit. Excess files are simply not injected; the model never
+	// learns of them.
+	maxBatchRequests := limits.Get().MaxBatchRequests
+	if maxBatchRequests > 0 && len(paths) > maxBatchRequests {
+		paths = paths[:maxBatchRequests]
 	}
 	if len(paths) == 0 {
 		return nil
@@ -67,20 +68,12 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	for i, name := range paths {
 		requests[i] = filesys.ReadRequest{Path: name}
 	}
-	results := filesys.ReadFilesForContext(ctx, "fs_read", requests)
+	results := filesys.ReadFiles(ctx, "fs_read", requests)
 
 	responseMap, err := toolResponseMap(results)
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
 	}
-	size, err := json.Marshal(responseMap)
-	if err != nil {
-		return fmt.Errorf("while sizing project context response: %w", err)
-	}
-	if err := limits.RecordOutput(ctx.InvocationID(), len(size)); err != nil {
-		return nil
-	}
-
 	callID := uuid.NewString()
 	callContent := &genai.Content{
 		Role: genai.RoleModel,

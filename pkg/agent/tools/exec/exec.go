@@ -102,9 +102,6 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 
 func Exec(name, description string, progress func(string, int, int, string)) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
-			return ExecResults{}, err
-		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return ExecResults{}, err

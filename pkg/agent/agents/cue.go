@@ -169,7 +169,6 @@ func buildAgentWithPrompt(
 	}
 
 	prompt := systemPrompt
-	limits.Configure(config.MergeToolLimits(cfg.Limits, agt.Limits))
 	c := llmagent.Config{
 		Name:        agt.Name,
 		Model:       mdl,
@@ -370,7 +369,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			// Bounding the whole result is the last chance to keep oversized
 			// output out of the context, since tools report their own items.
-			return limits.GuardToolResult(ctx.InvocationID(), result), nil
+			return limits.GuardToolResult(t.Name(), result), nil
 		},
 	}
 
@@ -379,9 +378,16 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if err != nil {
 				return nil, err
 			}
-			// Drop excess tool calls before the flow runs any of them, so they
-			// neither execute nor land in the session history.
-			return limits.LimitToolCalls(res), nil
+			if limited := limits.LimitToolCalls(ctx.InvocationID(), res); limited != nil {
+				return limited, nil
+			}
+			if err := limits.RecordUsage(ctx.InvocationID(), res); err != nil {
+				return &model.LLMResponse{Content: &genai.Content{
+					Role:  genai.RoleModel,
+					Parts: []*genai.Part{{Text: err.Error()}},
+				}}, nil
+			}
+			return nil, nil
 		},
 	}
 

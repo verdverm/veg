@@ -1,19 +1,18 @@
-// Package limits checks how much tool output a model can pull into the
-// session context.
+// Package limits checks how much work and tool output a model can pull into
+// the session context.
 package limits
 
 import (
 	"encoding/json"
 	"fmt"
+	"log"
+	"sync"
 
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
 )
-
-// TODO, we really want more specific feedback per tool call type
-// const defaultGuidance = "This tool result was withheld before reaching the context. Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchRequests items, and read line ranges (startLine/endLine) instead of whole files."
 
 // LimitError describes a configured limit that a tool request or result exceeded.
 type LimitError struct {
@@ -28,22 +27,23 @@ func (e *LimitError) Error() string {
 	var detail string
 	switch e.Kind {
 	case "maxBatchRequests":
-		detail = fmt.Sprintf("%s received %d requests, max is %d", e.ToolName, e.Value, e.Limit)
+		detail = fmt.Sprintf("%s received %d requests, max is %d; split the work into smaller batches", e.ToolName, e.Value, e.Limit)
 	case "maxOutputBytes":
-		detail = fmt.Sprintf("%s output of %d bytes exceeds the %d byte limit - be more careful with tool call output, adjust arguments or approach", e.ToolName, e.Value, e.Limit)
-	case "maxTurnOutputBytes":
-		detail = fmt.Sprintf("tool output of %d bytes exceeds the %d byte per-turn budget - pause work, summarize progress for the user, and end your turn", e.Value, e.Limit)
+		detail = fmt.Sprintf("%s output of %d bytes exceeds the %d byte limit; be more careful with tool call output, adjust arguments or approach", e.ToolName, e.Value, e.Limit)
+	case "maxTokensPerTurn":
+		detail = fmt.Sprintf("%d tokens used, max is %d; pause work, summarize progress for the user, and end your turn", e.Value, e.Limit)
 	case "maxToolCalls":
-		detail = fmt.Sprintf("%d tool calls requested, max is %d; the last %d were dropped and did not run", e.Value, e.Limit, e.Dropped)
+		detail = fmt.Sprintf("%d tool calls used this turn, max is %d; the last %d were dropped and did not run; pause work, summarize progress for the user, and end your turn", e.Value, e.Limit, e.Dropped)
 	default:
 		detail = fmt.Sprintf("%s value %d exceeds limit %d", e.Kind, e.Value, e.Limit)
 	}
 	return fmt.Sprintf("limit exceeded (%s): %s", e.Kind, detail)
 }
 
+// limits is resolved once from the read-only application configuration.
 var limits = config.DefaultToolLimits()
 
-// Configure resolves the active limits once during program startup.
+// Configure resolves the active limits during program startup.
 func Configure(l config.ToolLimits) {
 	limits = config.MergeToolLimits(config.DefaultToolLimits(), l)
 }
@@ -57,13 +57,16 @@ func allowed(n, max int) bool {
 	return max <= 0 || n <= max
 }
 
-// CheckBatch bounds the size of a batch tool's requests array.
-func CheckBatch(toolName string, n int) error {
-	max := Get().MaxBatchRequests
-	if allowed(n, max) {
+func checkBatch(toolName string, args map[string]any) error {
+	reqs, ok := args["requests"].([]any)
+	if !ok {
 		return nil
 	}
-	return &LimitError{Kind: "maxBatchRequests", ToolName: toolName, Value: n, Limit: max}
+	max := Get().MaxBatchRequests
+	if allowed(len(reqs), max) {
+		return nil
+	}
+	return &LimitError{Kind: "maxBatchRequests", ToolName: toolName, Value: len(reqs), Limit: max}
 }
 
 // CheckItemOutput bounds a single request's output for a tool.
@@ -83,19 +86,41 @@ func outputLimit(toolName string) int {
 	return l.MaxOutputBytes
 }
 
-// NoteFullRead is retained for compatibility; whole-file reads have no separate limit.
-func NoteFullRead(string, string) error {
-	return nil
+// turnUsage is mutable invocation state, unlike the read-only configuration.
+type turnUsage struct {
+	tokens    int
+	toolCalls int
 }
 
-// RecordOutput checks output against the configured output budget without
-// retaining per-invocation state.
-func RecordOutput(_ string, size int) error {
-	max := Get().MaxTurnOutputBytes
-	if allowed(size, max) {
+var (
+	turnMu sync.Mutex
+	turns  = map[string]*turnUsage{}
+)
+
+func usageFor(invocationID string) *turnUsage {
+	turnMu.Lock()
+	defer turnMu.Unlock()
+	usage := turns[invocationID]
+	if usage == nil {
+		usage = new(turnUsage)
+		turns[invocationID] = usage
+	}
+	return usage
+}
+
+// RecordUsage adds a model response's token usage to the invocation. It returns
+// a limit error once the cumulative token budget has been spent.
+func RecordUsage(invocationID string, resp *model.LLMResponse) error {
+	if resp == nil || resp.UsageMetadata == nil {
 		return nil
 	}
-	return &LimitError{Kind: "maxTurnOutputBytes", Value: size, Limit: max}
+	usage := usageFor(invocationID)
+	usage.tokens += int(resp.UsageMetadata.TotalTokenCount)
+	max := Get().MaxTokensPerTurn
+	if allowed(usage.tokens, max) {
+		return nil
+	}
+	return &LimitError{Kind: "maxTokensPerTurn", Value: usage.tokens, Limit: max}
 }
 
 func withheld(err error) map[string]any {
@@ -105,46 +130,35 @@ func withheld(err error) map[string]any {
 	}
 }
 
-// GuardBatchArgs rejects oversized requests arrays for any tool that takes a
-// requests argument, before the tool runs.
+// GuardBatchArgs rejects oversized requests arrays before a tool runs.
 func GuardBatchArgs(toolName string, args map[string]any) map[string]any {
-	reqs, ok := args["requests"].([]any)
-	if !ok {
-		return nil
-	}
-	if err := CheckBatch(toolName, len(reqs)); err != nil {
+	if err := checkBatch(toolName, args); err != nil {
 		return withheld(err)
 	}
 	return nil
 }
 
-// GuardToolResult checks a tool result against the output budget. It returns a
-// replacement response when the result cannot be measured or must be withheld.
-func GuardToolResult(invocationID string, result map[string]any) map[string]any {
+// GuardToolResult is the final output-size check. Measurement failures pass the
+// real tool result through rather than hiding it behind an encoding error.
+func GuardToolResult(toolName string, result map[string]any) map[string]any {
 	if result == nil {
 		return nil
 	}
-	size, err := resultSize(result)
-	if err != nil {
-		return withheld(fmt.Errorf("measure tool result: %w", err))
-	}
-	if err := RecordOutput(invocationID, size); err != nil {
-		return withheld(err)
-	}
-	return nil
-}
-
-func resultSize(result map[string]any) (int, error) {
 	encoded, err := json.Marshal(result)
 	if err != nil {
-		return 0, fmt.Errorf("marshal tool result: %w", err)
+		log.Printf("measure %s tool result: %v", toolName, err)
+		return nil
 	}
-	return len(encoded), nil
+	max := outputLimit(toolName)
+	if allowed(len(encoded), max) {
+		return nil
+	}
+	return withheld(&LimitError{Kind: "maxOutputBytes", ToolName: toolName, Value: len(encoded), Limit: max})
 }
 
-// LimitToolCalls bounds the number of tool calls in one model message. Excess
-// calls are omitted from a copy of the response.
-func LimitToolCalls(resp *model.LLMResponse) *model.LLMResponse {
+// LimitToolCalls adds the calls in this model response to the invocation's
+// total. Excess calls are omitted from a copy of the response.
+func LimitToolCalls(invocationID string, resp *model.LLMResponse) *model.LLMResponse {
 	if resp == nil || resp.Partial || resp.Content == nil {
 		return nil
 	}
@@ -159,22 +173,29 @@ func LimitToolCalls(resp *model.LLMResponse) *model.LLMResponse {
 			calls++
 		}
 	}
-	if allowed(calls, max) {
+	usage := usageFor(invocationID)
+	previous := usage.toolCalls
+	usage.toolCalls += calls
+	if allowed(usage.toolCalls, max) {
 		return nil
 	}
 
-	kept := make([]*genai.Part, 0, len(resp.Content.Parts)-(calls-max)+1)
+	remaining := max - previous
+	if remaining < 0 {
+		remaining = 0
+	}
+	kept := make([]*genai.Part, 0, len(resp.Content.Parts)-(calls-remaining)+1)
 	seen := 0
 	for _, part := range resp.Content.Parts {
 		if part.FunctionCall != nil {
 			seen++
-			if seen > max {
+			if seen > remaining {
 				continue
 			}
 		}
 		kept = append(kept, part)
 	}
-	err := &LimitError{Kind: "maxToolCalls", Value: calls, Limit: max, Dropped: calls - max}
+	err := &LimitError{Kind: "maxToolCalls", Value: usage.toolCalls, Limit: max, Dropped: calls - remaining}
 	kept = append(kept, &genai.Part{Text: err.Error()})
 
 	limited := *resp

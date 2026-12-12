@@ -59,9 +59,6 @@ type Agent struct {
 	Mcp       []string `json:"mcp"`
 	SubAgents []string `json:"subagents"`
 
-	// Limits overrides the global limits for this agent.
-	Limits ToolLimits `json:"limits"`
-
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent
 	AutoLoadWorkdir bool   `json:"autoLoadWorkdir"`   // we need a way to say yay/nay to mounting the local dir, we don't need it for many queries
 	Environ         string `json:"environ,omitempty"` // what is the agent default, none means no container
@@ -75,29 +72,24 @@ type Agent struct {
 // Zero or unset means the default from DefaultToolLimits; a negative value
 // disables that limit.
 type ToolLimits struct {
-	// MaxToolCalls bounds the tool calls allowed in a single model message.
+	// MaxToolCalls bounds the tool calls allowed in one invocation.
 	MaxToolCalls int `json:"maxToolCalls"`
 	// MaxBatchRequests bounds the requests array of any batch tool.
 	MaxBatchRequests int `json:"maxBatchRequests"`
 	// MaxOutputBytes bounds one request's output, per tool unless overridden.
 	MaxOutputBytes int `json:"maxOutputBytes"`
-	// MaxTurnOutputBytes bounds all tool output accumulated in one invocation.
-	MaxTurnOutputBytes int `json:"maxTurnOutputBytes"`
-	// MaxReadsPerTurn bounds full-file reads (no line range) per invocation.
-	MaxReadsPerTurn int `json:"maxReadsPerTurn"`
+	// MaxTokensPerTurn bounds model token usage in one invocation.
+	MaxTokensPerTurn int `json:"maxTokensPerTurn"`
 	// OutputLimits overrides MaxOutputBytes per tool name.
 	OutputLimits map[string]int `json:"outputLimits"`
-	// Guidance replaces the default guidance returned with a withheld result.
-	Guidance string `json:"guidance"`
 }
 
 func DefaultToolLimits() ToolLimits {
 	return ToolLimits{
-		MaxToolCalls:       10,
-		MaxBatchRequests:   10,
-		MaxOutputBytes:     42000,
-		MaxTurnOutputBytes: 250000,
-		MaxReadsPerTurn:    10,
+		MaxToolCalls:     10,
+		MaxBatchRequests: 10,
+		MaxOutputBytes:   42000,
+		MaxTokensPerTurn: 100000,
 		OutputLimits: map[string]int{
 			"fs_read": 120000,
 			"exec":    120000,
@@ -120,11 +112,8 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 	if over(override.MaxOutputBytes) {
 		out.MaxOutputBytes = override.MaxOutputBytes
 	}
-	if over(override.MaxTurnOutputBytes) {
-		out.MaxTurnOutputBytes = override.MaxTurnOutputBytes
-	}
-	if over(override.MaxReadsPerTurn) {
-		out.MaxReadsPerTurn = override.MaxReadsPerTurn
+	if over(override.MaxTokensPerTurn) {
+		out.MaxTokensPerTurn = override.MaxTokensPerTurn
 	}
 	if len(override.OutputLimits) > 0 {
 		merged := make(map[string]int, len(out.OutputLimits)+len(override.OutputLimits))
@@ -137,9 +126,6 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 			}
 		}
 		out.OutputLimits = merged
-	}
-	if override.Guidance != "" {
-		out.Guidance = override.Guidance
 	}
 	return out
 }

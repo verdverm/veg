@@ -24,6 +24,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
@@ -447,7 +448,7 @@ func (r *Runtime) BackfillAgentic() error {
 	prepareTemplates(cfg)
 
 	r.Agentic = cfg
-	// limits.Configure(cfg.Limits)
+	limits.Configure(cfg.Limits)
 	if err := r.initModels(); err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
 	}
