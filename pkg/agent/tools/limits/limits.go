@@ -12,7 +12,8 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-const defaultGuidance = "This tool result was withheld before reaching the context. Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchRequests items, and read line ranges (startLine/endLine) instead of whole files."
+// TODO, we really want more specific feedback per tool call type
+// const defaultGuidance = "This tool result was withheld before reaching the context. Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchRequests items, and read line ranges (startLine/endLine) instead of whole files."
 
 // LimitError describes a configured limit that a tool request or result exceeded.
 type LimitError struct {
@@ -29,15 +30,15 @@ func (e *LimitError) Error() string {
 	case "maxBatchRequests":
 		detail = fmt.Sprintf("%s received %d requests, max is %d", e.ToolName, e.Value, e.Limit)
 	case "maxOutputBytes":
-		detail = fmt.Sprintf("%s output of %d bytes exceeds the %d byte limit", e.ToolName, e.Value, e.Limit)
+		detail = fmt.Sprintf("%s output of %d bytes exceeds the %d byte limit - be more careful with tool call output, adjust arguments or approach", e.ToolName, e.Value, e.Limit)
 	case "maxTurnOutputBytes":
-		detail = fmt.Sprintf("tool output of %d bytes exceeds the %d byte per-turn budget", e.Value, e.Limit)
+		detail = fmt.Sprintf("tool output of %d bytes exceeds the %d byte per-turn budget - pause work, summarize progress for the user, and end your turn", e.Value, e.Limit)
 	case "maxToolCalls":
 		detail = fmt.Sprintf("%d tool calls requested, max is %d; the last %d were dropped and did not run", e.Value, e.Limit, e.Dropped)
 	default:
 		detail = fmt.Sprintf("%s value %d exceeds limit %d", e.Kind, e.Value, e.Limit)
 	}
-	return fmt.Sprintf("limit exceeded (%s): %s. %s", e.Kind, detail, defaultGuidance)
+	return fmt.Sprintf("limit exceeded (%s): %s", e.Kind, detail)
 }
 
 var limits = config.DefaultToolLimits()
