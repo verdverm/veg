@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
@@ -142,7 +143,7 @@ func (m *Model) refreshSessionStats() {
 	m.sessionEvents = len(events)
 	m.sessionTurns = len(completedTurns(m, events))
 	for i, evt := range events {
-		m.sessionWorkDuration += workDelta(events, i)
+		m.sessionWorkDuration += messages.WorkDelta(events, i)
 		if evt.UsageMetadata != nil {
 			m.sessionLatestUsage = evt.UsageMetadata
 			m.sessionTotalUsage.PromptTokenCount += evt.UsageMetadata.PromptTokenCount

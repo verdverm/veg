@@ -9,6 +9,7 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
@@ -21,9 +22,9 @@ func TestFormatToolCallBatchedRequests(t *testing.T) {
 		}{{Script: "printf hello"}},
 	}
 
-	got := formatToolCall("exec", args)
+	got := messages.FormatToolCall("exec", args)
 	if got != "`printf hello`" {
-		t.Fatalf("formatToolCall() = %q, want %q", got, "`printf hello`")
+		t.Fatalf("messages.FormatToolCall() = %q, want %q", got, "`printf hello`")
 	}
 }
 
@@ -37,17 +38,17 @@ func TestFormatToolResponseBatchedResults(t *testing.T) {
 		}},
 	}
 
-	got := formatToolResponse("exec", response)
+	got := messages.FormatToolResponse("exec", response)
 	// The status rides in the entry's leading marker slot (see
 	// TestFormatToolMessageStatusPlacement), not the body: the body leads with
 	// the exit code.
 	for _, want := range []string{"0", "--- stdout ---", "hello", "--- stderr ---"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("formatToolResponse() = %q, missing %q", got, want)
+			t.Errorf("messages.FormatToolResponse() = %q, missing %q", got, want)
 		}
 	}
 	if strings.Contains(got, "%!") {
-		t.Errorf("formatToolResponse() contains fmt diagnostic: %q", got)
+		t.Errorf("messages.FormatToolResponse() contains fmt diagnostic: %q", got)
 	}
 }
 
@@ -60,25 +61,25 @@ func TestFormatToolResponseIncludesReadContent(t *testing.T) {
 		}},
 	}
 
-	got := formatToolResponse("fs_read", response)
-	if got != "README.md"+toolInfoStyle.Render(":full")+" ok\n# veg\n" {
-		t.Fatalf("formatToolResponse() = %q", got)
+	got := messages.FormatToolResponse("fs_read", response)
+	if got != "README.md"+messages.ToolInfoStyle().Render(":full")+" ok\n# veg\n" {
+		t.Fatalf("messages.FormatToolResponse() = %q", got)
 	}
 }
 
 func TestFormatToolReadRangeAndTruncation(t *testing.T) {
 	args := map[string]any{"path": "README.md", "startLine": 10, "endLine": 20}
-	if got := formatToolCall("fs_read", args); got != "README.md"+toolInfoStyle.Render(":10-20") {
-		t.Fatalf("formatToolCall() = %q", got)
+	if got := messages.FormatToolCall("fs_read", args); got != "README.md"+messages.ToolInfoStyle().Render(":10-20") {
+		t.Fatalf("messages.FormatToolCall() = %q", got)
 	}
-	if got := formatToolCall("fs_read", map[string]any{"path": "README.md"}); got != "README.md"+toolInfoStyle.Render(":full") {
-		t.Fatalf("formatToolCall() = %q", got)
+	if got := messages.FormatToolCall("fs_read", map[string]any{"path": "README.md"}); got != "README.md"+messages.ToolInfoStyle().Render(":full") {
+		t.Fatalf("messages.FormatToolCall() = %q", got)
 	}
 
 	response := map[string]any{"path": "README.md", "status": "ok", "startLine": float64(10), "endLine": float64(20), "truncated": true}
-	got := formatToolResponse("fs_read", response)
-	if !strings.Contains(got, "README.md"+toolInfoStyle.Render(":10-20")+" ok truncated") {
-		t.Fatalf("formatToolResponse() = %q", got)
+	got := messages.FormatToolResponse("fs_read", response)
+	if !strings.Contains(got, "README.md"+messages.ToolInfoStyle().Render(":10-20")+" ok truncated") {
+		t.Fatalf("messages.FormatToolResponse() = %q", got)
 	}
 }
 
@@ -87,9 +88,9 @@ func TestFormatToolBatchIndentation(t *testing.T) {
 		map[string]any{"path": "one.go"},
 		map[string]any{"path": "two.go"},
 	}}
-	got := formatToolCall("fs_read", args)
-	if !strings.Contains(got, "\n"+toolEntryIndent("fs_read")+"two.go") {
-		t.Fatalf("formatToolCall() did not align the second request: %q", got)
+	got := messages.FormatToolCall("fs_read", args)
+	if !strings.Contains(got, "\n"+messages.ToolEntryIndent("fs_read")+"two.go") {
+		t.Fatalf("messages.FormatToolCall() did not align the second request: %q", got)
 	}
 }
 
@@ -139,30 +140,30 @@ func TestToolVerbosity(t *testing.T) {
 	response := &genai.FunctionResponse{Name: "exec", Response: map[string]any{"status": "ok", "stdout": "hello"}}
 
 	compactModel := testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine)
-	compact := formatToolMessage(compactModel, lipgloss.NewStyle(), call, response, false)
+	compact := messages.ToolCall(compactModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
 	if strings.Contains(compact, "hello\n") || strings.Contains(compact, "stdout") {
 		t.Fatalf("compact output included the tool response")
 	}
 	fullModel := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
-	full := formatToolMessage(fullModel, lipgloss.NewStyle(), call, response, false)
+	full := messages.ToolCall(fullModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
 	if !strings.Contains(full, "stdout") {
 		t.Fatalf("full output omitted the tool response")
 	}
 
-	if got := toolVerbosityCompact.next(); got != toolVerbosityPreview {
+	if got := toolVerbosityCompact.Next(); got != toolVerbosityPreview {
 		t.Fatalf("compact.next() = %v, want preview", got)
 	}
-	if got := toolVerbosityPreview.next(); got != toolVerbosityFull {
+	if got := toolVerbosityPreview.Next(); got != toolVerbosityFull {
 		t.Fatalf("preview.next() = %v, want full", got)
 	}
-	if got := toolVerbosityFull.next(); got != toolVerbosityCompact {
+	if got := toolVerbosityFull.Next(); got != toolVerbosityCompact {
 		t.Fatalf("full.next() = %v, want compact", got)
 	}
 }
 
 func TestPreviewToolOutputTruncates(t *testing.T) {
 	output := strings.Repeat("line\n", 20)
-	got := previewToolOutput(output)
+	got := messages.PreviewToolOutput(output)
 	if strings.Count(got, "line") != 12 || !strings.Contains(got, "output truncated") {
 		t.Fatalf("previewToolOutput() did not truncate to 12 lines")
 	}
