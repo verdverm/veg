@@ -40,14 +40,16 @@ func (e *LimitError) Error() string {
 	return fmt.Sprintf("limit exceeded (%s): %s. %s", e.Kind, detail, defaultGuidance)
 }
 
-// Configure is retained for compatibility. Limits are resolved by the caller;
-// package-level checks use the built-in defaults and do not retain configuration.
-// Deprecated: pass resolved limits to checks when adding new integrations.
-func Configure(config.ToolLimits) {}
+var limits = config.DefaultToolLimits()
 
-// Get returns the built-in limits.
+// Configure resolves the active limits once during program startup.
+func Configure(l config.ToolLimits) {
+	limits = config.MergeToolLimits(config.DefaultToolLimits(), l)
+}
+
+// Get returns the limits resolved during startup.
 func Get() config.ToolLimits {
-	return config.DefaultToolLimits()
+	return limits
 }
 
 func allowed(n, max int) bool {
