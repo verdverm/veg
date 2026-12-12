@@ -87,20 +87,27 @@ docs/
 
 ### Environment
 
+You are running inside a containerized environment.
 Your environment runs within Dagger via `veg`.
 Details are in your system prompt.
 Everything you need should be at hand.
 
 ### Build and validate
 
+Format Go changes with `gofmt` and CUE changes with `cue fmt`. Run `go fix` when updating Go APIs and `cue fix` when performing mechanical CUE migrations.
+
+ALWAYS use `veg` *to validate* `veg` - this will be much faster and friendly than any go commands
+
 ```sh
-go install ./cmd/veg
-veg version
+veg env sync veg-cli-local
 ```
 
-Run only the build and version commands above for routine validation. Do not run other `veg` commands or `go test` unless explicitly instructed.
+These use the same dagger engine, so building is shared inside and outside between us.
 
-Format Go changes with `gofmt` and CUE changes with `cue fmt`. Run `go fix` when updating Go APIs and `cue fix` when performing mechanical CUE migrations.
+This is your primary validation command. Right now we mainly test manually with a human - while we work on the TUI.
+
+If you ever need to install veg, run `veg env export veg-cli-local`
+
 
 ### CLI
 
