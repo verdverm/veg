@@ -228,22 +228,10 @@ func (m *chatModel) Init() tea.Cmd {
 // whose rendered box covers content row relY, or "" when the row belongs to
 // any other component.
 func (m *chatModel) userPromptTextAt(relY int) string {
-	row := m.viewport.YOffset() + relY
-	start := 0
-	for _, c := range m.root.components {
-		if c.kind == componentUser && row >= start && row < start+len(c.lines) {
-			return c.original
-		}
-		start += len(c.lines)
-		// renderMessages inserts blank separators between components: one line
-		// after an agent component, two lines after a user component.
-		if c.kind == componentUser {
-			start += 2
-		} else {
-			start += 1
-		}
+	if m.root.transcript == nil {
+		return ""
 	}
-	return ""
+	return m.root.transcript.UserPromptTextAt(m.viewport.YOffset() + relY)
 }
 
 // copyUserPromptCmd writes a user message's original text to the clipboard.

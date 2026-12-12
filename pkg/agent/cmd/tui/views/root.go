@@ -20,6 +20,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/alerts"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/dialogs"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
 	"github.com/verdverm/veg/pkg/agent/models"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -86,9 +87,8 @@ type Model struct {
 	streamingEvents  map[string]*session.Event
 	streamingOrder   []string
 
-	// Retained history components from the last render, reused by signature so
-	// settled messages are not re-rendered on every stream batch or frame.
-	components []*component
+	// Retained Session > Message > Part component tree.
+	transcript *messages.Session
 
 	currSid             string
 	currSessTitle       string
@@ -736,7 +736,9 @@ func (m *Model) clearSession() {
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
-	m.components = nil
+	if m.transcript != nil {
+		m.transcript.Reset()
+	}
 	m.clearStreamEvents()
 	m.refreshSessionStats()
 

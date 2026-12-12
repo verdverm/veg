@@ -21,9 +21,7 @@ const (
 	thoughtVerbosityFull    = messages.ThoughtVerbosityFull
 )
 
-var (
-	funcStyle = messages.ToolFuncStyle()
-)
+var funcStyle = messages.ToolFuncStyle()
 
 // msgDeps snapshots the model state the message renderers read.
 func (m *Model) msgDeps() messages.Deps {

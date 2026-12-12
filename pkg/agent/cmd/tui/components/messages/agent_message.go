@@ -36,16 +36,16 @@ type InfoStyles struct {
 	TurnStats lipgloss.Style
 }
 
-// AgentMessage renders the one-line info area above a message: marker, env,
+// AgentMessageInfo renders the one-line info area above a message: marker, env,
 // usage, elapsed time, turn counters, and cost.
-func AgentMessage(d Deps, info InfoStyles, events []*session.Event, index int, complete bool) string {
+func AgentMessageInfo(d Deps, info InfoStyles, events []*session.Event, index int, complete bool) string {
 	evt := events[index]
 
 	elapsed := WorkDuration(events, index)
 	marker := IconCheck
 	if !complete {
 		marker = "\u2026"
-		if d.Processing() {
+		if d.Processing != nil && d.Processing() && d.Spinner != nil {
 			marker = d.Spinner()
 		}
 	}
@@ -70,7 +70,7 @@ func AgentMessage(d Deps, info InfoStyles, events []*session.Event, index int, c
 	}
 	line = append(line, "\u00b7")
 
-	if !complete && d.Processing() {
+	if !complete && d.Processing != nil && d.Processing() {
 		elapsed += time.Since(evt.Timestamp)
 	}
 	if elapsed > 0 {
@@ -88,7 +88,10 @@ func AgentMessage(d Deps, info InfoStyles, events []*session.Event, index int, c
 	line = append(line, info.TurnStats.Render(fmt.Sprintf("%d-%d", turns, index+1)))
 
 	line = append(line, "|")
-	cost := d.Cost(evt.ID)
+	cost := ""
+	if d.Cost != nil {
+		cost = d.Cost(evt.ID)
+	}
 	line = append(line, info.Cost.Render("$"+cost))
 
 	return strings.Join(line, " ")

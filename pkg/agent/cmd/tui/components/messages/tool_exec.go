@@ -2,24 +2,24 @@ package messages
 
 import "fmt"
 
-// execComponent renders shell command calls.
-type execComponent struct{}
+type execTool struct{ toolState }
 
-func (execComponent) Call(_ Deps, args map[string]any) string {
+func newExecTool(ctx ToolContext) ToolComponent { return &execTool{toolState{ctx: ctx}} }
+
+func (t *execTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *execTool) Call(args map[string]any) string {
 	if script := ToolString(args["script"]); script != "" {
 		return fmt.Sprintf("`%s`", script)
 	}
 	return ""
 }
 
-func (execComponent) Response(_ Deps, resp map[string]any) string {
-	// The status rides in the entry's leading marker slot; repeating it here
-	// showed "ok ok 0" on settled calls.
-	extra := fmt.Sprintf("%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
-		ToolString(resp["exitCode"]),
-		ToolString(resp["stdout"]), ToolString(resp["stderr"]))
-	if errText := ToolString(resp["error"]); errText != "" {
-		extra += "\n" + errText
+func (t *execTool) Response(response map[string]any) string {
+	body := fmt.Sprintf("%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
+		ToolString(response["exitCode"]), ToolString(response["stdout"]), ToolString(response["stderr"]))
+	if err := ToolString(response["error"]); err != "" {
+		body += "\n" + err
 	}
-	return responseOrJSON(resp, extra)
+	return responseOrJSON(response, body)
 }

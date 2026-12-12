@@ -1,16 +1,17 @@
 package messages
 
-// fsListComponent renders directory listings.
-type fsListComponent struct{}
+type fsListTool struct{ toolState }
 
-func (fsListComponent) Call(_ Deps, args map[string]any) string {
-	return ToolString(args["path"])
-}
+func newFSListTool(ctx ToolContext) ToolComponent { return &fsListTool{toolState{ctx: ctx}} }
 
-func (fsListComponent) Response(_ Deps, resp map[string]any) string {
-	extra := ToolStatus(resp, "path")
-	if output := ToolString(resp["output"]); output != "" {
-		extra += "\n" + output
+func (t *fsListTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsListTool) Call(args map[string]any) string { return ToolString(args["path"]) }
+
+func (t *fsListTool) Response(response map[string]any) string {
+	body := ToolStatus(response, "path")
+	if output := ToolString(response["output"]); output != "" {
+		body += "\n" + output
 	}
-	return responseOrJSON(resp, extra)
+	return responseOrJSON(response, body)
 }

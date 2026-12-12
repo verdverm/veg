@@ -5,20 +5,23 @@ import (
 	"strings"
 )
 
-// fsReadComponent renders file reads.
-type fsReadComponent struct{}
+type fsReadTool struct{ toolState }
 
-func (fsReadComponent) Call(_ Deps, args map[string]any) string {
+func newFSReadTool(ctx ToolContext) ToolComponent { return &fsReadTool{toolState{ctx: ctx}} }
+
+func (t *fsReadTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsReadTool) Call(args map[string]any) string {
 	return ToolString(args["path"]) + toolInfoStyle.Render(ToolReadRange(args))
 }
 
-func (fsReadComponent) Response(_ Deps, resp map[string]any) string {
-	extra := strings.TrimSpace(fmt.Sprintf("%s%s %s", ToolString(resp["path"]), toolInfoStyle.Render(ToolReadRange(resp)), ToolStatus(resp, "")))
-	if resp["truncated"] == true {
-		extra += " truncated"
+func (t *fsReadTool) Response(response map[string]any) string {
+	body := strings.TrimSpace(fmt.Sprintf("%s%s %s", ToolString(response["path"]), toolInfoStyle.Render(ToolReadRange(response)), ToolStatus(response, "")))
+	if response["truncated"] == true {
+		body += " truncated"
 	}
-	if content := ToolString(resp["content"]); content != "" {
-		extra += "\n" + content
+	if content := ToolString(response["content"]); content != "" {
+		body += "\n" + content
 	}
-	return responseOrJSON(resp, extra)
+	return responseOrJSON(response, body)
 }
