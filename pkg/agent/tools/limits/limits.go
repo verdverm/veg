@@ -22,6 +22,15 @@ import (
 // config.ToolLimits.Guidance overrides it.
 const defaultGuidance = "This tool result was withheld before reaching the context. Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchRequests items, and read line ranges (startLine/endLine) instead of whole files."
 
+// limitMessages holds the detail format string for each limit-exceeded kind.
+var limitMessages = map[string]string{
+	"maxBatchRequests":   "%s received %d requests, max is %d",
+	"maxOutputBytes":     "%s output of %d bytes exceeds the %d byte limit",
+	"maxTurnOutputBytes": "tool output of %d bytes exceeds the %d byte per-turn budget",
+	"maxReadsPerTurn":    "%s is read %d of this turn's %d whole-file reads; further whole-file reads are blocked",
+	"maxToolCalls":       "%d tool calls requested, max is %d; the last %d were dropped and did not run",
+}
+
 var (
 	mu     sync.Mutex
 	limits = config.DefaultToolLimits()
@@ -48,21 +57,21 @@ func allowed(n, max int) bool {
 	return max <= 0 || n <= max
 }
 
-// notice formats a limit-exceeded message. The model never sees withheld
-// content, only this text.
-func notice(limit, detail string) string {
+// notice formats a limit-exceeded message from a limit kind and the kind's
+// detail format arguments. The model never sees withheld content, only this text.
+func notice(kind string, args ...any) string {
 	g := Get().Guidance
 	if strings.TrimSpace(g) == "" {
 		g = defaultGuidance
 	}
-	return fmt.Sprintf("limit exceeded (%s): %s. %s", limit, detail, g)
+	return fmt.Sprintf("limit exceeded (%s): %s. %s", kind, fmt.Sprintf(limitMessages[kind], args...), g)
 }
 
 // CheckBatch bounds the size of a batch tool's requests array.
 func CheckBatch(toolName string, n int) error {
 	max := Get().MaxBatchRequests
 	if !allowed(n, max) {
-		return fmt.Errorf("%s", notice("maxBatchRequests", fmt.Sprintf("%s received %d requests, max is %d", toolName, n, max)))
+		return fmt.Errorf("%s", notice("maxBatchRequests", toolName, n, max))
 	}
 	return nil
 }
@@ -71,7 +80,7 @@ func CheckBatch(toolName string, n int) error {
 func CheckItemOutput(toolName, output string) error {
 	max := outputLimit(toolName)
 	if !allowed(len(output), max) {
-		return fmt.Errorf("%s", notice("maxOutputBytes", fmt.Sprintf("%s output of %d bytes exceeds the %d byte limit", toolName, len(output), max)))
+		return fmt.Errorf("%s", notice("maxOutputBytes", toolName, len(output), max))
 	}
 	return nil
 }
@@ -139,7 +148,7 @@ func NoteFullRead(invocationID, toolName string) error {
 	t := turnFor(invocationID)
 	t.fullReads++
 	if !allowed(t.fullReads, l.MaxReadsPerTurn) {
-		return fmt.Errorf("%s", notice("maxReadsPerTurn", fmt.Sprintf("%s is read %d of this turn's %d whole-file reads; further whole-file reads are blocked", toolName, t.fullReads, l.MaxReadsPerTurn)))
+		return fmt.Errorf("%s", notice("maxReadsPerTurn", toolName, t.fullReads, l.MaxReadsPerTurn))
 	}
 	return nil
 }
@@ -152,7 +161,7 @@ func RecordOutput(invocationID string, size int) error {
 	t := turnFor(invocationID)
 	t.outputBytes += size
 	if !allowed(t.outputBytes, l.MaxTurnOutputBytes) {
-		return fmt.Errorf("%s", notice("maxTurnOutputBytes", fmt.Sprintf("tool output of %d bytes exceeds the %d byte per-turn budget", t.outputBytes, l.MaxTurnOutputBytes)))
+		return fmt.Errorf("%s", notice("maxTurnOutputBytes", t.outputBytes, l.MaxTurnOutputBytes))
 	}
 	return nil
 }
@@ -242,7 +251,7 @@ func LimitToolCalls(resp *model.LLMResponse) *model.LLMResponse {
 		kept = append(kept, part)
 	}
 
-	note := notice("maxToolCalls", fmt.Sprintf("%d tool calls requested, max is %d; the last %d were dropped and did not run", calls, max, dropped))
+	note := notice("maxToolCalls", calls, max, dropped)
 	kept = append(kept, &genai.Part{Text: note})
 
 	limited := *resp
