@@ -22,7 +22,7 @@ EnvAll: Step & {
 
 // sets a secret in the system
 #Secret: Step & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true
 		kind: "secret"

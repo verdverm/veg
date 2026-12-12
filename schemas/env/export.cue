@@ -5,7 +5,7 @@ import (
 )
 
 #ExportDir: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "exportDir"
@@ -38,7 +38,7 @@ import (
 }
 
 #ExportFile: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "exportFile"
@@ -54,7 +54,7 @@ import (
 }
 
 #ExportImageFile: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "exportImageFile"
@@ -68,7 +68,7 @@ import (
 }
 
 #ExportImage: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "exportImage"
@@ -82,7 +82,7 @@ import (
 }
 
 #PublishImage: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "publishImage"

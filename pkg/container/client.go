@@ -9,7 +9,7 @@ import (
 var client Client
 
 const (
-	envRuntime = "HOF_CONTAINER_RUNTIME"
+	envRuntime = "VEG_CONTAINER_RUNTIME"
 )
 
 type Client struct {
@@ -53,7 +53,7 @@ func InitClient() error {
 		rt = newNone()
 	default:
 		fmt.Printf("failed to find any container runtimes %s in PATH\n", binaries)
-		fmt.Println("set HOF_CONTAINER_RUNTIME=none to disable this message")
+		fmt.Println("set VEG_CONTAINER_RUNTIME=none to disable this message")
 		rt = newNone()
 	}
 

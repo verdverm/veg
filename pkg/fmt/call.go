@@ -29,7 +29,7 @@ func (fmtr *Formatter) Call(filename string, content []byte, config any) ([]byte
 	}
 
 	host := "http://localhost"
-	if val := os.Getenv("HOF_FMT_HOST"); val != "" {
+	if val := os.Getenv("VEG_FMT_HOST"); val != "" {
 		host = val
 	} else if fmtr.Host != "" {
 		host = fmtr.Host

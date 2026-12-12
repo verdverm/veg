@@ -7,7 +7,7 @@ import (
 // #Changes calcs the changeset between two directories
 // is a: *dagger.Changeset
 #Changes: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true 
 		kind: "changes"
@@ -28,7 +28,7 @@ Changes: Step & {
 
 // create a #File from #Changes or git-like patch
 #PatchFile: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true 
 		kind: "patchFile"
@@ -58,7 +58,7 @@ PatchFile: Step & {
 // #Shouldi resolves then or else
 //   based on a diff and patterns
 #Shouldi: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true 
 		kind: "shouldi"

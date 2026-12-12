@@ -72,4 +72,4 @@ File: {
 
 // deprecated
 #File:             File
-#HofGeneratorFile: File
+#VegGeneratorFile: File

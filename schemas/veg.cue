@@ -2,7 +2,7 @@ package schemas
 
 // Veg is used to embed #veg and include the needed metadata
 // for veg's core functionality (gen,datamodel,flow)
-// val: { schemas.#veg, ... }
+// val: { schemas.Veg, ... }
 Veg: {
 
 	// schema for #veg: ...

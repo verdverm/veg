@@ -8,7 +8,7 @@ RunCommand: schema.Command & {
 	Name:  "run"
 	Usage: "run"
 	Aliases: ["r"]
-	Short: "Hof Line Script (HLS) is a successor to bash and python based scripting"
+	Short: "Veg Line Script (VLS) is a successor to bash and python based scripting"
 	Long:  RunCommandHelp
 
 	Flags: [{

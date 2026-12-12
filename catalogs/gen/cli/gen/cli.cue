@@ -246,5 +246,5 @@ Generator: veg.Generator & {
 }
 
 // backwards compat
-#HofGenerator: Generator
+#VegGenerator: Generator
 #Generator:    Generator

@@ -52,7 +52,7 @@ func (R *Runtime) localLoad() error {
 	if len(R.GenFlags.Template) > 0 && len(gens) == 0 {
 		// this value should not match user data
 		// so we effectively omit all generators, besides adhoc
-		gens = []string{"HOF_ADHOC_OMIT_GENERATORS"}
+		gens = []string{"VEG_ADHOC_OMIT_GENERATORS"}
 	}
 
 	err = R.EnrichGenerators(gens, EnrichGeneratorBuilder(R))

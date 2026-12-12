@@ -114,7 +114,7 @@ type ProgramVersion struct {
 }
 
 func CheckUpdate(manual bool) (ver ProgramVersion, err error) {
-	if !manual && os.Getenv("HOF_UPDATES_DISABLED") != "" {
+	if !manual && os.Getenv("VEG_UPDATES_DISABLED") != "" {
 		return
 	}
 	UpdateStarted = true
@@ -199,7 +199,7 @@ func CheckUpdate(manual bool) (ver ProgramVersion, err error) {
 }
 
 func WaitPrintUpdateAvailable() {
-	if os.Getenv("HOF_UPDATES_DISABLED") != "" {
+	if os.Getenv("VEG_UPDATES_DISABLED") != "" {
 		return
 	}
 	for i := 0; i < 20 && !UpdateStarted && !UpdateChecked && !UpdateErrored; i++ {

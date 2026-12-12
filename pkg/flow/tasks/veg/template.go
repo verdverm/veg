@@ -8,7 +8,7 @@ import (
 	"github.com/verdverm/veg/pkg/templates"
 )
 
-type HofTemplate struct{
+type VegTemplate struct{
 	Name     string
 	Data     any
 	Template string
@@ -17,11 +17,11 @@ type HofTemplate struct{
 	Delims   templates.Delims
 }
 
-func NewHofTemplate(val cue.Value) (vegcontext.Runner, error) {
-	return &HofTemplate{}, nil
+func NewVegTemplate(val cue.Value) (vegcontext.Runner, error) {
+	return &VegTemplate{}, nil
 }
 
-func (T *HofTemplate) Run(ctx *vegcontext.Context) (interface{}, error) {
+func (T *VegTemplate) Run(ctx *vegcontext.Context) (interface{}, error) {
 
 	v := ctx.Value
 

@@ -7,7 +7,7 @@ import (
 // a file ref that can be used within CUE
 // is a: *dagger.File
 #File: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "file"
@@ -42,7 +42,7 @@ File: Step & {
 // a dir ref that can be used within CUE
 // is a: *dagger.Directory
 #Dir: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "dir"
@@ -100,7 +100,7 @@ Dir: Step & {
 // use the RootFS of a container as a dir ref that can be used within CUE
 // is a: *dagger.Directory
 #RootFS: Ref & {
-	schemas.Hof
+	schemas.Veg
 	#veg: env: {
 		root: true // need to figure out what this really means, how it interacts with discovery & cli vs walking a CUE value to construct a giant dagger dag
 		kind: "rootfs"

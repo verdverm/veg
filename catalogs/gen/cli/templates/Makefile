@@ -16,7 +16,7 @@ $(workflows): workflow_%:
 .PHONY: workflow
 
 deps:
-	hof mod vendor cue
+	veg mod vendor cue
 	go mod tidy
 .PHONY: deps
 
@@ -30,17 +30,17 @@ install:
 
 fmt: fmt.go fmt.cue
 fmt.go:
-	find . -type f -name '*.go' '!' -path '*/cue.mod/*' '!' -path '*/templates/*' '!' -path '*/partials/*' '!' -path '*/.hof/*' -exec gofmt -w {} \;
+	find . -type f -name '*.go' '!' -path '*/cue.mod/*' '!' -path '*/templates/*' '!' -path '*/partials/*' '!' -path '*/.veg/*' -exec gofmt -w {} \;
 .PHONY: fmt.go
 fmt.cue:
-	find . -type f -name '*.cue' '!' -path '*/cue.mod/*' '!' -path '*/templates/*' '!' -path '*/partials/*' '!' -path '*/.hof/*' -exec cue fmt {} \;
+	find . -type f -name '*.cue' '!' -path '*/cue.mod/*' '!' -path '*/templates/*' '!' -path '*/partials/*' '!' -path '*/.veg/*' -exec cue fmt {} \;
 .PHONY: fmt.cue
 
 release:
-	cd cmd/hof && goreleaser --rm-dist -p 1
+	cd cmd/{{ .CLI.Name }} && goreleaser --rm-dist -p 1
 .PHONY: release
 
 snapshot:
-	cd cmd/hof && goreleaser --rm-dist -p 1 --snapshot
+	cd cmd/{{ .CLI.Name }} && goreleaser --rm-dist -p 1 --snapshot
 .PHONY: snapshot
 
