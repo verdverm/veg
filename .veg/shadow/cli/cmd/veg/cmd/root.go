@@ -174,7 +174,7 @@ Main commands:
   fmt                   format any code and manage the formatters
   gen                   CUE powered code generation
   mod                   CUE module dependency management
-  tui                   a terminal interface to Hof and CUE
+  tui                   a terminal interface to Veg and CUE
   vet                   validate data with CUE
 
 Additional commands:

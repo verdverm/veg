@@ -107,9 +107,9 @@ func CheckUpdate(manual bool) (ver ProgramVersion, err error) {
 	UpdateStarted = true
 	cur := ProgramVersion{Version: "v" + verinfo.Version}
 
-	checkURL := "https://api.github.com/repos/verdverm/veg/releases/latest"
+	checkURL := "<no value>/latest"
 	if UpdateVersionFlag != "" {
-		checkURL = "https://api.github.com/repos/verdverm/veg/releases/tags/" + UpdateVersionFlag
+		checkURL = "<no value>/tags/" + UpdateVersionFlag
 		manual = true
 	}
 
