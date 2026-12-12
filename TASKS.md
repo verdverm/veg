@@ -1,53 +1,110 @@
-medium-term working task and planning doc
+# TASKS.md
 
-## Current: tui refactor
+This is a task and planning doc - by and for the user.
 
-- initial: tui-cmd-and-refactor.md
-- report-a: tui-cmd-and-refactor-report-a.md
-- report-b: tui-cmd-and-refactor-report-b.md
-- report-c: tui-cmd-and-refactor-report-c.md
+Do not edit or commit this file.
 
---- thoughts and notes on report ---
+## Prompt scratch space
 
-Let's go with Option 2 from A / B, they are very similar, I like B's directory layout just before it presents options. Keep in mind, eventually we will have React/Web and VS Code versions of these things too. The system should be designed in a way that these various frontends look very similar, and the core business logic lives in the Go code and server (thought the CLI / TUI gets to bypass the API, eventually this will be refactored, hence the current handler common/abstraction/<implementations>)
+Refactor the older chat tui to align with the best practices
 
-Random thoughts while reading:
-- what else from below might get easier, or can we mock as we build out overall arch and flow (generally too)
-- can layouts be nested like React? What about context providers?
-- I suspect there is a lot of business logic that does not belong in ./pkg/tui (currently in  ./pkg/agent/cmd/tui)
-- the $<cmd> in the chat input is bad arch, those concepts should be decoupled more I suspect, at least the parsing and handling ought to be in a separate function all together
-- I'm definitely ok with not using Charm/bubble's builtin help system if we don't need it. What we have seems to work well enough
-- what does redoing chat history look like with multiple components? What does click/focus registering look like when a message component lives under a scrollable view component?
-- how do we do optimistic updates? what about auto-complete?
+- ./refs/charm
+- ./pkg/agent/cmd/tui
 
-Specifics from reading:
+```text
+./pkg/agent/cmd/tui/..
+  root.go
+  components/..
+    history.go
+    input.go
+    status.go
+    dialogs/..
+    messages/..
+  views/..
+    list.go
+    info.go
+    chat.go
+  utils/..?
+```
 
+## Current
 
+Explicitly excluding anything with vscode extensions
 
+Selected for Development:
 
-
-
-
-
-
-
-
-
-## Selected
-
-getting to search and wiki:
-
-- [x] cli regen check/fix
+- [@] improve chat interface
 - [@] new tui setup
-- [ ] move/port agent/tui
-- [ ] port gmd
+- [ ] QoL features
+  - [ ] auto title with $title <no-args>
+  - [ ] filesystem & diff browser
+  - [ ] rewind and fork
+  - [ ] shell
+  - [ ] exports
+- [ ] first modules
+  - [ ] move/port agent/tui
+  - [~] port gmd
+  - [ ] search & wiki interface
+
+### Current: Chat interface improvements
+
+This is in parallel with the refactor work, but still separate.
+The goal is to both enhance the chat module while preparing for
+migration to the new refactored tui
+
+- [ ] chat history
+  - [ ] refactor into own dir ./pkg/agents/cmd/tui/components/chat-history/...
+  - [ ] session and event detail level
+  - [ ] can we make it so events only render once? (move rerender check to per-event/component (maybe this is update check?)) - ideally updated/rendered once when created/processing, but once in history, only user verbosity changes and direct interactions would cause any expensive calculations - i.e. a smart caching system
+
+- [ ] status line
+- [ ] info/list table
+- [ ] input (basic vim)
+- [ ] config and verbosity for session and chat history
+  - [ ] defaults config'd by user
+  - [ ] our current verbosity for tool's and thinking
+  - [ ] session verbosity (compact,normal,expanded)
+  - [ ] per-event state for user changes in, per session verbosity (bookkeeping while live, persisted? (later if so))
+
+Relevant dirs:
+
+- ./refs/charm
+- ./pkg/agent/cmd/tui
+- ./pkg/config
 
 
-## Next
+### Current: tui refactor
+
+We are building a new tui from scratch
+using charm v2 and the best practices.
+
+Phases:
+
+- [@] sketch out proper code and file organization
+- [@] get tracerbullet experience in place (modules, layout, interaction)
+- [ ] implement real first modules
+
+
+Relevant dirs:
+
+- ./refs/charm
+- ./pkg/tui
+
+Relevant docs:
+
+- docs/working/tui-cmd-and-refactor.md
+- docs/working/tui-cmd-and-refactor-report-a.md
+- docs/working/tui-cmd-and-refactor-report-b.md
+- docs/working/tui-cmd-and-refactor-report-c.md
+
+
+---
+---
+
+## Backlog and Notes
 
 QoL:
-- $title (without arg) and titleModel config to auto generate
-- `exec` or dagger calls seem to block some of the UI, the spinners and timers are frozen, though they do continue in the session info below the input box
+- [ ] $title (without arg) and titleModel config to auto generate
 
 tool call in theme:
 - [ ] +/- numbers on fs_edit should be green/red, diff content should show with output verbosity (should show how many entries are in the edit tool request/response) (style all tool call/resp with theme)
@@ -61,8 +118,6 @@ chat history interaction
 dialogs:
 - [ ] dialog real implementations, also use reflow for help text table formatting? we have something that can help here, and dedup the hardcoded help text sections
 - [ ] same dialog button should also close the respective dialog
-
-## Backlog
 
 Bug?:
 
