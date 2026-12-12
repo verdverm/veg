@@ -10,6 +10,11 @@ models: [string]~(n, _): {
   // OpenAI-compatible gateway holding the credentials
   baseurl: string
 
+  // Defaults inherited by each model; global/provider settings may override.
+  authHeader?: string
+  authEnvVar?: string
+  sessionHeader?: string
+
   // other settings
 }
 

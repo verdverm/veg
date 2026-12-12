@@ -1,0 +1,26 @@
+package agents
+
+import (
+	"testing"
+
+	"github.com/verdverm/veg/pkg/agent/config"
+)
+
+func TestResolveModel(t *testing.T) {
+	defaults := config.SessionDefaults{
+		AuthHeader: "Authorization", AuthEnvVar: "GLOBAL_KEY", SessionHeader: "X-Session-ID",
+	}
+	providers := map[string]config.Model{
+		"custom": {AuthHeader: "X-API-Key", AuthEnvVar: "PROVIDER_KEY", SessionHeader: "X-Conversation"},
+	}
+	model := ResolveModel(defaults, providers, config.Model{Provider: "custom"})
+	if model.AuthHeader != "X-API-Key" || model.AuthEnvVar != "PROVIDER_KEY" || model.SessionHeader != "X-Conversation" {
+		t.Fatalf("provider defaults not applied: %+v", model)
+	}
+	model = ResolveModel(defaults, providers, config.Model{
+		Provider: "custom", AuthHeader: "X-Custom", AuthEnvVar: "MODEL_KEY", SessionHeader: "X-Model-Session",
+	})
+	if model.AuthHeader != "X-Custom" || model.AuthEnvVar != "MODEL_KEY" || model.SessionHeader != "X-Model-Session" {
+		t.Fatalf("model overrides not preserved: %+v", model)
+	}
+}
