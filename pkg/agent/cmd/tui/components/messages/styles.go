@@ -23,10 +23,6 @@ var (
 // ToolFuncStyle exposes the entry color callers pass as the entry style.
 func ToolFuncStyle() lipgloss.Style { return funcStyle }
 
-// ToolInfoStyle exposes the dim color for ranges, line counts, and diff stats
-// that ride along a call body.
-func ToolInfoStyle() lipgloss.Style { return toolInfoStyle }
-
 func colorStyle(n int) lipgloss.Style {
 	return lipgloss.NewStyle().Foreground(lipgloss.Color(strconv.Itoa(n)))
 }

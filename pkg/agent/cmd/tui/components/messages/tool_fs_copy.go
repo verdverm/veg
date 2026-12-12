@@ -2,13 +2,16 @@ package messages
 
 import "strings"
 
-// fsCopyComponent renders file copies.
-type fsCopyComponent struct{}
+type fsCopyTool struct{ toolState }
 
-func (fsCopyComponent) Call(_ Deps, args map[string]any) string {
+func newFSCopyTool(ctx ToolContext) ToolComponent { return &fsCopyTool{toolState{ctx: ctx}} }
+
+func (t *fsCopyTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsCopyTool) Call(args map[string]any) string {
 	return strings.TrimSpace(ToolString(args["src"]) + " " + ToolString(args["dst"]))
 }
 
-func (fsCopyComponent) Response(_ Deps, resp map[string]any) string {
-	return responseOrJSON(resp, ToolStatus(resp, "path"))
+func (t *fsCopyTool) Response(response map[string]any) string {
+	return responseOrJSON(response, ToolStatus(response, "path"))
 }

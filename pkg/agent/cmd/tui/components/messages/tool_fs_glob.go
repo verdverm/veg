@@ -1,16 +1,17 @@
 package messages
 
-// fsGlobComponent renders path-glob matches.
-type fsGlobComponent struct{}
+type fsGlobTool struct{ toolState }
 
-func (fsGlobComponent) Call(_ Deps, args map[string]any) string {
-	return ToolString(args["glob"])
-}
+func newFSGlobTool(ctx ToolContext) ToolComponent { return &fsGlobTool{toolState{ctx: ctx}} }
 
-func (fsGlobComponent) Response(_ Deps, resp map[string]any) string {
-	extra := ToolStatus(resp, "glob")
-	if output := ToolString(resp["output"]); output != "" {
-		extra += "\n" + output
+func (t *fsGlobTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsGlobTool) Call(args map[string]any) string { return ToolString(args["glob"]) }
+
+func (t *fsGlobTool) Response(response map[string]any) string {
+	body := ToolStatus(response, "glob")
+	if output := ToolString(response["output"]); output != "" {
+		body += "\n" + output
 	}
-	return responseOrJSON(resp, extra)
+	return responseOrJSON(response, body)
 }

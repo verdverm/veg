@@ -5,17 +5,20 @@ import (
 	"strings"
 )
 
-// fsGrepComponent renders content searches.
-type fsGrepComponent struct{}
+type fsGrepTool struct{ toolState }
 
-func (fsGrepComponent) Call(_ Deps, args map[string]any) string {
+func newFSGrepTool(ctx ToolContext) ToolComponent { return &fsGrepTool{toolState{ctx: ctx}} }
+
+func (t *fsGrepTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsGrepTool) Call(args map[string]any) string {
 	return strings.TrimSpace(fmt.Sprintf("%s %s %s", ToolString(args["path"]), ToolString(args["glob"]), ToolString(args["regexp"])))
 }
 
-func (fsGrepComponent) Response(_ Deps, resp map[string]any) string {
-	extra := ToolStatus(resp, "path")
-	if output := ToolString(resp["output"]); output != "" {
-		extra += "\n" + output
+func (t *fsGrepTool) Response(response map[string]any) string {
+	body := ToolStatus(response, "path")
+	if output := ToolString(response["output"]); output != "" {
+		body += "\n" + output
 	}
-	return responseOrJSON(resp, extra)
+	return responseOrJSON(response, body)
 }

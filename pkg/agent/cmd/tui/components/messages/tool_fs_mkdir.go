@@ -1,12 +1,13 @@
 package messages
 
-// fsMkdirComponent renders directory creation.
-type fsMkdirComponent struct{}
+type fsMkdirTool struct{ toolState }
 
-func (fsMkdirComponent) Call(_ Deps, args map[string]any) string {
-	return ToolString(args["path"])
-}
+func newFSMkdirTool(ctx ToolContext) ToolComponent { return &fsMkdirTool{toolState{ctx: ctx}} }
 
-func (fsMkdirComponent) Response(_ Deps, resp map[string]any) string {
-	return responseOrJSON(resp, ToolStatus(resp, "path"))
+func (t *fsMkdirTool) View() string { return renderTool(t.ctx, t) }
+
+func (t *fsMkdirTool) Call(args map[string]any) string { return ToolString(args["path"]) }
+
+func (t *fsMkdirTool) Response(response map[string]any) string {
+	return responseOrJSON(response, ToolStatus(response, "path"))
 }

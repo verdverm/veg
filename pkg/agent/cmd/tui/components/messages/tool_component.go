@@ -1,58 +1,59 @@
 package messages
 
-// Component renders one tool's call and response bodies. Every tool has a
-// dedicated component living in its own file (tool_exec.go, tool_fs_read.go,
-// ...); the renderer asks Lookup for the component by function name instead
-// of switching over names itself. A new tool adds its file and a registry
-// entry, never a new case somewhere else.
-type Component interface {
-	// Call renders the call body for one request's arguments. d carries the
-	// render options components with variable detail read (fs_write).
-	Call(d Deps, args map[string]any) string
-	// Response renders one settled result's body from its fields.
-	Response(d Deps, resp map[string]any) string
+import (
+	"charm.land/lipgloss/v2"
+	"google.golang.org/genai"
+)
+
+// ToolContext is the complete input to a tool component. The component owns
+// batching, progress, verbosity, and the layout of its call and response.
+type ToolContext struct {
+	Deps        Deps
+	Style       lipgloss.Style
+	Call        *genai.FunctionCall
+	Response    *genai.FunctionResponse
+	Interrupted bool
 }
 
-// fallbackComponent renders unknown tools: no call body, raw JSON result.
-type fallbackComponent struct{}
+// ToolComponent is one self-contained tool call/response part.
+type ToolComponent interface {
+	View() string
+	ToolCall() *genai.FunctionCall
+	ToolResponse() *genai.FunctionResponse
+}
 
-func (fallbackComponent) Call(_ Deps, _ map[string]any) string        { return "" }
-func (fallbackComponent) Response(_ Deps, resp map[string]any) string { return ToolJSON(resp) }
+// ToolFactory constructs the component for one tool invocation.
+type ToolFactory func(ToolContext) ToolComponent
 
-// responseOrJSON is the shared response tail: a component's field layout
-// wins, a blank one falls back to raw JSON.
-func responseOrJSON(resp map[string]any, extra string) string {
-	if extra == "" {
-		return ToolJSON(resp)
+var toolRegistry = map[string]ToolFactory{
+	"exec":         newExecTool,
+	"fs_read":      newFSReadTool,
+	"fs_write":     newFSWriteTool,
+	"fs_edit":      newFSEditTool,
+	"fs_list":      newFSListTool,
+	"fs_glob":      newFSGlobTool,
+	"fs_grep":      newFSGrepTool,
+	"fs_del":       newFSDelTool,
+	"fs_mkdir":     newFSMkdirTool,
+	"fs_rename":    newFSRenameTool,
+	"fs_copy":      newFSCopyTool,
+	"cache_put":    newCachePutTool,
+	"cache_write":  newCacheWriteTool,
+	"cache_remove": newCacheRemoveTool,
+	"cache_edit":   newCacheEditTool,
+}
+
+// NewTool constructs the dedicated component for a call. A missing call is
+// valid for a response whose request is not present in session history.
+func NewTool(ctx ToolContext) ToolComponent {
+	name := ""
+	if ctx.Call != nil {
+		name = ctx.Call.Name
+	} else if ctx.Response != nil {
+		name = ctx.Response.Name
 	}
-	return extra
-}
-
-// registry maps a function-call name to the component that renders it.
-// Tools whose rendering is identical share one component.
-var registry = map[string]Component{
-	"exec":         execComponent{},
-	"fs_read":      fsReadComponent{},
-	"fs_write":     fsWriteComponent{},
-	"fs_edit":      fsEditComponent{},
-	"fs_list":      fsListComponent{},
-	"fs_glob":      fsGlobComponent{},
-	"fs_grep":      fsGrepComponent{},
-	"fs_del":       fsDelComponent{},
-	"fs_mkdir":     fsMkdirComponent{},
-	"fs_rename":    fsRenameComponent{},
-	"fs_copy":      fsCopyComponent{},
-	"cache_put":    cacheComponent{},
-	"cache_write":  cacheComponent{},
-	"cache_remove": cacheComponent{},
-	"cache_edit":   cacheComponent{},
-}
-
-// Lookup returns the component registered for name, or the fallback for
-// unknown tools.
-func Lookup(name string) Component {
-	if c, ok := registry[name]; ok {
-		return c
+	if factory, ok := toolRegistry[name]; ok {
+		return factory(ctx)
 	}
-	return fallbackComponent{}
+	return newFallbackTool(ctx)
 }
