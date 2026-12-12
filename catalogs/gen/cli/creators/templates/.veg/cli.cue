@@ -1,8 +1,8 @@
-package {{ .name }}
+package veg
 
 import (
-	"github.com/verdverm/vegmod-cli/gen"
-	"github.com/verdverm/vegmod-cli/schema"
+	"github.com/verdverm/veg/catalogs/gen/cli/gen"
+	"github.com/verdverm/veg/catalogs/gen/cli/schema"
 )
 
 "{{ .name }}": gen.Generator & {

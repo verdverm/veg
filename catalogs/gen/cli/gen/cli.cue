@@ -32,13 +32,6 @@ Generator: veg.Generator & {
 	Templates: [{
 		Globs: ["catalogs/gen/cli/templates/*"]
 		TrimPrefix: "catalogs/gen/cli/templates/"
-	}, {
-		Globs: ["catalogs/gen/cli/templates/alt/*"]
-		TrimPrefix: "catalogs/gen/cli/templates/"
-		Delims: {
-			LHS: "{%"
-			RHS: "%}"
-		}
 	}]
 
 	Partials: [{
@@ -49,6 +42,7 @@ Generator: veg.Generator & {
 	Statics: []
 
 	// Combine everything together and output files that might need to be generated
+	// We simulate recursive tree walk, unrolled with vars, we might find a loopy way to do this, from abuse of cue
 	All: [
 		for _, F in OnceFiles {F},
 		for _, F in S1_Cmds {F},
@@ -98,11 +92,6 @@ Generator: veg.Generator & {
 			if (In.CLI.CompletionCommands & true) != _|_ {
 				TemplatePath: "completions.go"
 				Filepath:     "\(OutdirConfig.CmdOutdir)/completions.go"
-			}
-		}, {
-			if In.CLI.Telemetry != _|_ {
-				TemplatePath: "ga.go"
-				Filepath:     "\(OutdirConfig.CliOutdir)/ga/ga.go"
 			}
 		},
 
