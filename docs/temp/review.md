@@ -330,6 +330,126 @@ batched entries). Still absent, relative to the plan in
 
 ---
 
+## Conformance with `docs/refs/charm` expected interfaces
+
+Checked item-by-item against the ten rules (`AGENTS.md`) and the interface
+contracts in `bubbletea.md`, `lipgloss.md`, `components.md`, and
+`tui-architecture.md`.
+
+### Contract: `tea.Model` (Init/Update/View) — met
+Root and every page (`chatModel`, `listModel`, `infoModel`) implement
+`Init() Cmd`, `Update(Msg) (Model, Cmd)`, `View() tea.View`. `View()` returns a
+`tea.View` struct (not a string), with `AltScreen`, `MouseMode`, `OnMouse`, and
+`Cursor` set declaratively each frame — the v2 shape `bubbletea.md` requires.
+Good.
+
+### Defect — blocking work on the update thread (rule 3 violation)
+`bubbletea.md`: "Commands are async. Every `Cmd` runs in its own goroutine.
+**Never block in `Init`, `Update`, or `View`; return a command instead.**"
+
+Two synchronous service calls run directly inside `Update`:
+
+- `views/root.go` `keymap.add` branch and `views/chat.go` `$chat` command both
+  call `m.createSession()` → `common.SessionCreate(m.R.Ctx, ...)`, which
+  lazily creates the Dagger environ. The comment right above `sendMessage`
+  even states "SessionChat blocks while it runs the turn (and lazily creates
+  the environ), so it must never be called on the UI thread" — and that exact
+  hazard is reintroduced for session *creation*. A slow/hanging environ setup
+  freezes the whole TUI.
+- `views/list.go` `updateSessions()` calls `common.SessionListSummaries(...)`
+  synchronously, from `initialSessionsModel` (construction) and from the
+  `r` refresh / delete branches of `Update`.
+
+`sendMessage` is correctly wrapped in a `tea.Cmd`; `requestSessionLoad`,
+`refreshQueueStateCmd`, `fetchEnvStats`, `refreshGitStats` are all commands.
+The two paths above are the inconsistent exceptions and should be too.
+
+### Architectural deviation — pages reach back into the root (tui-architecture §3)
+`tui-architecture.md` §3: "Navigation is a message... **Pages must never mutate
+shell state directly** (`m.root.setPage(...)` reach-backs are a code smell)."
+
+Every page holds `root *Model` and mutates it in place:
+`m.root.clearSession()`, `m.root.updateCurrName("chat"|"list"|"info")`,
+`m.root.err = ...`, `m.root.msg = ...`, `m.root.currAgent = ...`. There is no
+`Page`/`Route()`/`Title()` contract and no `navigateMsg`; routing is a `switch`
+on the stringly-typed `m.currName` field plus direct field writes. The shell
+also keeps three representations of "current page" (`curr`, `currName`,
+`currIdx`). This is the god-root-with-reach-back shape the doc warns against;
+a thin `Page` interface + a navigation message would let the root stay a
+composition point instead of a mutable shared target.
+
+### Cursor positioning uses parent-relative offsets + hand-derived border (+1) — lipgloss.md anti-pattern
+`lipgloss.md` and `tui-architecture.md` §2 are explicit:
+"`comp.GetLayer(id)` ... remember `GetX/GetY` are **parent-relative**; only
+`Hit` bounds are absolute" and "Layers stack by measured height
+(`lipgloss.Height`), never hardcoded rows — hand-derived screen-row offsets are
+the single most common layout bug." The chat cursor path does exactly that:
+
+```go
+if l := comp.GetLayer(chatLayerInput); l != nil {
+    c.X += l.GetX()
+    c.Y += headerH + l.GetY() + 1 // +1 for the input's top border
+    view.Cursor = c
+}
+```
+
+`GetX`/`GetY` are parent-relative (verified in `.extern/charm/lipgloss/layer.go`
+— `GetX` returns the stored offset `l.x`, not an absolute coordinate), and the
+`+1` border row is precisely the kind of hardcoded offset that breaks when the
+input border changes. Use the hit-test bounds (or measure the frame) rather
+than stacking manual offsets; otherwise the hardware cursor drifts on any
+header or border-height change.
+
+### WindowSizeMsg propagation — met
+Root forwards `WindowSizeMsg` to `m.curr.Update`, and each page re-sizes its
+children (chat: viewport + textarea; list: table; info: viewport) then
+re-renders. `subwidth/subheight` feed `syncTranscript` → `SetWidth`, so the
+transcript reflows on resize. Consistent with "propagate to every sized
+component every time."
+
+### Light/dark theming — met (v2 way)
+`Init` returns `tea.RequestBackgroundColor`; `Update` handles
+`tea.BackgroundColorMsg` → `IsDark()` → rebuilds styles. This matches the
+`lipgloss.md` pattern and avoids the v1 `AdaptiveColor` shim. (The surviving
+package-level mutable theme vars are a separate quality issue — #13.)
+
+### Dialog consume-all input — partial
+`tui-architecture.md` §4/§5: a modal dialog should "consume-all input." Root
+short-circuits keys when `m.dialogs.Active()`, and `Manager.Update` drops mouse
+events while active — but the *pointer* route still falls through to the
+underlying page: in `View` the dialog layer gets an ID and higher Z, yet an
+event that lands off the dialog box (over a view layer) is dispatched to that
+page's `HandleMouse` because `LayerHitMsg` carries the hit layer's ID, not
+"a dialog is open." With `MouseModeCellMotion` enabled permanently, clicks
+drag-select history behind an open dialog. Gate the `LayerHitMsg` mouse path on
+`m.dialogs.Active()` the same way keys are gated.
+
+### Help aggregation — stringly-typed (tui-architecture §4/§9)
+§4 wants help folded from `help.KeyMap`/`key.Binding` groups via `help.Model`;
+§9 lists "stringly-typed help instead of `key.Binding` groups" as an
+anti-pattern. `fullHelpText()`/`HelpText()` build prose strings and the
+per-page keymaps define bindings that are never rendered through a
+`help.Model`. The bindings exist but the aggregation doesn't — guaranteed drift
+(the Settings/History stub contradiction in #14 is a live example).
+
+### Async-result staleness tagging — mostly met, one gap
+Sessions (`sessionRevision`), queue (`queueRevision`), and git stats
+(`envUri` guard) all tag results so stale ones drop — matching rule 1/the
+revision guidance. The exception is event batches (`sessionUpdatesMsg`),
+carried in #6.
+
+### Command folding from children — declared but unused
+`tui-architecture.md` §1: "parent `Update` forwards relevant messages to
+children and folds their commands (`tea.Batch`)." The component tree's parts
+deserve `(Part, tea.Cmd)` from `Update`, but nothing ever folds a child
+command upward — `Session.Update` discards every part's `tea.Cmd`
+(`_, _ = m.Update(msg)`), and `Model.Update` returns the pages' cmds without
+ever fanning child output back. Combined with #4/#14 (Init/Update plumbing on
+parts that is never exercised), the Elm "fold the Cmds" half of the contract is
+assembled but not wired.
+
+---
+
 ## Verdict
 
 The refactor moves the TUI clearly toward the documented architecture:
