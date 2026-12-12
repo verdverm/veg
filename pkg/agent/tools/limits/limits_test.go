@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
@@ -11,10 +12,20 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
+type testTokenizer struct{}
+
+func (testTokenizer) CountTokens(_ context.Context, text string) (int, error) {
+	return len(text), nil
+}
+
 func resetLimits(t *testing.T, l config.ToolLimits) {
 	t.Helper()
 	Configure(l)
-	t.Cleanup(func() { Configure(config.ToolLimits{}) })
+	SetTokenizer(testTokenizer{})
+	t.Cleanup(func() {
+		Configure(config.ToolLimits{})
+		SetTokenizer(nil)
+	})
 }
 
 func TestConfigureDefaults(t *testing.T) {
@@ -23,8 +34,8 @@ func TestConfigureDefaults(t *testing.T) {
 	if got.MaxToolCalls != 10 || got.MaxBatchRequests != 10 {
 		t.Fatalf("defaults = %d/%d, want 10/10", got.MaxToolCalls, got.MaxBatchRequests)
 	}
-	if got.OutputLimits["fs_read"] != 120000 {
-		t.Fatalf("fs_read output limit = %d, want 120000", got.OutputLimits["fs_read"])
+	if got.Tools["fs_read"].MaxOutputTokens != 30000 {
+		t.Fatalf("fs_read output limit = %d, want 30000", got.Tools["fs_read"].MaxOutputTokens)
 	}
 }
 
@@ -32,7 +43,9 @@ func TestConfigureOverride(t *testing.T) {
 	resetLimits(t, config.ToolLimits{
 		MaxToolCalls:     2,
 		MaxBatchRequests: 2,
-		OutputLimits:     map[string]int{"fs_read": 5},
+		Tools: map[string]config.ToolLimits{
+			"fs_read": {MaxBatchRequests: 2, MaxOutputTokens: 5},
+		},
 	})
 
 	args := map[string]any{"requests": []any{map[string]any{}, map[string]any{}, map[string]any{}}}
@@ -50,15 +63,15 @@ func TestConfigureOverride(t *testing.T) {
 		t.Fatalf("batch of 2 with max 2: want ok, got %v", got)
 	}
 
-	err := CheckItemOutput("fs_read", "abcde"+"x")
+	err := CheckItemOutput(context.Background(), "fs_read", "abcde"+"x")
 	if err == nil {
 		t.Fatal("output over per-tool limit: want error")
 	}
 	if !strings.Contains(err.Error(), "adjust arguments or approach") {
 		t.Fatalf("error missing specific guidance: %v", err)
 	}
-	// tools without an override fall back to maxOutputBytes
-	if err := CheckItemOutput("exec", strings.Repeat("x", 120001)); err == nil {
+	// tools without an override fall back to maxOutputTokens
+	if err := CheckItemOutput(context.Background(), "exec", strings.Repeat("x", 120001)); err == nil {
 		t.Fatal("exec output above its limit: want error")
 	}
 }
@@ -66,16 +79,21 @@ func TestConfigureOverride(t *testing.T) {
 func TestNegativeDisables(t *testing.T) {
 	resetLimits(t, config.ToolLimits{
 		MaxBatchRequests: -1,
-		MaxOutputBytes:   -1,
+		MaxOutputTokens:  -1,
 		MaxTokensPerTurn: -1,
-		OutputLimits:     map[string]int{"fs_read": -1},
+		Tools: map[string]config.ToolLimits{
+			"fs_read": {MaxToolCalls: -1, MaxOutputTokens: -1},
+		},
 	})
 
 	if got := GuardBatchArgs("fs_read", map[string]any{"requests": make([]any, 1000)}); got != nil {
 		t.Fatalf("negative max should disable the batch limit: %v", got)
 	}
-	if err := CheckItemOutput("fs_read", strings.Repeat("x", 1<<20)); err != nil {
+	if err := CheckItemOutput(context.Background(), "fs_read", strings.Repeat("x", 1<<20)); err != nil {
 		t.Fatalf("negative max should disable the output limit: %v", err)
+	}
+	if err := CheckToolCall("unlimited", "fs_read"); err != nil {
+		t.Fatalf("negative max should disable the per-tool call limit: %v", err)
 	}
 	if err := RecordUsage("unlimited", usageResponse(1<<20)); err != nil {
 		t.Fatalf("negative max should disable the token limit: %v", err)
@@ -180,14 +198,52 @@ func TestLimitToolCallsNoop(t *testing.T) {
 	}
 }
 
-func TestGuardToolResult(t *testing.T) {
-	resetLimits(t, config.ToolLimits{OutputLimits: map[string]int{"fs_read": 10}})
+func TestPerToolLimits(t *testing.T) {
+	resetLimits(t, config.ToolLimits{
+		MaxToolCalls:     10,
+		MaxBatchRequests: 10,
+		MaxOutputTokens:  100,
+		Tools: map[string]config.ToolLimits{
+			"fs_read": {MaxToolCalls: 1, MaxBatchRequests: 1, MaxOutputTokens: 5},
+		},
+	})
 
-	if got := GuardToolResult("fs_read", map[string]any{"results": strings.Repeat("x", 20)}); got == nil {
+	if err := CheckToolCall("tool-a", "fs_read"); err != nil {
+		t.Fatalf("first fs_read call: %v", err)
+	}
+	if err := CheckToolCall("tool-a", "fs_read"); err == nil {
+		t.Fatal("second fs_read call should exceed its override")
+	}
+	if err := CheckToolCall("tool-a", "exec"); err != nil {
+		t.Fatalf("exec should retain the global call limit: %v", err)
+	}
+	if err := CheckToolCall("tool-b", "fs_read"); err != nil {
+		t.Fatalf("another invocation should have its own fs_read budget: %v", err)
+	}
+	if got := GuardBatchArgs("fs_read", map[string]any{"requests": []any{1, 2}}); got == nil {
+		t.Fatal("fs_read should use its batch override")
+	}
+	if got := GuardBatchArgs("exec", map[string]any{"requests": []any{1, 2}}); got != nil {
+		t.Fatalf("exec should retain the global batch limit: %v", got)
+	}
+	if err := CheckItemOutput(context.Background(), "fs_read", "123456"); err == nil {
+		t.Fatal("fs_read should use its output override")
+	}
+	if err := CheckItemOutput(context.Background(), "exec", "123456"); err != nil {
+		t.Fatalf("exec should retain the global output limit: %v", err)
+	}
+}
+
+func TestGuardToolResult(t *testing.T) {
+	resetLimits(t, config.ToolLimits{
+		Tools: map[string]config.ToolLimits{"fs_read": {MaxOutputTokens: 10}},
+	})
+
+	if got := GuardToolResult(context.Background(), "fs_read", map[string]any{"results": strings.Repeat("x", 20)}); got == nil {
 		t.Fatal("oversized result should be withheld")
 	}
 	unmeasurable := map[string]any{"value": math.Inf(1)}
-	if got := GuardToolResult("fs_read", unmeasurable); got != nil {
+	if got := GuardToolResult(context.Background(), "fs_read", unmeasurable); got != nil {
 		t.Fatal("measurement failure should pass the real result through")
 	}
 }

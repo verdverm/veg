@@ -273,7 +273,7 @@ func (R *Runtime) initModels() (err error) {
 
 			case "openai", "":
 				headers := models.NewHeaderConfig(m)
-				// limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
+				limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)

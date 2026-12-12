@@ -15,15 +15,15 @@ limits: {
 	// requests allowed in one call to any batch tool (fs_*, exec)
 	maxBatchRequests: 10
 
-	// output of a single request, unless overridden in outputLimits
-	maxOutputBytes: 42000
+	// output of a single request in model tokens, unless overridden per tool
+	maxOutputTokens: 10000
 
 	// total model tokens allowed in one invocation; -1 means no limit
 	maxTokensPerTurn: 100000
 
-	outputLimits: {
-		fs_read: 120000
-		exec:    120000
+	// Per-tool overrides inherit unset values from the defaults above.
+	tools: {
+		fs_read: maxOutputTokens: 30000
+		exec:    maxOutputTokens: 30000
 	}
-
 }

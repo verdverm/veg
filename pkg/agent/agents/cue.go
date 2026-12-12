@@ -332,6 +332,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 				return nil, err
 			}
 
+			if limited := limits.CheckRequestTokens(ctx, ctx.InvocationID(), req); limited != nil {
+				return limited, nil
+			}
+
 			// print system prompt before sending to LLM
 
 			// hmmm, little utils like this could get spread throughout the code
@@ -354,7 +358,13 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
 			// Batch tools are bounded generically, so a tool that forgets to
 			// check its own requests array cannot be handed an oversized one.
-			return limits.GuardBatchArgs(t.Name(), args), nil
+			if guard := limits.GuardBatchArgs(t.Name(), args); guard != nil {
+				return guard, nil
+			}
+			if err := limits.CheckToolCall(ctx.InvocationID(), t.Name()); err != nil {
+				return map[string]any{"status": "error", "error": err.Error()}, nil
+			}
+			return nil, nil
 		},
 	}
 
@@ -369,7 +379,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			// Bounding the whole result is the last chance to keep oversized
 			// output out of the context, since tools report their own items.
-			return limits.GuardToolResult(t.Name(), result), nil
+			return limits.GuardToolResult(ctx, t.Name(), result), nil
 		},
 	}
 

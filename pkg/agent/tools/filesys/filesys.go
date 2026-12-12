@@ -209,7 +209,7 @@ func ReadFiles(ctx agent.Context, toolName string, requests []ReadRequest) ReadR
 			results.Results[i].Error = readErr.Error()
 			continue
 		}
-		if err := limits.CheckItemOutput(toolName, content.Content); err != nil {
+		if err := limits.CheckItemOutput(ctx, toolName, content.Content); err != nil {
 			results.Results[i].Status = "error"
 			results.Results[i].Error = err.Error()
 			continue
@@ -253,7 +253,7 @@ func FilesysList(name, description string) (tool.Tool, error) {
 			for _, entry := range dirList.Entries {
 				fmt.Fprintln(&output, entry.Name)
 			}
-			if err := limits.CheckItemOutput(name, output.String()); err != nil {
+			if err := limits.CheckItemOutput(ctx, name, output.String()); err != nil {
 				results.Results[i].Status = "error"
 				results.Results[i].Error = err.Error()
 				continue
@@ -294,7 +294,7 @@ func FilesysGlob(name, description string) (tool.Tool, error) {
 			if len(matches) > 0 {
 				output += "\n"
 			}
-			if err := limits.CheckItemOutput(name, output); err != nil {
+			if err := limits.CheckItemOutput(ctx, name, output); err != nil {
 				results.Results[i].Status = "error"
 				results.Results[i].Error = err.Error()
 				continue
@@ -333,7 +333,7 @@ func FilesysGrep(name, description string) (tool.Tool, error) {
 				text, _ := match.MatchedLines(ctx)
 				fmt.Fprintf(&output, "%s:%d:%s\n", fp, line, text)
 			}
-			if err := limits.CheckItemOutput(name, output.String()); err != nil {
+			if err := limits.CheckItemOutput(ctx, name, output.String()); err != nil {
 				results.Results[i].Status = "error"
 				results.Results[i].Error = err.Error()
 				continue
@@ -368,7 +368,7 @@ func FilesysEdit(name, description string) (tool.Tool, error) {
 		results := EditResults{Results: make([]EditResult, len(input.Requests))}
 		for i, request := range input.Requests {
 			results.Results[i] = EditResult{Index: i, Path: request.Path, Content: contents[i], Status: "ok"}
-			if err := limits.CheckItemOutput(name, contents[i]); err != nil {
+			if err := limits.CheckItemOutput(ctx, name, contents[i]); err != nil {
 				results.Results[i].Content = ""
 				results.Results[i].Note = err.Error()
 			}

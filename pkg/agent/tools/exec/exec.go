@@ -172,7 +172,7 @@ func Exec(name, description string, progress func(string, int, int, string)) (to
 			}
 			// A script that prints more than the limit gets its stdout dropped:
 			// the excess never reaches the context.
-			if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
+			if err := limits.CheckItemOutput(ctx, name, result.Stdout+result.Stderr); err != nil {
 				results.Results[i].Stdout = ""
 				results.Results[i].Stderr = result.Stderr
 				results.Results[i].Status = environ.StatusError

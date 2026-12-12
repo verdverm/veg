@@ -76,30 +76,30 @@ type ToolLimits struct {
 	MaxToolCalls int `json:"maxToolCalls"`
 	// MaxBatchRequests bounds the requests array of any batch tool.
 	MaxBatchRequests int `json:"maxBatchRequests"`
-	// MaxOutputBytes bounds one request's output, per tool unless overridden.
-	MaxOutputBytes int `json:"maxOutputBytes"`
+	// MaxOutputTokens bounds one request's output, per tool unless overridden.
+	MaxOutputTokens int `json:"maxOutputTokens"`
 	// MaxTokensPerTurn bounds model token usage in one invocation.
 	MaxTokensPerTurn int `json:"maxTokensPerTurn"`
-	// OutputLimits overrides MaxOutputBytes per tool name.
-	OutputLimits map[string]int `json:"outputLimits"`
+	// Tools overrides tool-call, batch-request, and output limits per tool.
+	Tools map[string]ToolLimits `json:"tools"`
 }
 
 func DefaultToolLimits() ToolLimits {
 	return ToolLimits{
 		MaxToolCalls:     10,
 		MaxBatchRequests: 10,
-		MaxOutputBytes:   42000,
+		MaxOutputTokens:  10000,
 		MaxTokensPerTurn: 100000,
-		OutputLimits: map[string]int{
-			"fs_read": 120000,
-			"exec":    120000,
+		Tools: map[string]ToolLimits{
+			"fs_read": {MaxOutputTokens: 30000},
+			"exec":    {MaxOutputTokens: 30000},
 		},
 	}
 }
 
 // MergeToolLimits layers override onto base, field by field. Zero means
 // unset and keeps base; a negative override is kept so it can disable a base
-// limit. outputLimits maps merge per key.
+// limit. Per-tool maps merge by tool and limit field.
 func MergeToolLimits(base, override ToolLimits) ToolLimits {
 	over := func(v int) bool { return v != 0 }
 	out := base
@@ -109,23 +109,21 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 	if over(override.MaxBatchRequests) {
 		out.MaxBatchRequests = override.MaxBatchRequests
 	}
-	if over(override.MaxOutputBytes) {
-		out.MaxOutputBytes = override.MaxOutputBytes
+	if over(override.MaxOutputTokens) {
+		out.MaxOutputTokens = override.MaxOutputTokens
 	}
 	if over(override.MaxTokensPerTurn) {
 		out.MaxTokensPerTurn = override.MaxTokensPerTurn
 	}
-	if len(override.OutputLimits) > 0 {
-		merged := make(map[string]int, len(out.OutputLimits)+len(override.OutputLimits))
-		for k, v := range out.OutputLimits {
-			merged[k] = v
+	if len(override.Tools) > 0 {
+		merged := make(map[string]ToolLimits, len(out.Tools)+len(override.Tools))
+		for name, toolLimits := range out.Tools {
+			merged[name] = toolLimits
 		}
-		for k, v := range override.OutputLimits {
-			if over(v) {
-				merged[k] = v
-			}
+		for name, toolLimits := range override.Tools {
+			merged[name] = MergeToolLimits(merged[name], toolLimits)
 		}
-		out.OutputLimits = merged
+		out.Tools = merged
 	}
 	return out
 }
