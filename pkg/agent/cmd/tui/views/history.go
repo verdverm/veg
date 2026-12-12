@@ -283,7 +283,7 @@ func (c *component) render(m *Model, events []*session.Event) []string {
 	var lines []string
 	switch c.kind {
 	case componentUser:
-		c.original = promptText(c.events[0].event)
+		c.original = messages.UserMessage(c.events[0].event)
 		lines = renderUserTurn(c, width)
 	default:
 		lines = renderAgentTurn(m, c, events, width)
@@ -306,7 +306,7 @@ func renderUserTurn(c *component, width int) []string {
 	styled := lipgloss.NewStyle().
 		Foreground(lipgloss.Color("4")).
 		MaxWidth(inner).
-		Render(promptText(c.events[0].event))
+		Render(messages.UserMessage(c.events[0].event))
 
 	box := userBorderStyle.Width(inner + 2).Render(styled)
 	return strings.Split(box, "\n")
@@ -496,20 +496,6 @@ func agentBarBlock(rendered string, inner int) string {
 	}
 	out = append(out, bar)
 	return strings.Join(out, "\n")
-}
-
-// promptText returns the visible text of a prompt event.
-func promptText(evt *session.Event) string {
-	if evt == nil || evt.Content == nil {
-		return ""
-	}
-	var texts []string
-	for _, part := range evt.Content.Parts {
-		if part != nil && part.Text != "" && !part.Thought {
-			texts = append(texts, part.Text)
-		}
-	}
-	return strings.Join(texts, "\n")
 }
 
 // toolIndex maps call and response IDs across a component, so a call renders
