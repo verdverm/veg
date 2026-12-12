@@ -1,72 +1,51 @@
-# History since `df60d7a`
+# History since `d0df8e6`
 
 ## Scope
 
-This report covers the 14 commits reachable from `b04e8b1` (`HEAD`, branch
-`port/gmd-inventory`) but not from `df60d7a78614281e717fcefe360dd4baae030801`.
+This report covers the 13 commits reachable from `b04e8b1` (`HEAD`, branch
+`port/gmd-inventory`) but not from `d0df8e6`.
 Commits are discussed in the order shown by `git log --reverse`; that order is
 not chronological by author date because the history was assembled/rebased.
 
-The range contains one independent agent-chat fix and a substantial, still
-incomplete GMD-to-veg port. The net diff is **214 files changed, 26,472
-insertions, and 6 deletions**: 208 added files and six modified files, with no
-net file removals. Much of that volume is generated CLI code, tests, replay
+The range contains a substantial, still incomplete GMD-to-veg port. The net
+diff is **213 files changed, 26,459 insertions, and 6 deletions**: 208 added
+files and five modified files, with no net file removals. Much of that volume is generated CLI code, tests, replay
 fixtures, embedded documentation, and reproducible port tooling rather than
 new hand-written runtime behavior.
 
 ## Executive summary
 
-1. `veg agent chat --src` gained an explicit `@host/org/repo[@ref]` shorthand
-   for HTTPS repository sources. Other non-local source strings now pass
-   through unchanged.
-2. A GMD inventory and revised port plan established a deliberately reduced
+1. A GMD inventory and revised port plan established a deliberately reduced
    scope: retain mechanical context, web, wiki/indexing, Typesense, and test
    utilities; do not port GMD's agent/LLM/server/MCP/environment architecture.
-3. Reusable foundations were added: HTTP record/replay tapes, Markdown
+2. Reusable foundations were added: HTTP record/replay tapes, Markdown
    chunking and metadata extraction, and a Typesense client with schema and
    search operations plus extensive tests.
-4. `veg actx` is implemented for embedded AGENTS.md references and the
+3. `veg actx` is implemented for embedded AGENTS.md references and the
    `veg-wiki` skill, including scoped skill installation/removal and status.
    The initially copied agent-role-definition package was subsequently removed
    as out of scope.
-5. `veg web search`, `fetch`, and `crawl` are wired through provider clients,
+4. `veg web search`, `fetch`, and `crawl` are wired through provider clients,
    deterministic fusion, and filesystem persistence. Exa, Tavily, SearXNG, and
    Cloudflare support was ported; LLM synthesis and agent/research behavior was
    deliberately excluded.
-6. The CUE CLI design and generated Cobra/flagpole/shadow files now expose
+5. The CUE CLI design and generated Cobra/flagpole/shadow files now expose
    `actx`, `web`, `wiki`, and root `doctor`. Only `actx` and `web` have real
    behavior. Every `wiki` leaf and root `doctor` still prints `not implemented`.
-7. `port/01-gmd` records a reproducible four-script copy/rewrite/validate/test
+6. `port/01-gmd` records a reproducible four-script copy/rewrite/validate/test
    pipeline, exact upstream baselines, overlays, patches, and validation gates.
    Port phases 1–3 are marked complete; phases 4–10 remain pending.
 
 ## Commit-by-commit account
 
-### 1. `d0df8e6` — fix agent-chat HTTPS source construction (#39)
-
-**Subject:** `fix(agent chat): build https repo src only for @ prefixed --src (#39)`
-
-This small, independent change modifies `pkg/agent/cmd/chat.go`. Local paths,
-absolute paths, and `file://` sources retain their existing absolute-file-URI
-resolution. A source beginning with `@` is now interpreted as a repository
-shorthand:
-
-- `@host/org/repo` becomes `https://host/org/repo`.
-- `@host/org/repo@ref` becomes `https://host/org/repo#ref`.
-- All other values pass through unchanged, preserving SSH remotes and already
-  formed URLs.
-
-The helper comments now state this contract explicitly. This commit is not
-part of the GMD port and is the first child of the requested baseline.
-
-### 2. `b06ca74` — initial GMD port plan and inventory
+### 1. [b06ca74](https://github.com/verdverm/veg/commit/b06ca74) — initial GMD port plan and inventory
 
 Adds `docs/working/gmd-port-plan.md`, a source inventory and proposed mapping
 from GMD into veg. It establishes the direction of selective porting rather
 than importing the GMD CLI/runtime wholesale. Later documents supersede parts
 of this plan, so it is primarily historical context for the implementation.
 
-### 3. `823efb5` — owner feedback on the plan
+### 2. [823efb5](https://github.com/verdverm/veg/commit/823efb5) — owner feedback on the plan
 
 Adds `docs/working/gmd-port-plan-comments.md`. The key product decisions are:
 
@@ -82,7 +61,7 @@ Adds `docs/working/gmd-port-plan-comments.md`. The key product decisions are:
 - Place retained GMD documentation under `docs/gmd` rather than mixing it into
   veg's root contributor documentation.
 
-### 4. `4b8eb72` — revised GMD port plan
+### 3. [4b8eb72](https://github.com/verdverm/veg/commit/4b8eb72) — revised GMD port plan
 
 Adds `docs/working/gmd-port-plan-2.md`, applying the owner feedback and
 correcting the first plan's assumptions. Important findings include:
@@ -103,7 +82,7 @@ cleanup. It also specifies `#veg` participation for wiki configuration,
 ordinary Go configuration for web/search libraries, and `.veg/gmd.cue` as the
 interim project configuration file.
 
-### 5. `6e6e51c` — further owner corrections
+### 4. [6e6e51c](https://github.com/verdverm/veg/commit/6e6e51c) — further owner corrections
 
 Updates the revised plan with stronger scope corrections. Removals are not to
 be reinterpreted as indefinite deferrals, and all local search/query commands
@@ -111,7 +90,7 @@ belong under `veg wiki`, not at the root. Some contradictory older passages
 remain elsewhere in the document, but the final implementation registers
 `veg wiki search` and does not add a root search command.
 
-### 6. `c1efddc` — leaf foundations and initial actx packages
+### 5. [c1efddc](https://github.com/verdverm/veg/commit/c1efddc) — leaf foundations and initial actx packages
 
 This is the first large implementation commit. It ports code from `.extern/gmd`
 at `98d8c3be14c01820fe299c131958e35b09b25587` into veg and starts
@@ -158,7 +137,7 @@ to 4.15.1 through normal minimal-version selection. The phase manifest,
 copy/validate scripts, patches, and original-file baselines make the initial
 copy reproducible.
 
-### 7. `22be38f` — rewrite actx assets for veg
+### 6. [22be38f](https://github.com/verdverm/veg/commit/22be38f) — rewrite actx assets for veg
 
 The embedded AGENTS.md variants and skill are no longer verbatim upstream
 reference copies. They become port-owned overlays and are rewritten to remove
@@ -174,7 +153,7 @@ The validation gate is strengthened to reject `gmd` strings in ported
 packages, with `.veg/gmd.cue` as the sole deliberate configuration-path
 exception.
 
-### 8. `2bf9e2c` — progress and handoff documentation
+### 7. [2bf9e2c](https://github.com/verdverm/veg/commit/2bf9e2c) — progress and handoff documentation
 
 Adds §9 to the revised plan: branch/baselines, completed slices, pending
 phases, the reproduction pipeline, ownership boundaries, patch/overlay rules,
@@ -183,7 +162,7 @@ for CLI regeneration. Some abbreviated historical hashes and the then-current
 actx status predate later commits in this range; `port/01-gmd/phase.md` is
 identified as the authoritative status record.
 
-### 9. `adcad8c` — dependency RC and asset cleanup
+### 8. [adcad8c](https://github.com/verdverm/veg/commit/adcad8c) — dependency RC and asset cleanup
 
 Updates `github.com/typesense/typesense-go/v4` from `v4.0.0-alpha2` to
 **`v4.0.0-rc.1`** and updates the gate accordingly. Port-status narration is
@@ -191,7 +170,7 @@ removed from embedded user-facing assets: those assets are meant to document
 the target behavior, not the implementation's progress. Dependency version
 comparisons are reduced so `go.mod` remains the version source of truth.
 
-### 10. `37e07d6` — restore a four-script reproducible port pipeline
+### 9. [37e07d6](https://github.com/verdverm/veg/commit/37e07d6) — restore a four-script reproducible port pipeline
 
 Refactors `port/01-gmd` to match `port/00-initial` conventions:
 
@@ -206,7 +185,7 @@ Adds `port/01-gmd/AGENTS.md` to record these conventions. The reset boundary
 is restricted to `pkg/{testutil,chunking,ts,actx,web}`. The commit message
 reports byte-identical reproduction from the baseline and passing validation.
 
-### 11. `974c0be` — generate the new CLI surface
+### 10. [974c0be](https://github.com/verdverm/veg/commit/974c0be) — generate the new CLI surface
 
 Adds CUE designs for `actx`, `web`, `wiki`, and root `doctor`; registers them
 in `design/main.cue`; and generates Cobra handlers, flagpoles, and matching
@@ -219,7 +198,7 @@ introduces source management (`init`, `list`, `show`, `create`, `remove`,
 mechanical wiki operations (`export`, `graph`, `lint`, and `doctor`). Their
 presence in help output does not mean their implementations exist.
 
-### 12. `907ec30` — wire actx commands
+### 11. [907ec30](https://github.com/verdverm/veg/commit/907ec30) — wire actx commands
 
 Adds `pkg/actx/actx.go` and connects generated handlers to it. The resulting
 behavior includes:
@@ -241,7 +220,7 @@ with OpenCode using `.config/opencode/skills` globally. Install replaces the
 embedded skill's destination directory; uninstall removes installed skill
 directories. Read operations do not install assets.
 
-### 13. `5c445a8` — implement the mechanical web vertical
+### 12. [5c445a8](https://github.com/verdverm/veg/commit/5c445a8) — implement the mechanical web vertical
 
 This is the other major implementation commit and completes port phase 3.
 
@@ -302,7 +281,7 @@ The pipeline overlay now owns `actx.go`, web `cli.go`, and deterministic
 `fusion.go`; patch 0005 captures LLM removals. The phase validation also bans
 LLM/agent imports in `pkg/web`.
 
-### 14. `b04e8b1` — remove the accidental agent-role surface
+### 13. [b04e8b1](https://github.com/verdverm/veg/commit/b04e8b1) — remove the accidental agent-role surface
 
 Removes `pkg/actx/agents`, its tests, CLI `actx agents list/show`, related
 patches, and agent-role sections in the adapter and embedded documents. This
@@ -319,7 +298,6 @@ additions and modifications.
 
 | Area | State at `b04e8b1` |
 |---|---|
-| Agent chat sources | `@` HTTPS shorthand implemented; other sources preserved |
 | HTTP test utilities | Implemented with redacted record/replay tapes |
 | Markdown chunking | Implemented with metadata/link extraction and tests |
 | Typesense library | Implemented and tested; service lifecycle not integrated |
@@ -384,9 +362,8 @@ new end-to-end validation of unimplemented wiki/doctor commands.
 - **Port artifacts are intentionally temporary.** `port/01-gmd` is to be
   removed after the remaining implementation and final reproduction/cleanup.
 - **Most net changes are isolated additions.** Only `go.mod`, `go.sum`,
-  `design/main.cue`, `pkg/agent/cmd/chat.go`, and generated root command/shadow
-  files were modified relative to the baseline; no pre-existing subsystem was
-  broadly rewritten.
+  `design/main.cue`, and generated root command/shadow files were modified
+  relative to the baseline; no pre-existing subsystem was broadly rewritten.
 
 Phases 4–10 remain: unified wiki config and schemas, Typesense service
 lifecycle, text index/search, mechanical wiki operations, root doctor, narrow
