@@ -9,51 +9,50 @@ import (
 )
 
 // TestFormatToolMessageBatchedStatusPlacement checks that a batched call's
-// per-entry markers align one-to-one with the entry lines instead of piling
-// up in front of the first line's name.
+// per-entry markers lead their own entry lines instead of piling up on the
+// first line, and that the tool name rides only on the header entry.
 func TestFormatToolMessageBatchedStatusPlacement(t *testing.T) {
 	args := map[string]any{"requests": []any{
 		map[string]any{"script": "echo one"},
-		map[string]any{"script": "echo two"},
+		map[string]any{"script": "exit 1"},
 	}}
 	call := &genai.FunctionCall{ID: "c1", Name: "exec", Args: args}
 	m := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
 
-	// Pending: each entry leads its own line with the pending spinner.
-	pending := ansi.Strip(formatToolMessage(m, funcStyle, call, nil, false))
-	lines := strings.Split(strings.TrimRight(pending, "\n"), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("pending entry collapsed to %d line(s):\n%q", len(lines), pending)
-	}
 	spinnerToken := strings.TrimSpace(m.spinner.View())
-	if !strings.HasPrefix(lines[0], spinnerToken+" ") {
-		t.Errorf("first entry missing leading spinner: %q", lines[0])
+	lines := strings.Split(strings.TrimRight(ansi.Strip(formatToolMessage(m, funcStyle, call, nil, false)), "\n"), "\n")
+	if len(lines) < 2 || !strings.HasPrefix(lines[0], spinnerToken+" \u2503exec") {
+		t.Fatalf("pending batched entries missing leading spinners:\n%q", lines)
 	}
-	second := strings.TrimSpace(lines[1])
-	if !strings.HasPrefix(second, spinnerToken+" ") {
-		t.Errorf("second entry missing leading spinner: %q", lines[1])
-	}
-
-	// Settled: each result glyph leads its own entry line.
-	resp := &genai.FunctionResponse{ID: "c1", Name: "exec", Response: map[string]any{
-		"results": []any{
-			map[string]any{"status": "ok", "exitCode": float64(0)},
-			map[string]any{"status": "ok", "exitCode": float64(1)},
-		},
-	}}
-	settled := ansi.Strip(formatToolMessage(m, funcStyle, call, resp, false))
-	settledLines := strings.Split(strings.TrimRight(settled, "\n"), "\n")
-	if !strings.HasPrefix(settledLines[0], iconCheck+" ") {
-		t.Errorf("first entry missing leading check: %q", settledLines[0])
-	}
-	var secondMarker string
-	for _, line := range settledLines[1:] {
-		if strings.TrimSpace(line) != "" {
-			secondMarker = strings.TrimSpace(line)
+	// The header entry leads with its marker and tool name; the second
+	// request's line follows it with its own pending marker.
+	seenSecond := false
+	for _, line := range lines[1:] {
+		if strings.Contains(line, "exit 1") && strings.HasPrefix(line, spinnerToken+" ") {
+			seenSecond = true
 			break
 		}
 	}
-	if !strings.HasPrefix(secondMarker, iconCross) {
-		t.Errorf("second entry missing leading cross: %q", secondMarker)
+	if !seenSecond {
+		t.Fatalf("second pending entry missing its own spinner:\n%q", lines)
+	}
+
+	resp := &genai.FunctionResponse{ID: "c1", Name: "exec", Response: map[string]any{
+		"results": []any{
+			map[string]any{"status": "ok", "exitCode": float64(0), "stdout": "one\n"},
+			map[string]any{"status": "error", "exitCode": float64(1)},
+		},
+	}}
+	settled := strings.Split(strings.TrimRight(ansi.Strip(formatToolMessage(m, funcStyle, call, resp, false)), "\n"), "\n")
+	if !strings.HasPrefix(settled[0], iconCheck+" \u2503exec") {
+		t.Errorf("header entry missing leading check and tool name: %q", settled[0])
+	}
+	// Each entry is a block; its first line leads with its own marker.
+	for _, line := range settled[1:] {
+		if strings.Contains(line, "exit 1") {
+			if !strings.HasPrefix(line, iconCross+" ") {
+				t.Errorf("second entry missing leading cross: %q", line)
+			}
+		}
 	}
 }
