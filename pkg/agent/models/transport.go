@@ -1,6 +1,7 @@
 package models
 
 import (
+	"maps"
 	"net/http"
 	"os"
 
@@ -13,6 +14,7 @@ type HeaderConfig struct {
 	AuthHeader    string
 	AuthEnvVar    string
 	SessionHeader string
+	Headers       map[string]string
 }
 
 func NewHeaderConfig(m config.Model) HeaderConfig {
@@ -20,6 +22,7 @@ func NewHeaderConfig(m config.Model) HeaderConfig {
 		AuthHeader:    m.AuthHeader,
 		AuthEnvVar:    m.AuthEnvVar,
 		SessionHeader: m.SessionHeader,
+		Headers:       maps.Clone(m.Headers),
 	}
 }
 
@@ -41,6 +44,9 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		if identity, ok := agent.IdentityFromContext(req.Context()); ok && identity.SessionID != "" {
 			req.Header.Set(t.config.SessionHeader, identity.SessionID)
 		}
+	}
+	for k, v := range t.config.Headers {
+		req.Header.Set(k, v)
 	}
 	return t.base.RoundTrip(req)
 }

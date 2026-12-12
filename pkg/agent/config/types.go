@@ -145,12 +145,13 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 }
 
 type SessionDefaults struct {
-	Agent         string `json:"agent"`
-	Model         string `json:"model"`
-	Environ       string `json:"environ"`
-	AuthHeader    string `json:"authHeader"`
-	AuthEnvVar    string `json:"authEnvVar"`
-	SessionHeader string `json:"sessionHeader"`
+	Agent         string            `json:"agent"`
+	Model         string            `json:"model"`
+	Environ       string            `json:"environ"`
+	AuthHeader    string            `json:"authHeader"`
+	AuthEnvVar    string            `json:"authEnvVar"`
+	SessionHeader string            `json:"sessionHeader"`
+	Headers       map[string]string `json:"headers"`
 }
 
 type ProjectConfig struct {
@@ -171,13 +172,14 @@ type Preset struct {
 }
 
 type Model struct {
-	Name          string `json:"name"`
-	Id            string `json:"id"`
-	Provider      string `json:"provider"`
-	BaseURL       string `json:"baseurl"`
-	AuthHeader    string `json:"authHeader"`
-	AuthEnvVar    string `json:"authEnvVar"`
-	SessionHeader string `json:"sessionHeader"`
+	Name          string            `json:"name"`
+	Id            string            `json:"id"`
+	Provider      string            `json:"provider"`
+	BaseURL       string            `json:"baseurl"`
+	AuthHeader    string            `json:"authHeader"`
+	AuthEnvVar    string            `json:"authEnvVar"`
+	SessionHeader string            `json:"sessionHeader"`
+	Headers       map[string]string `json:"headers"`
 }
 
 type Tool struct {

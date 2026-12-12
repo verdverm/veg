@@ -15,6 +15,9 @@ models: [string]~(n, _): {
   authEnvVar?: string
   sessionHeader?: string
 
+  // extra headers set on every provider request, e.g. "X-Foo": "bar"
+  headers?: [string]: string
+
   // other settings
 }
 
