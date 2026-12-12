@@ -138,6 +138,46 @@ Chat help lists `ctrl+T cycle thinking...` (capital T; binding is lowercase `ctr
 
 ---
 
+## Charm v2 conformance of the new components
+
+Evaluated against `docs/refs/charm/` (AGENTS.md ten rules, components.md "Writing your own components", bubbletea.md Model contract, lipgloss.md layer/compositor facts, glamour-and-rendering.md, messages-and-keys.md, testing.md, tui-architecture.md).
+
+### What they satisfy
+
+- The bare `tea.Model` shape: `Init() Cmd`, `Update(Msg) (Model, Cmd)`, `View() tea.View` signatures all exist.
+- Custom message types through `Update` (`CallMsg`/`ResponseMsg`/`ProgressMsg`/`InterruptMsg`) — consistent with "`Msg` is anything."
+- Pointer-receiver setters, roughly matching components.md item 1.
+
+That is the full extent of conformance. The refs define components by more than signatures; measured against that, these violate nearly every convention.
+
+### Violations
+
+1. **They are not models — Elm architecture cosplay.** `messages.ToolEntry` (tool.go:12-38) constructs a fresh component, synchronously pumps four messages through `Update`, discards it, and renders once. State never survives a round-trip, no `Cmd` is ever returned or folded, and nothing is retained across frames. It is a templating helper wearing a `tea.Model`. The component contract in components.md/bubbletea.md assumes a parent `Update` forwards to a child `Update` and folds the child's `Cmd`s (`child, cmd := m.viewport.Update(msg); m.viewport = child`) — none of that happens; `ToolEntry` calls `c.Update(msg)` from inside a render function on the UI goroutine.
+
+2. **Wrong `View` level.** components.md item 4: "`View() string` (component-level) or `View() tea.View` (page-level). Components embedded in larger views usually render strings that the parent composes." Every tool component is an embedded, string-composed sub-view but carries the page-level signature; the real API is the non-interface `Render() string`, with `View()` existing only to satisfy `tea.Model`. Per the ref these should be component-level string renderers, not fake models.
+
+3. **Global mutable style state.** Convention 5 requires `DefaultStyles(isDark)` + `SetStyles`; the messages package instead hardcodes fixed ansi-256 colors in package-level `var` blocks (`funcStyle`/`failureStyle`/`toolInfoStyle` in styles.go, border colors "2"/"3"/"4" in history.go) with no theming seam and no light/dark adaptation. testing.md lists "No global mutable style/theme state" and AGENTS.md flags it as a parallel-test hazard; `views/root.go`'s `applyConfigTheme`/`applyTheme` mutate the same globals.
+
+4. **No constructor/options discipline.** Convention 1: `New(opts ...Option)` plus `SetWidth`/`SetHeight`, sizes read via methods. Here `New(name string)` is a factory switch over tool names; there's `SetWidth` but no height or `Width()`; verbosity/spinner/fallback-spinner are ad-hoc domain setters that make `toolBase` neither a Bubbles-style component nor a clean value type.
+
+5. **Root reach-backs — the named anti-pattern.** tui-architecture.md §3: "Pages must never mutate shell state directly (`m.root.setPage(...)` reach-backs are a code smell)." `chatModel` calls `m.root.clearSession()`, `m.root.updateCurrName("list")`, `m.root.setState(...)`, writes `m.root.err`/`m.root.msg`/`m.root.asession`, and `root.go` reads `m.chat.toolProgress` and `m.chat.textarea.Focused()` directly. Navigation is not a message anywhere in the app. The refactor kept the god-object and added back-pointers in both directions.
+
+6. **Rendering violates glamour-and-rendering.md.** Rule 1: "Creating a `TermRenderer` per frame is wasteful; cache one per (style, width) pair." `renderAgentTurn` (history.go) builds a `glamour.NewTermRenderer` on *every component re-render*. Rule 3 (volatile vs stable content): the component-signature bypass partially saves settled text, but agent turns mid-processing re-render entirely each tick.
+
+7. **Mouse mode under-reports for the implemented gestures.** messages-and-keys.md/lipgloss.md: `CellMotion` gives wheel + clicks; `AllMotion` adds hover/**drag**. chat.go implements drag-selection (`sel.Drag` on `MouseMotionMsg`) while root.go pins `view.MouseMode = tea.MouseModeCellMotion` and claims in a comment that everything coexists. Under CellMotion the terminal does not emit motion-with-button events the way AllMotion does — either the drag path is dead in practice or it depends on terminal-specific behavior; needs verification, and the comment asserts what the mode does not promise.
+
+8. **Layer ID blanking exploits a documented quirk without documenting the reliance.** lipgloss.md: "Layers with empty IDs are ignored" by `Hit`. root.go blanks every layer ID while a dialog is open to force hit-through. That works, but it means *no* layer is hittable, and the ordering between the blanking block and the later `comp.GetLayer(chatLayerInput)` cursor lookup is load-bearing and undocumented.
+
+9. **No keymaps/help integration.** Convention 2/4: components carry a `key.Binding` KeyMap implementing `ShortHelp`/`FullHelp`. The tool components have no keymaps (they receive none) and the pages hand-roll prose help strings in `HelpText()` — tui-architecture.md §9 flags "Stringly-typed help instead of `key.Binding` groups" as an anti-pattern; the chat/list/info keymap structs implement `help.KeyMap` but their bindings are then concatenated manually rather than fed to `help.Model`.
+
+10. **Tests don't use the recommended seams.** testing.md/tui-test-validation.md prescribe `View().Content` goldens after `ansi.Strip` + `WindowSizeMsg`, headless runs with `WithInput(nil)`/`WithColorProfile`, and service interfaces so constructors do no I/O. The zzz_ tests are reasonable pure-model direct-`Update` tests (layer 1), but there are no content goldens, no headless program tests, and constructors still touch runtimes — `InitialModel` requires non-nil `R`/`AR` for most paths and `initialSessionsModel` performs I/O, exactly the constructor-I/O problem the doc calls out as blocking fixture construction.
+
+### Net
+
+The `Tool`/`Dialog` interfaces are decent *application* contracts (factory + capability assertion, per tui-architecture.md §4), and the dialogs package (`Update`/`View`/`SetSize` + registry specs) matches the doc's `DialogSpec` sketch well. But the messages package's "components" are not Charm components at all — they are stateless render helpers routed through a fake model lifecycle — and the shell/page layer keeps the reach-back god-object the architecture doc explicitly warns against. If the goal was true components, the fix is: make tools plain renderers (string in, data/messages in; construct-and-dispose is fine but stop calling it a Model), give pages message-based navigation, and move theme state off package globals.
+
+---
+
 ## Suggested triage order
 
 1. Restore green tests: fix batched-exec `callBody` population (H2), decide the limits contract (C2/C3), align `limits_test.go`, restore or delete `Guidance`.
