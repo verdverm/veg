@@ -223,81 +223,108 @@ func recentLines(text string, count int) string {
 }
 
 func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, interrupted bool) string {
-	extra := formatToolCall(call.Name, call.Args)
-	if call.Name == "fs_write" {
-		extra = formatFSWriteCall(m, call.Args)
+	// Logical entries pair request i with result i. Rendering builds the
+	// entry list directly so a batched call shows one marker per entry
+	// instead of stacking every spinner or check on the first line.
+	requests, batched := toolObjects(call.Args["requests"])
+	callBody := func(args map[string]any) string {
+		if call.Name == "fs_write" {
+			return formatSingleFSWriteCall(m, args)
+		}
+		return formatSingleToolCall(call.Name, args)
 	}
-	// Only the first line of an entry carries the tool status; interior lines
-	// (multi-line script bodies, fs_write content) stay untouched.
-	first, rest, hasMore := strings.Cut(extra, "\n")
-	status := toolStatusToken(response, m.processingMarker(), m.chat.toolProgress[call.ID], toolCallEntryCount(call), interrupted)
-	if hasMore {
-		extra = first + "\n" + rest
+	var callEntries []string
+	if batched && len(requests) > 0 {
+		for _, req := range requests {
+			callEntries = append(callEntries, callBody(req))
+		}
 	} else {
-		extra = first
+		callEntries = []string{callBody(call.Args)}
 	}
+
+	var respEntries []string
 	if response != nil && m.toolVerbosity != toolVerbosityCompact {
-		output := formatToolResponse(response.Name, response.Response)
+		joined := formatToolResponse(response.Name, response.Response)
 		if m.toolVerbosity == toolVerbosityPreview {
-			output = previewToolOutput(output)
+			joined = previewToolOutput(joined)
 		}
-		if extra != "" && output != "" {
-			extra += "\n"
+		if joined != "" {
+			if results, ok := toolObjects(response.Response["results"]); ok && len(results) > 0 {
+				// formatToolResponse joins results with the entry indent;
+				// split the same way to recover per-result blocks.
+				respEntries = strings.Split(joined, "\n"+toolEntryIndent(response.Name))
+			} else {
+				respEntries = []string{joined}
+			}
 		}
-		extra += output
-	}
-	// The spinner or status rides in front of the name, in the indent before
-	// the bar, so a pending call reads as working at a glance.
-	return formatToolEntry(style, call.Name, extra, status)
-}
-
-// toolCallEntryCount counts the logical entries of a batched tool call's args
-// (the "requests" array), falling back to 1 for single-entry calls. Statuses
-// are per-entry, not per rendered line.
-func toolCallEntryCount(call *genai.FunctionCall) int {
-	if requests, ok := toolObjects(call.Args["requests"]); ok && len(requests) > 0 {
-		return len(requests)
-	}
-	return 1
-}
-
-// toolStatusToken is the leading marker for a call: the pending spinner while
-// the call is open, a check when it settles, a cross when it failed, or a bang
-// when the turn was interrupted before it settled. Raw status strings ("ok",
-// "running") never render: the glyph carries the state.
-func toolStatusToken(response *genai.FunctionResponse, pending string, progress map[int]string, nEntries int, interrupted bool) string {
-	if nEntries > 1 {
-		statuses := make([]string, nEntries)
-		for i := range statuses {
-			if interrupted {
-				statuses[i] = failureStyle.Render(iconBang)
-				continue
-			}
-			if response != nil {
-				if results, ok := toolObjects(response.Response["results"]); ok && i < len(results) {
-					statuses[i] = toolResultMarker(results[i])
-				}
-				continue
-			}
-			if progress != nil && progress[i] != "" {
-				statuses[i] = toolProgressMarker(progress[i], pending)
-				continue
-			}
-			statuses[i] = pending
-		}
-		return strings.Join(statuses, " ")
 	}
 
-	if interrupted {
-		return failureStyle.Render(iconBang)
+	nEntries := max(len(callEntries), len(respEntries))
+	if nEntries == 0 {
+		nEntries = 1
 	}
-	if response != nil {
-		return toolResultMarker(response.Response)
+	entryMarker := func(i int) string {
+		switch {
+		case interrupted:
+			return failureStyle.Render(iconBang)
+		case response != nil:
+			results, hasResults := toolObjects(response.Response["results"])
+			if hasResults && i < len(results) {
+				return toolResultMarker(results[i])
+			}
+			if !batched || len(requests) != nEntries {
+				return toolResultMarker(response.Response)
+			}
+			// Batched call whose results ran out before its requests.
+			return ""
+		default:
+			if progress, ok := m.chat.toolProgress[call.ID]; ok && progress[i] != "" {
+				return toolProgressMarker(progress[i], m.processingMarker())
+			}
+			return m.processingMarker()
+		}
 	}
-	if progress != nil && progress[0] != "" {
-		return toolProgressMarker(progress[0], pending)
+
+	indent := toolEntryIndent(call.Name)
+	header := style.Render("┃"+call.Name) + ": "
+	var entries []string
+	for i := 0; i < nEntries; i++ {
+		var lines []string
+		if i < len(callEntries) && callEntries[i] != "" {
+			lines = append(lines, callEntries[i])
+		}
+		if i < len(respEntries) && respEntries[i] != "" {
+			lines = append(lines, strings.Split(respEntries[i], "\n")...)
+		}
+		marker := entryMarker(i)
+		if len(lines) == 0 {
+			if marker != "" {
+				entries = append(entries, marker+" "+strings.TrimSuffix(header, ": "))
+			}
+			continue
+		}
+		switch {
+		case marker == "":
+			// No marker for this entry (results ran out before requests).
+		case i == 0:
+			// The spinner or status rides in front of the name, in the
+			// indent before the bar, so a pending call reads as working
+			// at a glance.
+			lines[0] = marker + " " + header + lines[0]
+		default:
+			// Interior entries lead their own line with the marker,
+			// padded so its content aligns with the entry above.
+			pad := max(0, lipgloss.Width(indent)-lipgloss.Width(marker)-1)
+			lines[0] = marker + " " + strings.Repeat(" ", pad) + lines[0]
+		}
+		entries = append(entries, strings.Join(lines, "\n"))
 	}
-	return pending
+	if len(entries) == 0 {
+		return formatToolEntry(style, call.Name, "", entryMarker(0))
+	}
+	// Entry zero carries the "┃name:" header; later entries align under it
+	// with the indent the formatters use.
+	return entries[0] + "\n" + strings.Join(entries[1:], "\n"+indent) + "\n"
 }
 
 // toolProgressMarker maps a live progress status to its glyph: spinner while
