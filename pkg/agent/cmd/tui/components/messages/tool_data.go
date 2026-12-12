@@ -5,38 +5,21 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/lipgloss/v2"
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
-// ToolBody renders one result's body through its tool's component. A
-// (possibly batched) result body stays per-entry in ToolCall, so results
-// arrive here unbatched.
-func ToolBody(d Deps, name string, response map[string]any) string {
-	return Lookup(name).Response(d, response)
-}
-
-// FormatToolCall renders the call body of a (possibly batched) call.
-func FormatToolCall(d Deps, name string, args map[string]any) string {
-	if requests, ok := ToolObjects(args["requests"]); ok {
-		formatted := make([]string, 0, len(requests))
-		for _, request := range requests {
-			formatted = append(formatted, Lookup(name).Call(d, request))
-		}
-		return strings.Join(formatted, "\n"+ToolEntryIndent(name))
+// FormatToolEntry renders one entry with the marker leading: the marker
+// occupies the first columns and the bar follows it.
+func FormatToolEntry(style lipgloss.Style, name, extra, marker string) string {
+	prefix := ""
+	if marker != "" {
+		prefix = marker + " "
 	}
-	return Lookup(name).Call(d, args)
-}
-
-// FormatToolResponse renders the body of a (possibly batched) result.
-func FormatToolResponse(name string, response map[string]any) string {
-	if results, ok := ToolObjects(response["results"]); ok {
-		formatted := make([]string, 0, len(results))
-		for _, result := range results {
-			formatted = append(formatted, ToolBody(Deps{}, name, result))
-		}
-		return strings.Join(formatted, "\n"+ToolEntryIndent(name))
+	if extra == "" {
+		return fmt.Sprintf("%s%s\n", prefix, style.Render("┃"+name))
 	}
-	return ToolBody(Deps{}, name, response)
+	return fmt.Sprintf("%s%s: %s\n", prefix, style.Render("┃"+name), extra)
 }
 
 // ToolObjects decodes a value as a list of objects, reporting whether it was.

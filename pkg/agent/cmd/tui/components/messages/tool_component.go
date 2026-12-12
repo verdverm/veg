@@ -1,58 +1,150 @@
 package messages
 
-// Component renders one tool's call and response bodies. Every tool has a
-// dedicated component living in its own file (tool_exec.go, tool_fs_read.go,
-// ...); the renderer asks Lookup for the component by function name instead
-// of switching over names itself. A new tool adds its file and a registry
-// entry, never a new case somewhere else.
-type Component interface {
-	// Call renders the call body for one request's arguments. d carries the
-	// render options components with variable detail read (fs_write).
-	Call(d Deps, args map[string]any) string
-	// Response renders one settled result's body from its fields.
-	Response(d Deps, resp map[string]any) string
+import (
+	tea "charm.land/bubbletea/v2"
+	"google.golang.org/genai"
+)
+
+// Tool is the component contract every tool call renders through. Each tool
+// owns a fully separate component: it receives its call and response through
+// Update, holds its own render state, and composes its own View output.
+// The shell constructs one per transcript occurrence from New and feeds it
+// events through Update.
+type Tool interface {
+	tea.Model
+	SetWidth(width int)
+	SetSpinner(spinner func() string)
+	SetVerbosity(tool ToolVerbosity, thought ThoughtVerbosity)
+	Render() string
 }
 
-// fallbackComponent renders unknown tools: no call body, raw JSON result.
-type fallbackComponent struct{}
+// CallMsg feeds a function call into a tool component.
+type CallMsg struct {
+	Call *genai.FunctionCall
+}
 
-func (fallbackComponent) Call(_ Deps, _ map[string]any) string        { return "" }
-func (fallbackComponent) Response(_ Deps, resp map[string]any) string { return ToolJSON(resp) }
+// ResponseMsg feeds the paired result into a tool component. Entries are
+// positional: entry i pairs with result i for batched calls.
+type ResponseMsg struct {
+	Response *genai.FunctionResponse
+}
 
-// responseOrJSON is the shared response tail: a component's field layout
-// wins, a blank one falls back to raw JSON.
-func responseOrJSON(resp map[string]any, extra string) string {
-	if extra == "" {
-		return ToolJSON(resp)
+// ProgressMsg updates live progress status for one batched entry index.
+type ProgressMsg struct {
+	Index  int
+	Status string
+}
+
+// InterruptMsg marks the call interrupted mid-flight.
+type InterruptMsg struct{}
+
+// fallbackSpinner is the in-flight glyph when the shell sets no spinner.
+const fallbackSpinner = "\u280b"
+
+// entry is one logical line-group of a component's render: the call body and
+// the settled response body.
+type entry struct {
+	name     string
+	callBody string
+	respBody []string
+	settled  bool
+	failed   bool
+	progress string
+}
+
+// toolBase carries the state every tool component starts from. It is
+// plumbing only: names, window, verbosity toggles, spinner, entries. Every
+// rendering decision happens inside the concrete component's own View.
+type toolBase struct {
+	name             string
+	width            int
+	spinnerFn        func() string
+	toolVerbosity    ToolVerbosity
+	thoughtVerbosity ThoughtVerbosity
+	interrupted      bool
+	entries          []*entry
+}
+
+func (b *toolBase) SetWidth(width int) { b.width = width }
+
+func (b *toolBase) SetSpinner(spinner func() string) { b.spinnerFn = spinner }
+
+func (b *toolBase) SetVerbosity(tool ToolVerbosity, thought ThoughtVerbosity) {
+	b.toolVerbosity = tool
+	b.thoughtVerbosity = thought
+}
+
+// spinner is the current in-flight glyph.
+func (b *toolBase) spinner() string {
+	if b.spinnerFn != nil {
+		return b.spinnerFn()
 	}
-	return extra
+	return fallbackSpinner
 }
 
-// registry maps a function-call name to the component that renders it.
-// Tools whose rendering is identical share one component.
-var registry = map[string]Component{
-	"exec":         execComponent{},
-	"fs_read":      fsReadComponent{},
-	"fs_write":     fsWriteComponent{},
-	"fs_edit":      fsEditComponent{},
-	"fs_list":      fsListComponent{},
-	"fs_glob":      fsGlobComponent{},
-	"fs_grep":      fsGrepComponent{},
-	"fs_del":       fsDelComponent{},
-	"fs_mkdir":     fsMkdirComponent{},
-	"fs_rename":    fsRenameComponent{},
-	"fs_copy":      fsCopyComponent{},
-	"cache_put":    cacheComponent{},
-	"cache_write":  cacheComponent{},
-	"cache_remove": cacheComponent{},
-	"cache_edit":   cacheComponent{},
-}
-
-// Lookup returns the component registered for name, or the fallback for
-// unknown tools.
-func Lookup(name string) Component {
-	if c, ok := registry[name]; ok {
-		return c
+// ensureEntries grows the entry slice so entry i exists.
+func (b *toolBase) ensureEntries(i int) {
+	for len(b.entries) <= i {
+		b.entries = append(b.entries, &entry{name: b.name})
 	}
-	return fallbackComponent{}
+}
+
+// absorbRequests expands a batched call's requests into empty entries.
+func (b *toolBase) absorbRequests(args map[string]any) {
+	requests, ok := ToolObjects(args["requests"])
+	if !ok || len(requests) == 0 {
+		return
+	}
+	b.entries = nil
+	b.ensureEntries(len(requests) - 1)
+}
+
+// settle records a settled result's outcome flags onto entry i.
+func (b *toolBase) settle(i int, result map[string]any) {
+	b.ensureEntries(i)
+	e := b.entries[i]
+	e.settled = true
+	status := ToolString(result["status"])
+	e.failed = (status != "" && status != "ok" && status != "success") || ToolString(result["error"]) != ""
+	if code, ok := ToolNumber(result["exitCode"]); ok && code != 0 {
+		e.failed = true
+	}
+}
+
+// resultsOf decodes a batched result list, reporting whether it was one.
+func resultsOf(response map[string]any) ([]map[string]any, bool) {
+	results, ok := ToolObjects(response["results"])
+	return results, ok && len(results) > 0
+}
+
+// New constructs the component registered for name; unknown tools get the
+// generic fallback.
+func New(name string) Tool {
+	switch name {
+	case "exec":
+		return NewExecComponent()
+	case "fs_read":
+		return NewFsReadComponent()
+	case "fs_write":
+		return NewFsWriteComponent()
+	case "fs_edit":
+		return NewFsEditComponent()
+	case "fs_list":
+		return NewFsListComponent()
+	case "fs_glob":
+		return NewFsGlobComponent()
+	case "fs_grep":
+		return NewFsGrepComponent()
+	case "fs_del":
+		return NewFsDelComponent()
+	case "fs_mkdir":
+		return NewFsMkdirComponent()
+	case "fs_rename":
+		return NewFsRenameComponent()
+	case "fs_copy":
+		return NewFsCopyComponent()
+	case "cache_put", "cache_write", "cache_remove", "cache_edit":
+		return NewCacheComponent(name)
+	}
+	return NewToolComponent(name)
 }

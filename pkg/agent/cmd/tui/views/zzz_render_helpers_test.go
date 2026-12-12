@@ -9,26 +9,28 @@ import (
 
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
-func TestFormatToolCallBatchedRequests(t *testing.T) {
+func TestToolCallBatchedRequests(t *testing.T) {
 	args := map[string]any{
 		"requests": []struct {
 			Script string `json:"script"`
 		}{{Script: "printf hello"}},
 	}
 
-	got := messages.FormatToolCall(messages.Deps{}, "exec", args)
-	if got != "`printf hello`" {
-		t.Fatalf("messages.FormatToolCall() = %q, want %q", got, "`printf hello`")
+	call := &genai.FunctionCall{Name: "exec", Args: args}
+	got := ansi.Strip(messages.ToolEntry(messages.Deps{}, lipgloss.NewStyle(), call, nil, false))
+	if !strings.Contains(got, "`printf hello`") {
+		t.Fatalf("ToolEntry() = %q, want it to contain %q", got, "`printf hello`")
 	}
 }
 
-func TestFormatToolResponseBatchedResults(t *testing.T) {
+func TestToolResponseBatchedResults(t *testing.T) {
 	response := map[string]any{
 		"results": []any{map[string]any{
 			"status":   "ok",
@@ -38,21 +40,23 @@ func TestFormatToolResponseBatchedResults(t *testing.T) {
 		}},
 	}
 
-	got := messages.FormatToolResponse("exec", response)
+	call := &genai.FunctionCall{Name: "exec", Args: map[string]any{"script": "printf hello"}}
+	resp := &genai.FunctionResponse{Name: "exec", Response: response}
+	got := ansi.Strip(messages.ToolEntry(messages.Deps{ToolVerbosity: messages.ToolVerbosityFull}, lipgloss.NewStyle(), call, resp, false))
 	// The status rides in the entry's leading marker slot (see
 	// TestFormatToolMessageStatusPlacement), not the body: the body leads with
 	// the exit code.
 	for _, want := range []string{"0", "--- stdout ---", "hello", "--- stderr ---"} {
 		if !strings.Contains(got, want) {
-			t.Errorf("messages.FormatToolResponse() = %q, missing %q", got, want)
+			t.Errorf("ToolEntry() = %q, missing %q", got, want)
 		}
 	}
 	if strings.Contains(got, "%!") {
-		t.Errorf("messages.FormatToolResponse() contains fmt diagnostic: %q", got)
+		t.Errorf("ToolEntry() contains fmt diagnostic: %q", got)
 	}
 }
 
-func TestFormatToolResponseIncludesReadContent(t *testing.T) {
+func TestToolResponseIncludesReadContent(t *testing.T) {
 	response := map[string]any{
 		"results": []any{map[string]any{
 			"path":    "README.md",
@@ -61,36 +65,46 @@ func TestFormatToolResponseIncludesReadContent(t *testing.T) {
 		}},
 	}
 
-	got := messages.FormatToolResponse("fs_read", response)
-	if got != "README.md"+messages.ToolInfoStyle().Render(":full")+" ok\n# veg\n" {
-		t.Fatalf("messages.FormatToolResponse() = %q", got)
+	call := &genai.FunctionCall{Name: "fs_read", Args: map[string]any{"path": "README.md"}}
+	resp := &genai.FunctionResponse{Name: "fs_read", Response: response}
+	got := ansi.Strip(messages.ToolEntry(messages.Deps{ToolVerbosity: messages.ToolVerbosityFull}, lipgloss.NewStyle(), call, resp, false))
+	if !strings.Contains(got, "README.md") || !strings.Contains(got, ":full") || !strings.Contains(got, "ok") || !strings.Contains(got, "# veg") {
+		t.Fatalf("ToolEntry() = %q", got)
 	}
 }
 
-func TestFormatToolReadRangeAndTruncation(t *testing.T) {
+func TestToolReadRangeAndTruncation(t *testing.T) {
 	args := map[string]any{"path": "README.md", "startLine": 10, "endLine": 20}
-	if got := messages.FormatToolCall(messages.Deps{}, "fs_read", args); got != "README.md"+messages.ToolInfoStyle().Render(":10-20") {
-		t.Fatalf("messages.FormatToolCall() = %q", got)
+	call := &genai.FunctionCall{Name: "fs_read", Args: args}
+	got := ansi.Strip(messages.ToolEntry(messages.Deps{}, lipgloss.NewStyle(), call, nil, false))
+	if !strings.Contains(got, "README.md") || !strings.Contains(got, ":10-20") {
+		t.Fatalf("ToolEntry() = %q", got)
 	}
-	if got := messages.FormatToolCall(messages.Deps{}, "fs_read", map[string]any{"path": "README.md"}); got != "README.md"+messages.ToolInfoStyle().Render(":full") {
-		t.Fatalf("messages.FormatToolCall() = %q", got)
+
+	call2 := &genai.FunctionCall{Name: "fs_read", Args: map[string]any{"path": "README.md"}}
+	got2 := ansi.Strip(messages.ToolEntry(messages.Deps{}, lipgloss.NewStyle(), call2, nil, false))
+	if !strings.Contains(got2, "README.md") || !strings.Contains(got2, ":full") {
+		t.Fatalf("ToolEntry() = %q", got2)
 	}
 
 	response := map[string]any{"path": "README.md", "status": "ok", "startLine": float64(10), "endLine": float64(20), "truncated": true}
-	got := messages.FormatToolResponse("fs_read", response)
-	if !strings.Contains(got, "README.md"+messages.ToolInfoStyle().Render(":10-20")+" ok truncated") {
-		t.Fatalf("messages.FormatToolResponse() = %q", got)
+	call3 := &genai.FunctionCall{Name: "fs_read", Args: map[string]any{"path": "README.md", "startLine": 10, "endLine": 20}}
+	resp3 := &genai.FunctionResponse{Name: "fs_read", Response: response}
+	got3 := ansi.Strip(messages.ToolEntry(messages.Deps{ToolVerbosity: messages.ToolVerbosityFull}, lipgloss.NewStyle(), call3, resp3, false))
+	if !strings.Contains(got3, "README.md") || !strings.Contains(got3, ":10-20") || !strings.Contains(got3, "ok") || !strings.Contains(got3, "truncated") {
+		t.Fatalf("ToolEntry() = %q", got3)
 	}
 }
 
-func TestFormatToolBatchIndentation(t *testing.T) {
+func TestToolBatchEntries(t *testing.T) {
 	args := map[string]any{"requests": []any{
 		map[string]any{"path": "one.go"},
 		map[string]any{"path": "two.go"},
 	}}
-	got := messages.FormatToolCall(messages.Deps{}, "fs_read", args)
-	if !strings.Contains(got, "\n"+messages.ToolEntryIndent("fs_read")+"two.go") {
-		t.Fatalf("messages.FormatToolCall() did not align the second request: %q", got)
+	call := &genai.FunctionCall{Name: "fs_read", Args: args}
+	got := ansi.Strip(messages.ToolEntry(messages.Deps{}, lipgloss.NewStyle(), call, nil, false))
+	if !strings.Contains(got, "one.go") || !strings.Contains(got, "two.go") {
+		t.Fatalf("ToolEntry() did not render both batched entries: %q", got)
 	}
 }
 
@@ -140,12 +154,12 @@ func TestToolVerbosity(t *testing.T) {
 	response := &genai.FunctionResponse{Name: "exec", Response: map[string]any{"status": "ok", "stdout": "hello"}}
 
 	compactModel := testRenderModel(nil, toolVerbosityCompact, thoughtVerbosityLine)
-	compact := messages.ToolCall(compactModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
+	compact := messages.ToolEntry(compactModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
 	if strings.Contains(compact, "hello\n") || strings.Contains(compact, "stdout") {
 		t.Fatalf("compact output included the tool response")
 	}
 	fullModel := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
-	full := messages.ToolCall(fullModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
+	full := messages.ToolEntry(fullModel.msgDeps(), lipgloss.NewStyle(), call, response, false)
 	if !strings.Contains(full, "stdout") {
 		t.Fatalf("full output omitted the tool response")
 	}
