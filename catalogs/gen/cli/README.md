@@ -1,4 +1,4 @@
-# vegmod/cli
+# catalogs/gen/cli
 
 A [veg](https://github.com/verdverm/veg) generator for creating advanced Golang CLIs.
 
@@ -46,7 +46,7 @@ module github.com/verdverm/my-cli
 cue master
 
 require (
-    github.com/verdverm/vegmod-cli v0.7.0
+    github.com/verdverm/veg/catalogs/gen/cli v0.7.0
 )
 ```
 
@@ -65,7 +65,7 @@ Create a file named `cli.cue` and add the following content:
 package cli
 
 import (
-	"github.com/verdverm/vegmod-cli/schema"
+	"github.com/verdverm/veg/catalogs/gen/cli/schema"
 
 	"github.com/verdverm/veg/design/cli/cmds"
 )

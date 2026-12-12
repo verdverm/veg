@@ -244,7 +244,3 @@ Generator: veg.Generator & {
 
 	...
 }
-
-// deprecated
-#VegGenerator: Generator
-#Generator:    Generator
