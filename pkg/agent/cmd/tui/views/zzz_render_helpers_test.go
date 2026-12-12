@@ -22,7 +22,7 @@ func TestFormatToolCallBatchedRequests(t *testing.T) {
 		}{{Script: "printf hello"}},
 	}
 
-	got := messages.FormatToolCall("exec", args)
+	got := messages.FormatToolCall(messages.Deps{}, "exec", args)
 	if got != "`printf hello`" {
 		t.Fatalf("messages.FormatToolCall() = %q, want %q", got, "`printf hello`")
 	}
@@ -69,10 +69,10 @@ func TestFormatToolResponseIncludesReadContent(t *testing.T) {
 
 func TestFormatToolReadRangeAndTruncation(t *testing.T) {
 	args := map[string]any{"path": "README.md", "startLine": 10, "endLine": 20}
-	if got := messages.FormatToolCall("fs_read", args); got != "README.md"+messages.ToolInfoStyle().Render(":10-20") {
+	if got := messages.FormatToolCall(messages.Deps{}, "fs_read", args); got != "README.md"+messages.ToolInfoStyle().Render(":10-20") {
 		t.Fatalf("messages.FormatToolCall() = %q", got)
 	}
-	if got := messages.FormatToolCall("fs_read", map[string]any{"path": "README.md"}); got != "README.md"+messages.ToolInfoStyle().Render(":full") {
+	if got := messages.FormatToolCall(messages.Deps{}, "fs_read", map[string]any{"path": "README.md"}); got != "README.md"+messages.ToolInfoStyle().Render(":full") {
 		t.Fatalf("messages.FormatToolCall() = %q", got)
 	}
 
@@ -88,7 +88,7 @@ func TestFormatToolBatchIndentation(t *testing.T) {
 		map[string]any{"path": "one.go"},
 		map[string]any{"path": "two.go"},
 	}}
-	got := messages.FormatToolCall("fs_read", args)
+	got := messages.FormatToolCall(messages.Deps{}, "fs_read", args)
 	if !strings.Contains(got, "\n"+messages.ToolEntryIndent("fs_read")+"two.go") {
 		t.Fatalf("messages.FormatToolCall() did not align the second request: %q", got)
 	}

@@ -14,10 +14,7 @@ import (
 func ToolCall(d Deps, style lipgloss.Style, call *genai.FunctionCall, response *genai.FunctionResponse, interrupted bool) string {
 	requests, batched := ToolObjects(call.Args["requests"])
 	callBody := func(args map[string]any) string {
-		if call.Name == "fs_write" {
-			return FormatSingleFSWriteCall(d, args)
-		}
-		return FormatSingleToolCall(call.Name, args)
+		return Lookup(call.Name).Call(d, args)
 	}
 	var callEntries []string
 	if batched && len(requests) > 0 {
@@ -34,13 +31,13 @@ func ToolCall(d Deps, style lipgloss.Style, call *genai.FunctionCall, response *
 		// needed: entry i pairs with result i directly.
 		if results, ok := ToolObjects(response.Response["results"]); ok && len(results) > 0 {
 			for _, result := range results {
-				body := FormatSingleToolResponse(response.Name, result)
+				body := Lookup(response.Name).Response(d, result)
 				if d.ToolVerbosity == ToolVerbosityPreview {
 					body = PreviewToolOutput(body)
 				}
 				respEntries = append(respEntries, body)
 			}
-		} else if joined := FormatToolResponse(response.Name, response.Response); joined != "" {
+		} else if joined := ToolBody(d, response.Name, response.Response); joined != "" {
 			if d.ToolVerbosity == ToolVerbosityPreview {
 				joined = PreviewToolOutput(joined)
 			}
@@ -128,7 +125,7 @@ func StandaloneToolResponse(d Deps, style lipgloss.Style, response *genai.Functi
 	if d.ToolVerbosity == ToolVerbosityCompact {
 		return FormatToolEntry(style, response.Name, "", "")
 	}
-	output := FormatToolResponse(response.Name, response.Response)
+	output := ToolBody(d, response.Name, response.Response)
 	if d.ToolVerbosity == ToolVerbosityPreview {
 		output = PreviewToolOutput(output)
 	}

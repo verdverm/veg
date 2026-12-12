@@ -8,62 +8,23 @@ import (
 	"github.com/sergi/go-diff/diffmatchpatch"
 )
 
+// ToolBody renders one result's body through its tool's component. A
+// (possibly batched) result body stays per-entry in ToolCall, so results
+// arrive here unbatched.
+func ToolBody(d Deps, name string, response map[string]any) string {
+	return Lookup(name).Response(d, response)
+}
+
 // FormatToolCall renders the call body of a (possibly batched) call.
-func FormatToolCall(name string, args map[string]any) string {
+func FormatToolCall(d Deps, name string, args map[string]any) string {
 	if requests, ok := ToolObjects(args["requests"]); ok {
 		formatted := make([]string, 0, len(requests))
 		for _, request := range requests {
-			formatted = append(formatted, FormatSingleToolCall(name, request))
+			formatted = append(formatted, Lookup(name).Call(d, request))
 		}
 		return strings.Join(formatted, "\n"+ToolEntryIndent(name))
 	}
-	return FormatSingleToolCall(name, args)
-}
-
-// FormatSingleToolCall renders one call's body from its arguments, picking
-// out the fields worth showing per tool.
-func FormatSingleToolCall(name string, args map[string]any) string {
-	switch name {
-	case "cache_put", "cache_write", "cache_remove", "cache_edit":
-		return ToolString(args["key"])
-	case "fs_read":
-		return ToolString(args["path"]) + toolInfoStyle.Render(ToolReadRange(args))
-	case "fs_write":
-		path := ToolString(args["path"])
-		lines := LineCount(ToolString(args["content"]))
-		return path + toolInfoStyle.Render(fmt.Sprintf(":%d", lines))
-	case "fs_list", "fs_del", "fs_mkdir":
-		return ToolString(args["path"])
-	case "fs_glob":
-		return ToolString(args["glob"])
-	case "fs_grep":
-		return strings.TrimSpace(fmt.Sprintf("%s %s %s", ToolString(args["path"]), ToolString(args["glob"]), ToolString(args["regexp"])))
-	case "fs_rename", "fs_copy":
-		return strings.TrimSpace(ToolString(args["src"]) + " " + ToolString(args["dst"]))
-	case "fs_edit":
-		edits, _ := ToolObjects(args["edits"])
-		added, removed := toolEditStats(edits)
-		return ToolString(args["path"]) + toolInfoStyle.Render(fmt.Sprintf(":+%d/-%d", added, removed))
-	case "exec":
-		if script := ToolString(args["script"]); script != "" {
-			return fmt.Sprintf("`%s`", script)
-		}
-	}
-	return ""
-}
-
-// FormatSingleFSWriteCall renders an fs_write call body at the thought
-// verbosity: line counts only, a preview, or the full content.
-func FormatSingleFSWriteCall(d Deps, args map[string]any) string {
-	content := ToolString(args["content"])
-	result := ToolString(args["path"]) + toolInfoStyle.Render(fmt.Sprintf(":%d", LineCount(content)))
-	if d.ThoughtVerbosity == ThoughtVerbosityLine || content == "" {
-		return result
-	}
-	if d.ThoughtVerbosity == ThoughtVerbosityPreview {
-		content = RecentLines(content, 10)
-	}
-	return result + "\n" + thoughtStyle.Render(content)
+	return Lookup(name).Call(d, args)
 }
 
 // FormatToolResponse renders the body of a (possibly batched) result.
@@ -71,51 +32,11 @@ func FormatToolResponse(name string, response map[string]any) string {
 	if results, ok := ToolObjects(response["results"]); ok {
 		formatted := make([]string, 0, len(results))
 		for _, result := range results {
-			formatted = append(formatted, FormatSingleToolResponse(name, result))
+			formatted = append(formatted, ToolBody(Deps{}, name, result))
 		}
 		return strings.Join(formatted, "\n"+ToolEntryIndent(name))
 	}
-	return FormatSingleToolResponse(name, response)
-}
-
-// FormatSingleToolResponse renders one result's body from its fields.
-func FormatSingleToolResponse(name string, response map[string]any) string {
-	var extra string
-	switch name {
-	case "cache_put", "cache_write", "cache_remove", "cache_edit":
-		extra = ToolStatus(response, "key")
-	case "fs_read":
-		extra = strings.TrimSpace(fmt.Sprintf("%s%s %s", ToolString(response["path"]), toolInfoStyle.Render(ToolReadRange(response)), ToolStatus(response, "")))
-		if response["truncated"] == true {
-			extra += " truncated"
-		}
-		if content := ToolString(response["content"]); content != "" {
-			extra += "\n" + content
-		}
-	case "fs_write", "fs_edit", "fs_del", "fs_mkdir", "fs_rename", "fs_copy":
-		extra = ToolStatus(response, "path")
-	case "fs_list", "fs_glob", "fs_grep":
-		extra = ToolStatus(response, "path")
-		if name == "fs_glob" {
-			extra = ToolStatus(response, "glob")
-		}
-		if output := ToolString(response["output"]); output != "" {
-			extra += "\n" + output
-		}
-	case "exec":
-		// The status rides in the entry's leading marker slot; repeating it here
-		// showed "ok ok 0" on settled calls.
-		extra = fmt.Sprintf("%s\n--- stdout ---\n%s\n--- stderr ---\n%s\n--- end ---",
-			ToolString(response["exitCode"]),
-			ToolString(response["stdout"]), ToolString(response["stderr"]))
-		if errText := ToolString(response["error"]); errText != "" {
-			extra += "\n" + errText
-		}
-	}
-	if extra == "" {
-		return ToolJSON(response)
-	}
-	return extra
+	return ToolBody(Deps{}, name, response)
 }
 
 // ToolObjects decodes a value as a list of objects, reporting whether it was.
