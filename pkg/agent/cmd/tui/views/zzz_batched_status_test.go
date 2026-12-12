@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"google.golang.org/genai"
 )
 
@@ -20,7 +21,7 @@ func TestFormatToolMessageBatchedStatusPlacement(t *testing.T) {
 	m := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
 
 	spinnerToken := strings.TrimSpace(m.spinner.View())
-	lines := strings.Split(strings.TrimRight(ansi.Strip(formatToolMessage(m, funcStyle, call, nil, false)), "\n"), "\n")
+	lines := strings.Split(strings.TrimRight(ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, nil, false)), "\n"), "\n")
 	if len(lines) < 2 || !strings.HasPrefix(lines[0], spinnerToken+" \u2503exec") {
 		t.Fatalf("pending batched entries missing leading spinners:\n%q", lines)
 	}
@@ -43,7 +44,7 @@ func TestFormatToolMessageBatchedStatusPlacement(t *testing.T) {
 			map[string]any{"status": "error", "exitCode": float64(1)},
 		},
 	}}
-	settled := strings.Split(strings.TrimRight(ansi.Strip(formatToolMessage(m, funcStyle, call, resp, false)), "\n"), "\n")
+	settled := strings.Split(strings.TrimRight(ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, resp, false)), "\n"), "\n")
 	if !strings.HasPrefix(settled[0], iconCheck+" \u2503exec") {
 		t.Errorf("header entry missing leading check and tool name: %q", settled[0])
 	}

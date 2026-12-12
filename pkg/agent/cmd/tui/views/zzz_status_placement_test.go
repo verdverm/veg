@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"google.golang.org/genai"
 )
 
@@ -15,13 +16,13 @@ func TestFormatToolMessageStatusPlacement(t *testing.T) {
 	call := &genai.FunctionCall{ID: "c1", Name: "exec", Args: map[string]any{"script": "echo hi"}}
 	m := testRenderModel(nil, toolVerbosityFull, thoughtVerbosityLine)
 
-	pending := ansi.Strip(formatToolMessage(m, funcStyle, call, nil, false))
+	pending := ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, nil, false))
 	if !strings.HasPrefix(pending, strings.TrimSpace(m.spinner.View())) {
 		t.Fatalf("pending entry missing leading spinner:\n%q", pending)
 	}
 
 	resp := &genai.FunctionResponse{ID: "c1", Name: "exec", Response: map[string]any{"status": "ok", "exitCode": float64(0), "stdout": "hi\n"}}
-	settled := ansi.Strip(formatToolMessage(m, funcStyle, call, resp, false))
+	settled := ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, resp, false))
 	if !strings.HasPrefix(settled, iconCheck) {
 		t.Fatalf("settled entry missing leading check:\n%q", settled)
 	}
@@ -31,10 +32,10 @@ func TestFormatToolMessageStatusPlacement(t *testing.T) {
 
 	// A failed result renders the cross; an interrupted call the bang.
 	failed := &genai.FunctionResponse{ID: "c1", Name: "exec", Response: map[string]any{"status": "ok", "exitCode": float64(1)}}
-	if got := ansi.Strip(formatToolMessage(m, funcStyle, call, failed, false)); !strings.HasPrefix(got, iconCross) {
+	if got := ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, failed, false)); !strings.HasPrefix(got, iconCross) {
 		t.Fatalf("failed entry missing leading cross:\n%q", got)
 	}
-	if got := ansi.Strip(formatToolMessage(m, funcStyle, call, nil, true)); !strings.HasPrefix(got, iconBang) {
+	if got := ansi.Strip(messages.ToolCall(m.msgDeps(), funcStyle, call, nil, true)); !strings.HasPrefix(got, iconBang) {
 		t.Fatalf("interrupted entry missing leading bang:\n%q", got)
 	}
 }

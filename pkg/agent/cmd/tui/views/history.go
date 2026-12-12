@@ -9,6 +9,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
+
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 )
 
 // History renders as components rather than one concatenated string.
@@ -153,7 +155,7 @@ func groupComponents(m *Model, events []*session.Event) []*component {
 
 	start := 0
 	for i, evt := range events {
-		if !isPromptEvent(evt) {
+		if !messages.IsPromptEvent(evt) {
 			continue
 		}
 		add(componentAgent, start, i-1)
@@ -360,7 +362,7 @@ func renderAgentTurn(m *Model, c *component, events []*session.Event, width int)
 
 		// Full history, not the component's slice: the env and turn counters
 		// scan every event before this one.
-		if info := formatAgentMessageInfo(m, events, ce.index, complete); info != "" {
+		if info := messages.AgentMessage(m.msgDeps(), m.msgInfoStyles(), events, ce.index, complete); info != "" {
 			blocks = append([]string{fmt.Sprintf("%-5d%s", ce.index, info)}, blocks...)
 		}
 		for i, b := range blocks {
@@ -391,7 +393,7 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 			continue
 		}
 		if part.Thought && part.Text != "" {
-			blocks = append(blocks, formatThoughtMessage(m, part.Text, evt.Partial))
+			blocks = append(blocks, messages.Thought(m.msgDeps(), part.Text, evt.Partial))
 		} else if part.Text != "" {
 			// Prefix each rendered line with a thin green bar, matching the bar
 			// in front of tool call names.
@@ -407,14 +409,14 @@ func renderBlocks(m *Model, glam *glamour.TermRenderer, inner int, ce componentE
 			// available inner width before wrapping: rendering the content at
 			// the full inner width makes the box 4 columns wider than the rail
 			// can hold, and the rail's wrap truncates the top edge.
-			blocks = append(blocks, borderedBlock(toolCallStyle, inner-4, formatToolMessage(m, funcStyle, call, response, evt.Interrupted)))
+			blocks = append(blocks, borderedBlock(toolCallStyle, inner-4, messages.ToolCall(m.msgDeps(), funcStyle, call, response, evt.Interrupted)))
 		}
 		if part.FunctionResponse != nil {
 			resp := part.FunctionResponse
 			if resp.ID != "" && calls[resp.ID] != nil {
 				continue
 			}
-			blocks = append(blocks, formatStandaloneToolResponse(m, funcStyle, resp))
+			blocks = append(blocks, messages.StandaloneToolResponse(m.msgDeps(), funcStyle, resp))
 		}
 	}
 	return blocks
