@@ -58,19 +58,14 @@ const (
 	iconFolder = ""
 	iconGit    = ""
 	iconTitle  = "§"
-	iconCheck  = ""
 	iconGauge  = ""
 	iconCode   = ""
 	iconAgent  = "@"
 	iconModel  = "󱚤"
-	iconEnv    = "󰐋"
 	iconUp     = ""
-	iconDown   = ""
 	iconDB     = ""
 	iconClock  = ""
 	iconHost   = "󰋜"
-	iconCross  = "✗"
-	iconBang   = "!"
 )
 
 const (
@@ -389,12 +384,12 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case key.Matches(msg, m.keymap.verbosity):
-			m.root.toolVerbosity = m.root.toolVerbosity.next()
+			m.root.toolVerbosity = m.root.toolVerbosity.Next()
 			m.renderMessagesTo()
 			return m, nil
 
 		case key.Matches(msg, m.keymap.thoughtVerbosity):
-			m.root.thoughtVerbosity = m.root.thoughtVerbosity.next()
+			m.root.thoughtVerbosity = m.root.thoughtVerbosity.Next()
 			m.renderMessagesTo()
 			return m, nil
 
@@ -731,7 +726,7 @@ func (m *chatModel) renderChatStatus() string {
 	gaugeKnown := false
 	gauge := infoTokensStyle
 	if m.root.contextWindow > 0 {
-		maxContext = fmtTokens64(m.root.contextWindow)
+		maxContext = utils.FmtTokens64(m.root.contextWindow)
 		if usage := m.root.sessionLatestUsage; usage != nil && usage.TotalTokenCount > 0 {
 			pct := float64(usage.TotalTokenCount) / float64(m.root.contextWindow) * 100
 			percentUsed = fmt.Sprintf("%.1f%%", pct)
@@ -771,13 +766,13 @@ func (m *chatModel) renderChatStatus() string {
 	if last := m.root.sessionLastEvent; last != nil && m.root.sessionProcessing() && !last.Partial {
 		work += time.Since(last.Timestamp)
 	}
-	counter := infoDurationStyle.Render(fmtDuration(work))
-	turnEvents := formatTurnEventCounts(m.root.sessionTurns, m.root.sessionEvents, false)
+	counter := infoDurationStyle.Render(utils.FmtDuration(work))
+	turnEvents := turnEventCount(m.root.sessionTurns, m.root.sessionEvents, false)
 
 	currContext := infoTokensStyle.Render("0")
 	maxContext = infoTokensStyle.Render(maxContext)
 	if usage := m.root.sessionLatestUsage; usage != nil {
-		currContext = infoTokensStyle.Render(fmtTokens(usage.TotalTokenCount))
+		currContext = infoTokensStyle.Render(utils.FmtTokens64(int64(usage.TotalTokenCount)))
 	}
 	usageInfo := formatSessionUsage(m.root)
 
@@ -797,7 +792,7 @@ func (m *chatModel) renderChatStatus() string {
 	agent := infoAgentStyle.Render(iconAgent + " " + m.root.currAgent)
 	model := infoModelStyle.Render(iconModel + " " + m.root.currModel)
 	envName := infoEnvStyle.Render(iconEnv + " " + m.root.currEnvName)
-	currEnv := infoEnvStyle.Render(trimEnvRegistry(m.root.currEnv))
+	currEnv := infoEnvStyle.Render(utils.TrimEnvRegistry(m.root.currEnv))
 
 	// line 1: src, git, title, then a gap and the right-aligned status.
 	left := lipgloss.JoinHorizontal(lipgloss.Top, title, " · ", src, " · ", gitInfo)
@@ -831,15 +826,15 @@ func formatSessionUsage(m *Model) string {
 	}
 	return lipgloss.JoinHorizontal(lipgloss.Top,
 		iconUp+" ",
-		infoTokensStyle.Render(fmtTokens(usage.PromptTokenCount)),
+		infoTokensStyle.Render(utils.FmtTokens64(int64(usage.PromptTokenCount))),
 		" (",
-		infoTokensStyle.Render(fmtTokens(unCached)),
+		infoTokensStyle.Render(utils.FmtTokens64(int64(unCached))),
 		" + ",
 		iconDB+" ",
-		infoTokensStyle.Render(fmtTokens(cacheRead)),
+		infoTokensStyle.Render(utils.FmtTokens64(int64(cacheRead))),
 		") ",
 		iconDown+" ",
-		infoTokensStyle.Render(fmtTokens(usage.CandidatesTokenCount)),
+		infoTokensStyle.Render(utils.FmtTokens64(int64(usage.CandidatesTokenCount))),
 		" ",
 		infoCacheRateStyle.Render(fmt.Sprintf("%.1f%%", rate)),
 		" | ",
@@ -847,35 +842,12 @@ func formatSessionUsage(m *Model) string {
 	)
 }
 
-// formatTurnEventCounts renders the session-wide [turns:events] counters.
-func formatTurnEventCounts(turns, events int, padded bool) string {
+// turnEventCount renders the session-wide [turns:events] counters.
+func turnEventCount(turns, events int, padded bool) string {
 	if padded {
 		return infoTurnStatsStyle.Render(fmt.Sprintf("%3d-%d", turns, events))
 	}
 	return infoTurnStatsStyle.Render(fmt.Sprintf("%d-%d", turns, events))
-}
-
-func fmtTokens(n int32) string {
-	return fmtTokens64(int64(n))
-}
-
-func fmtTokens64(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1e6)
-	case n >= 1000:
-		return fmt.Sprintf("%.1fk", float64(n)/1e3)
-	default:
-		return fmt.Sprintf("%d", n)
-	}
-}
-
-func fmtDuration(d time.Duration) string {
-	if d < time.Minute {
-		return fmt.Sprintf("%.1fs", d.Seconds())
-	}
-	mins := int(d.Minutes())
-	return fmt.Sprintf("%dm%.0fs", mins, d.Seconds()-float64(mins*60))
 }
 
 func (m *chatModel) statusText() string {

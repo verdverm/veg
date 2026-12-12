@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"google.golang.org/adk/v2/session"
 
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
 
@@ -160,8 +161,8 @@ func (m *Model) refreshEnvStats() tea.Cmd {
 	var pairs [][2]string
 	for _, tr := range completedTurns(m, events) {
 		pairs = append(pairs, [2]string{
-			messageEnv(events, tr.promptIdx, m.currOrigEnv),
-			messageEnv(events, tr.endIdx, m.currOrigEnv),
+			messages.MessageEnv(events, tr.promptIdx, m.currOrigEnv),
+			messages.MessageEnv(events, tr.endIdx, m.currOrigEnv),
 		})
 	}
 
@@ -197,7 +198,7 @@ func (m *Model) refreshEnvStats() tea.Cmd {
 // currentEnv resolves the latest environ version from persisted and
 // streaming events, falling back to the last loaded session state.
 func (m *Model) currentEnv(events []*session.Event) string {
-	return messageEnv(events, len(events)-1, m.currEnv)
+	return messages.MessageEnv(events, len(events)-1, m.currEnv)
 }
 
 // envStatsText renders the summary for a version pair, or "" when it is not
@@ -228,7 +229,7 @@ type turnRange struct {
 func completedTurns(m *Model, events []*session.Event) []turnRange {
 	var prompts []int
 	for i, evt := range events {
-		if isPromptEvent(evt) {
+		if messages.IsPromptEvent(evt) {
 			prompts = append(prompts, i)
 		}
 	}
@@ -254,27 +255,6 @@ func completedTurns(m *Model, events []*session.Event) []turnRange {
 		turns = append(turns, turnRange{promptIdx: pi, endIdx: end, lastAgentIdx: lastAgent})
 	}
 	return turns
-}
-
-// isPromptEvent reports whether the event is a user chat prompt (text, not a
-// state-delta or function-response event).
-func isPromptEvent(evt *session.Event) bool {
-	if evt.Author != "user" || evt.Content == nil {
-		return false
-	}
-	hasText := false
-	for _, p := range evt.Content.Parts {
-		if p == nil {
-			continue
-		}
-		if p.FunctionResponse != nil {
-			return false
-		}
-		if p.Text != "" && !p.Thought {
-			hasText = true
-		}
-	}
-	return hasText
 }
 
 // sessionGitLine renders the session-wide git line: the working tree inside
@@ -367,8 +347,8 @@ func (m *Model) recordGitStats(msg gitStatsMsg) {
 // same sticky behaviour as sessionGitLine. Returns "" when no env range is
 // resolvable or nothing has ever resolved for that pair.
 func (m *Model) turnInfoLine(events []*session.Event, tr turnRange) string {
-	prev := messageEnv(events, tr.promptIdx, m.currOrigEnv)
-	next := messageEnv(events, tr.endIdx, m.currOrigEnv)
+	prev := messages.MessageEnv(events, tr.promptIdx, m.currOrigEnv)
+	next := messages.MessageEnv(events, tr.endIdx, m.currOrigEnv)
 	if next == "" {
 		return ""
 	}
