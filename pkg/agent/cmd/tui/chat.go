@@ -294,7 +294,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.viewport.SetWidth(m.root.subwidth)
-		m.textarea.SetWidth(m.root.subwidth)
+		// The input style draws a top/bottom border: keep two columns for
+		// it so typed text wraps inside the visible area.
+		m.textarea.SetWidth(m.root.subwidth - 2)
 		m.renderMessagesTo()
 
 	case TickMsg:

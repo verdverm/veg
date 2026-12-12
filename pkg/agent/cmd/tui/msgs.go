@@ -244,24 +244,36 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 
 	var respEntries []string
 	if response != nil && m.toolVerbosity != toolVerbosityCompact {
-		joined := formatToolResponse(response.Name, response.Response)
-		if m.toolVerbosity == toolVerbosityPreview {
-			joined = previewToolOutput(joined)
-		}
-		if joined != "" {
-			if results, ok := toolObjects(response.Response["results"]); ok && len(results) > 0 {
-				// formatToolResponse joins results with the entry indent;
-				// split the same way to recover per-result blocks.
-				respEntries = strings.Split(joined, "\n"+toolEntryIndent(response.Name))
-			} else {
-				respEntries = []string{joined}
+		// Format each result on its own so no joined-body splitting is
+		// needed: entry i pairs with result i directly.
+		if results, ok := toolObjects(response.Response["results"]); ok && len(results) > 0 {
+			for _, result := range results {
+				body := formatSingleToolResponse(response.Name, result)
+				if m.toolVerbosity == toolVerbosityPreview {
+					body = previewToolOutput(body)
+				}
+				respEntries = append(respEntries, body)
 			}
+		} else if joined := formatToolResponse(response.Name, response.Response); joined != "" {
+			if m.toolVerbosity == toolVerbosityPreview {
+				joined = previewToolOutput(joined)
+			}
+			respEntries = []string{joined}
 		}
 	}
 
 	nEntries := max(len(callEntries), len(respEntries))
 	if nEntries == 0 {
 		nEntries = 1
+	}
+	// The header rides with the first entry that has a call body; results
+	// alone render without one.
+	headerAt := -1
+	for i := range nEntries {
+		if i < len(callEntries) && callEntries[i] != "" {
+			headerAt = i
+			break
+		}
 	}
 	entryMarker := func(i int) string {
 		switch {
@@ -285,46 +297,43 @@ func formatToolMessage(m *Model, style lipgloss.Style, call *genai.FunctionCall,
 		}
 	}
 
-	indent := toolEntryIndent(call.Name)
-	header := style.Render("┃"+call.Name) + ": "
+	header := ""
+	if headerAt >= 0 {
+		header = style.Render("┃"+call.Name) + ": "
+	}
 	var entries []string
 	for i := 0; i < nEntries; i++ {
-		var lines []string
-		if i < len(callEntries) && callEntries[i] != "" {
-			lines = append(lines, callEntries[i])
-		}
-		if i < len(respEntries) && respEntries[i] != "" {
-			lines = append(lines, strings.Split(respEntries[i], "\n")...)
-		}
 		marker := entryMarker(i)
-		if len(lines) == 0 {
-			if marker != "" {
-				entries = append(entries, marker+" "+strings.TrimSuffix(header, ": "))
-			}
+		if marker == "" && i >= len(callEntries) && i >= len(respEntries) {
+			// Nothing to show for this slot; keep it out of the render.
 			continue
 		}
-		switch {
-		case marker == "":
-			// No marker for this entry (results ran out before requests).
-		case i == 0:
-			// The spinner or status rides in front of the name, in the
-			// indent before the bar, so a pending call reads as working
-			// at a glance.
-			lines[0] = marker + " " + header + lines[0]
-		default:
-			// Interior entries lead their own line with the marker,
-			// padded so its content aligns with the entry above.
-			pad := max(0, lipgloss.Width(indent)-lipgloss.Width(marker)-1)
-			lines[0] = marker + " " + strings.Repeat(" ", pad) + lines[0]
+		body := []string{}
+		if i < len(callEntries) && callEntries[i] != "" {
+			body = append(body, callEntries[i])
 		}
-		entries = append(entries, strings.Join(lines, "\n"))
+		if i < len(respEntries) && respEntries[i] != "" {
+			body = append(body, strings.Split(respEntries[i], "\n")...)
+		}
+		if len(body) == 0 {
+			entries = append(entries, marker+" "+strings.TrimSuffix(header, ": "))
+			continue
+		}
+		// The marker leads the entry's first line.
+		if headerAt == i {
+			// The tool name rides on that line too: marker, then
+			// "┃name:", then the body.
+			body[0] = marker + " " + header + body[0]
+		} else if marker != "" {
+			body[0] = marker + " " + body[0]
+		}
+		entries = append(entries, strings.Join(body, "\n"))
 	}
 	if len(entries) == 0 {
 		return formatToolEntry(style, call.Name, "", entryMarker(0))
 	}
-	// Entry zero carries the "┃name:" header; later entries align under it
-	// with the indent the formatters use.
-	return entries[0] + "\n" + strings.Join(entries[1:], "\n"+indent) + "\n"
+	// The header rides with its entry; every entry gets its own line.
+	return strings.Join(entries, "\n") + "\n"
 }
 
 // toolProgressMarker maps a live progress status to its glyph: spinner while
