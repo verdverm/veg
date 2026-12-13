@@ -232,10 +232,10 @@ func TestGuardFilteringAndMerge(t *testing.T) {
 	if got := p.GuardToolCall("fs_read", args); got != nil {
 		t.Fatal(got)
 	}
-	result := map[string]any{"results": []any{map[string]any{"index": 0, "path": "ok"}, "not-a-map"}}
+	result := map[string]any{"results": []any{map[string]any{"index": 0, "path": "ok"}}}
 	p.MergeFilteredResults("fs_read", args, result)
 	items := result["results"].([]any)
-	if len(items) != 3 || items[0].(map[string]any)["index"] != 1 || result["deniedCount"] != 1 || result["allowedCount"] != 2 {
+	if len(items) != 2 || items[0].(map[string]any)["index"] != 0 || items[1].(map[string]any)["index"] != 1 || result["deniedCount"] != 1 || result["allowedCount"] != 1 {
 		t.Fatalf("%#v", result)
 	}
 	all := map[string]any{"requests": []any{map[string]any{"path": ".env"}}}
@@ -334,5 +334,63 @@ func TestIndependentPolicies(t *testing.T) {
 	b, _ := Compile(shared, &allow)
 	if a.Authorize("fs_read", ".env").Allowed || !b.Authorize("fs_read", ".env").Allowed {
 		t.Fatal("policies interfere")
+	}
+}
+
+func TestGuardToolCallFeaturesOnly(t *testing.T) {
+	p, err := Compile(config.Permissions{"exec": {Features: config.ExecFeatures{AllowPipelines: false}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := map[string]any{"requests": []any{map[string]any{"script": "echo x | cat"}}}
+	if got := p.GuardToolCall("exec", args); got == nil || got["permission"] != "denied" {
+		t.Fatalf("feature-only callback result = %v", got)
+	}
+	args = map[string]any{"requests": []any{map[string]any{"script": "echo x"}}}
+	if got := p.GuardToolCall("exec", args); got != nil {
+		t.Fatal(got)
+	}
+}
+
+func TestSelectorPrecedence(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}},
+		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "deny-filter"}},
+	)
+	for range 100 {
+		d := p.Authorize("exec", "echo ok")
+		if !d.Allowed || d.Filter || d.Rule.Tool != "exec" {
+			t.Fatalf("exec must override wildcard: %+v", d)
+		}
+	}
+	p = mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny-filter"}},
+		config.PermissionRule{Tool: "fs_ro", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}},
+	)
+	for range 100 {
+		d := p.Authorize("fs_read", "file")
+		if d.Allowed || d.Filter || d.Rule.Tool != "fs_*" {
+			t.Fatalf("strict deny must win within specificity: %+v", d)
+		}
+	}
+	p = mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_ro", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny-filter"}},
+	)
+	for range 100 {
+		if d := p.Authorize("fs_read", "file"); !d.Allowed || d.Rule.Tool != "fs_read" {
+			t.Fatalf("exact selector must override fs_ro: %+v", d)
+		}
+	}
+}
+
+func TestFilesystemRWSelectors(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_ro", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_rw", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}},
+	)
+	if !p.Authorize("fs_read", "file").Allowed || p.Authorize("fs_write", "file").Allowed || !p.Authorize("exec", "echo ok").Allowed {
+		t.Fatal("fs_ro/fs_rw selectors applied outside their tools")
 	}
 }

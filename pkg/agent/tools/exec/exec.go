@@ -86,6 +86,7 @@ func execResultsFromResponse(name string, resp environ.ExecBatchResponse) ExecRe
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
 		if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
 			results.Results[i].Stdout = ""
+			results.Results[i].Stderr = ""
 			results.Results[i].Status = environ.StatusError
 			results.Results[i].Error = err.Error()
 		}
@@ -114,7 +115,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 			scripts[i] = r.Script
 		}
 		if policy.HasFilterRules() {
-			return execFiltered(ctx, name, currUri, scripts, policy, progress, run)
+			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, policy, progress, run)
 		}
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()

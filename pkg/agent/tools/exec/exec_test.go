@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool/functiontool"
 	"iter"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,14 +40,35 @@ func (s *testState) All() iter.Seq2[string, any] {
 type testCtx struct {
 	*agent.ContextMock
 	state *testState
+	ctx   context.Context
 }
 
-func (c *testCtx) State() session.State        { return c.state }
-func (c *testCtx) FunctionCallID() string      { return "call" }
-func (c *testCtx) Deadline() (time.Time, bool) { return time.Time{}, false }
-func (c *testCtx) Done() <-chan struct{}       { return nil }
-func (c *testCtx) Err() error                  { return nil }
-func (c *testCtx) Value(key any) any           { return nil }
+func (c *testCtx) State() session.State   { return c.state }
+func (c *testCtx) FunctionCallID() string { return "call" }
+func (c *testCtx) Deadline() (time.Time, bool) {
+	if c.ctx != nil {
+		return c.ctx.Deadline()
+	}
+	return time.Time{}, false
+}
+func (c *testCtx) Done() <-chan struct{} {
+	if c.ctx != nil {
+		return c.ctx.Done()
+	}
+	return nil
+}
+func (c *testCtx) Err() error {
+	if c.ctx != nil {
+		return c.ctx.Err()
+	}
+	return nil
+}
+func (c *testCtx) Value(key any) any {
+	if c.ctx != nil {
+		return c.ctx.Value(key)
+	}
+	return nil
+}
 func testPolicy(t *testing.T, effect config.PermissionEffect) *permissions.Policy {
 	t.Helper()
 	p, e := permissions.Compile(config.Permissions{
@@ -114,7 +137,7 @@ func TestFilteredExecStopsAndPublishesOnlyAllowed(t *testing.T) {
 		}
 		return environ.ExecBatchResponse{NextUri: r.NextUri, ChangedPaths: r.ChangedPaths, Results: []environ.ExecResponse{r}}, nil
 	}
-	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok", "bad", "later"}, testPolicy(t, config.PermissionDenyFilter), nil, run)
+	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok", "bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,3 +153,101 @@ func TestFilteredExecStopsAndPublishesOnlyAllowed(t *testing.T) {
 }
 
 var _ = functiontool.Config{}
+
+func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
+	state := &testState{map[string]any{"currEnv": "v0"}}
+	var events []string
+	progress := func(_ string, index, _ int, status string) {
+		events = append(events, fmt.Sprintf("%d:%s", index, status))
+	}
+	run := func(_ context.Context, _ string, _ []string, _ func(int, string)) (environ.ExecBatchResponse, error) {
+		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
+	}
+	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), progress, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Results[0].Status != environ.StatusError || got.Results[1].Status != environ.StatusNotRun {
+		t.Fatalf("results = %+v", got)
+	}
+	if !slices.Contains(events, "0:error") || state.values["currEnv"] != "v0" {
+		t.Fatalf("events = %v, state = %v", events, state.values)
+	}
+
+	run = func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
+		return environ.ExecBatchResponse{NextUri: "v1"}, nil
+	}
+	_, err = execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, run)
+	if err == nil || !strings.Contains(err.Error(), "0 results") || state.values["currEnv"] != "v0" {
+		t.Fatalf("empty response error = %v, state = %v", err, state.values)
+	}
+}
+
+func TestFilteredExecTimeoutAndCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		timeout int
+		cancel  bool
+	}{{"explicit timeout", 1, false}, {"cancellation", 0, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			state := &testState{map[string]any{"currEnv": "v0"}}
+			parent, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			ctx := &testCtx{ctx: parent, state: state}
+			var events []string
+			run := func(ctx context.Context, _ string, _ []string, _ func(int, string)) (environ.ExecBatchResponse, error) {
+				if tc.cancel {
+					cancel()
+					<-ctx.Done()
+				} else {
+					select {
+					case <-ctx.Done():
+					case <-time.After(2 * time.Second):
+						t.Fatal("runner did not receive timeout context")
+					}
+				}
+				return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: environ.StatusRunning}}}, ctx.Err()
+			}
+			got, err := execFiltered(ctx, "exec", "v0", []string{"wait", "later"}, tc.timeout, testPolicy(t, config.PermissionDenyFilter), func(_ string, index, _ int, status string) {
+				events = append(events, fmt.Sprintf("%d:%s", index, status))
+			}, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != environ.StatusInterrupted || got.Results[0].Status != environ.StatusInterrupted || got.Results[1].Status != environ.StatusNotRun || state.values["currEnv"] != "v0" {
+				t.Fatalf("results = %+v, state = %v", got, state.values)
+			}
+			if !slices.Contains(events, "0:interrupted") {
+				t.Fatalf("events = %v", events)
+			}
+		})
+	}
+}
+
+func TestFilteredExecDefaultTimeout(t *testing.T) {
+	state := &testState{map[string]any{"currEnv": "v0"}}
+	run := func(ctx context.Context, _ string, _ []string, _ func(int, string)) (environ.ExecBatchResponse, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Fatal("default deadline missing")
+		}
+		if remaining := time.Until(deadline); remaining <= 0 || remaining > defaultTimeout {
+			t.Fatalf("remaining default timeout = %v", remaining)
+		}
+		return environ.ExecBatchResponse{NextUri: "v0", Results: []environ.ExecResponse{{Status: "ok"}}}, nil
+	}
+	if _, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 0, testPolicy(t, config.PermissionDenyFilter), nil, run); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecOutputLimitWithholdsBothStreams(t *testing.T) {
+	previous := limits.Get()
+	limits.Configure(config.ToolLimits{OutputLimits: map[string]int{"exec": 4}})
+	defer limits.Configure(previous)
+	got := execResultsFromResponse("exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "abc", Stderr: "def"}}})
+	item := got.Results[0]
+	if item.Stdout != "" || item.Stderr != "" || item.Status != environ.StatusError || !strings.Contains(item.Error, "limit exceeded") {
+		t.Fatalf("result = %+v", item)
+	}
+}

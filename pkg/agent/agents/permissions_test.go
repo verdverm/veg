@@ -38,7 +38,7 @@ func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
 		after = result
 	}
 	items := after["results"].([]any)
-	if items[0].(map[string]any)["index"] != 1 {
+	if items[1].(map[string]any)["index"] != 1 {
 		t.Fatalf("original index lost: %#v", items[0])
 	}
 	if len(items) != 2 {

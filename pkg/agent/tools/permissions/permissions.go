@@ -11,10 +11,18 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-var filesystemTools = map[string]bool{
-	"fs_read": true, "fs_list": true, "fs_glob": true, "fs_grep": true,
-	"fs_write": true, "fs_edit": true, "fs_del": true,
-}
+var (
+	filesystemTools = map[string]bool{
+		"fs_read": true, "fs_list": true, "fs_glob": true, "fs_grep": true,
+		"fs_write": true, "fs_edit": true, "fs_del": true,
+	}
+	filesystemReadTools = map[string]bool{
+		"fs_read": true, "fs_list": true, "fs_glob": true, "fs_grep": true,
+	}
+	filesystemWriteTools = map[string]bool{
+		"fs_write": true, "fs_edit": true, "fs_del": true,
+	}
+)
 
 // compiledRule is one pattern within a selector.
 type compiledRule struct {
@@ -43,8 +51,10 @@ func (s *selector) matches(toolName string) bool {
 		return toolName == "exec"
 	case "fs_*":
 		return filesystemTools[toolName]
-	// TODO: fs_ro & fs_rw == (fs_list,read,grep,glob) & (fs_write,edit,del) - like fs_*, but not all of them
-	// OR...: remove wildcards all together, confusing how they merge or process with individual tool permissions?
+	case "fs_ro":
+		return filesystemReadTools[toolName]
+	case "fs_rw":
+		return filesystemWriteTools[toolName]
 	default:
 		return s.name == toolName
 	}
@@ -106,7 +116,7 @@ func Compile(project config.Permissions, agent *config.Permissions) (*Policy, er
 	}
 	p := &Policy{selectors: make(map[string]*selector, len(names)), features: ruleset["exec"].Features, enforceFS: enforce}
 	for i, name := range names {
-		if name != "exec" && name != "fs_*" && name != "*" && !filesystemTools[name] {
+		if name != "exec" && name != "fs_*" && name != "fs_ro" && name != "fs_rw" && name != "*" && !filesystemTools[name] {
 			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, name)
 		}
 		sel := &selector{name: name}
@@ -153,7 +163,7 @@ func filesystemSpecificity(pattern string) int {
 	components := strings.Split(pattern, "/")
 	specificity := 0
 	for _, component := range components {
-		if component != "**" { // this feels like an off-by-one, but need to come up with an example, intuitively, it feels like it should count more than zero, but should it be the same as a single * or less, perhaps fractional (float) could work, such that we never reach a full 1 value within reasonable limits - but position and actual matches may matter... KISS for now
+		if component != "**" {
 			specificity++
 		}
 	}
@@ -202,12 +212,9 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	d.Resource = normalized
 	var matchedRule *compiledRule
 	matchedSpecificity := -1
-	for _, sel := range p.selectors {
+	for _, sel := range p.selectorsFor(toolName) {
 		for i := range sel.rules {
 			rule := &sel.rules[i]
-			if !matchesTool(rule.Tool, toolName) {
-				continue
-			}
 			matched := false
 			if doublestar.ValidatePattern(rule.Pattern) {
 				matched, _ = doublestar.Match(rule.Pattern, d.Resource)
@@ -239,32 +246,26 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	return d
 }
 
-// TODO: how is this different from matches, why do we have two of them, this one seem overly complex and inconsistent with itself
-// ... same comments as the other ~copy of this function above
-// matchesTool reports whether a rule's selector applies to this tool.
-func matchesTool(selectorName, toolName string) bool {
-	switch selectorName {
-	case "*":
-		return true
-	case "exec":
-		return toolName == "exec"
-	case "fs_*":
-		return filesystemTools[toolName]
-	default:
-		return selectorName == toolName
+// selectorsFor returns applicable selectors from least to most specific. Later
+// rules therefore override earlier rules at the same filesystem specificity.
+func (p *Policy) selectorsFor(toolName string) []*selector {
+	names := []string{"*", "fs_*", "fs_ro", "fs_rw", toolName}
+	selectors := make([]*selector, 0, len(names))
+	for _, name := range names {
+		if sel := p.selectors[name]; sel.matches(toolName) {
+			selectors = append(selectors, sel)
+		}
 	}
+	return selectors
 }
 
 // authorizeExec matches one command against exec and wildcard selectors.
 func (p *Policy) authorizeExec(command string) Decision {
 	d := Decision{Tool: "exec", Resource: command, Allowed: true}
 	var matchedRule *compiledRule
-	for _, sel := range p.selectors {
+	for _, sel := range p.selectorsFor("exec") {
 		for i := range sel.rules {
 			rule := &sel.rules[i]
-			if rule.Tool != "*" && rule.Tool != "exec" {
-				continue
-			}
 			if rule.regex != nil && rule.regex.MatchString(command) {
 				if rule.effect == config.PermissionDenyStrict {
 					d.Allowed = false
@@ -302,7 +303,7 @@ func Denial(d Decision, detail string) map[string]any {
 }
 
 func (p *Policy) GuardToolCall(toolName string, args map[string]any) map[string]any {
-	if p == nil || (!p.governed(toolName)) {
+	if p == nil || (!p.governed(toolName) && toolName != "exec") {
 		return nil
 	}
 	raw, ok := args["requests"]
@@ -382,8 +383,29 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 	for _, d := range denied {
 		items = append(items, d)
 	}
+	for i := len(items) - 1; i >= 0; i-- {
+		m, ok := items[i].(map[string]any)
+		if !ok {
+			continue
+		}
+		index, ok := m["index"].(int)
+		if !ok {
+			continue
+		}
+		for j := i; j > 0; j-- {
+			previous, ok := items[j-1].(map[string]any)
+			if !ok {
+				continue
+			}
+			previousIndex, ok := previous["index"].(int)
+			if !ok || previousIndex <= index {
+				break
+			}
+			items[j-1], items[j] = items[j], items[j-1]
+		}
+	}
 	result["results"], result["permission"] = items, "filtered"
-	result["deniedCount"], result["allowedCount"] = len(denied), len(items)-len(denied)
+	result["deniedCount"], result["allowedCount"] = len(denied), len(requests)
 }
 
 func malformed(tool, resource string) map[string]any {
@@ -403,7 +425,6 @@ func (p *Policy) FilterPaths(toolName string, paths []string) (allowed []string,
 			return nil, denied, &copy
 		}
 	}
-	// TODO: why are we not returning a []Decision for both groups, do we really need to splith them here
 	return allowed, denied, nil
 }
 
