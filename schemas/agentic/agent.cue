@@ -32,7 +32,7 @@ Agent: {
 
 	// Replaces the project defaults when present, including with an empty map.
 	// Use agentic.#ExecPermissions when configuring exec.
-	permissions?: #Permissions | #ExecPermissions
+	permissions?: #Permissions
 
 	// name of an agentic environment
 	environ?: string
@@ -44,12 +44,9 @@ Agent: {
 #Permissions: {
 	[string]~(tool,_): {
 		patterns: [...[string, #PermissionEffect]]
-		...
 	}
-}
 
-// exec-only permission extension
-#ExecPermissions: #Permissions & {
+	// exec-only permission extension
 	exec: {
 		features?:             #ShellFeatures
 		enforceFSPermissions?: bool

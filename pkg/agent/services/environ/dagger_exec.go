@@ -23,6 +23,8 @@ type ExecRequest struct {
 	Workdir string
 }
 
+// TODO: eventually we will want ChangedPaths to be the Dagger Changeset/Diff results (we don't need the simplified list we can easily get from the more detailed)
+
 type ExecResponse struct {
 	ExitCode     int
 	Stdout       string

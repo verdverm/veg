@@ -43,6 +43,8 @@ func (s *selector) matches(toolName string) bool {
 		return toolName == "exec"
 	case "fs_*":
 		return filesystemTools[toolName]
+	// TODO: fs_ro & fs_rw == (fs_list,read,grep,glob) & (fs_write,edit,del) - like fs_*, but not all of them
+	// OR...: remove wildcards all together, confusing how they merge or process with individual tool permissions?
 	default:
 		return s.name == toolName
 	}
@@ -151,7 +153,7 @@ func filesystemSpecificity(pattern string) int {
 	components := strings.Split(pattern, "/")
 	specificity := 0
 	for _, component := range components {
-		if component != "**" {
+		if component != "**" { // this feels like an off-by-one, but need to come up with an example, intuitively, it feels like it should count more than zero, but should it be the same as a single * or less, perhaps fractional (float) could work, such that we never reach a full 1 value within reasonable limits - but position and actual matches may matter... KISS for now
 			specificity++
 		}
 	}
@@ -237,6 +239,8 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	return d
 }
 
+// TODO: how is this different from matches, why do we have two of them, this one seem overly complex and inconsistent with itself
+// ... same comments as the other ~copy of this function above
 // matchesTool reports whether a rule's selector applies to this tool.
 func matchesTool(selectorName, toolName string) bool {
 	switch selectorName {
@@ -399,6 +403,7 @@ func (p *Policy) FilterPaths(toolName string, paths []string) (allowed []string,
 			return nil, denied, &copy
 		}
 	}
+	// TODO: why are we not returning a []Decision for both groups, do we really need to splith them here
 	return allowed, denied, nil
 }
 
