@@ -11,10 +11,10 @@ func (t *fsWriteTool) View() string { return renderTool(t.ctx, t) }
 func (t *fsWriteTool) Call(args map[string]any) string {
 	content := ToolString(args["content"])
 	body := ToolString(args["path"]) + toolInfoStyle.Render(fmt.Sprintf(":%d", LineCount(content)))
-	if t.ctx.Deps.ThoughtVerbosity == ThoughtVerbosityLine || content == "" {
+	if t.ctx.Deps.ToolVerbosity == ToolVerbosityCompact || content == "" {
 		return body
 	}
-	if t.ctx.Deps.ThoughtVerbosity == ThoughtVerbosityPreview {
+	if t.ctx.Deps.ToolVerbosity == ToolVerbosityPreview {
 		content = RecentLines(content, 10)
 	}
 	return body + "\n" + thoughtStyle.Render(content)

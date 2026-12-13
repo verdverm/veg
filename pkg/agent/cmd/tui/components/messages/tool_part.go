@@ -27,7 +27,8 @@ func (p *ToolPart) View() string {
 	return borderedBlock(toolCallStyle, max(1, p.width-4), p.component.View())
 }
 
-// SetContext updates presentation state without replacing the call/response.
+// SetContext rebuilds the renderer with the current presentation state while
+// retaining the original call and response.
 func (p *ToolPart) SetContext(ctx PartContext) {
 	p.width = ctx.Width
 	p.component = NewTool(ToolContext{

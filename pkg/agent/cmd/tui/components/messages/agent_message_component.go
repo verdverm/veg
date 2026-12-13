@@ -70,7 +70,7 @@ func (m *AgentMessage) rebuildParts() {
 
 func (m *AgentMessage) render(ctx SessionContext) []string {
 	signature := messageSignature(ctx, m.events, false)
-	if !ctx.Processing && m.messageState.lines != nil && m.width == ctx.Width && m.rendered == signature && m.processing == ctx.Processing {
+	if m.messageState.lines != nil && m.width == ctx.Width && m.rendered == signature && m.processing == ctx.Processing {
 		return m.messageState.lines
 	}
 

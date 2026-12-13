@@ -157,10 +157,11 @@ type Model struct {
 
 	// Asynchronous database request state. Revisions prevent stale results
 	// from replacing a newer session snapshot or queue state.
-	sessionRevision    uint64
-	sessionLoadPending bool
-	sessionLoadAgain   bool
-	queueRevision      uint64
+	sessionRevision      uint64
+	sessionLoadPending   bool
+	sessionLoadAgain     bool
+	sessionCreatePending bool
+	queueRevision        uint64
 
 	// Read-only cache of server-owned queue state for the selected session.
 	queueCount     int
@@ -262,14 +263,18 @@ func (m *Model) runTick() tea.Cmd {
 }
 
 func (m *Model) Init() tea.Cmd {
-	cmd := tea.Batch(m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick)
+	cmds := []tea.Cmd{m.runTick(), tea.RequestBackgroundColor, m.spinner.Tick}
+	if m.list != nil {
+		cmds = append(cmds, m.requestSessionList())
+	}
 	if m.initialSid != "" {
 		m.currSid = m.initialSid
 		m.initialSid = ""
 		loadCmd := m.requestSessionLoad(m.currSid)
-		return tea.Batch(cmd, loadCmd)
+		cmds = append(cmds, loadCmd)
+		return tea.Batch(cmds...)
 	}
-	return cmd
+	return tea.Batch(cmds...)
 }
 
 // lookupModelInfo resolves the rich metadata for a configured model name,
@@ -372,16 +377,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case dialogs.SelectMsg:
+		var cmd tea.Cmd
 		switch msg.Name {
 		case "model":
-			m.applySelectedModel(msg.Value)
+			cmd = m.applySelectedModel(msg.Value)
 		case "agent":
-			m.applySelectedName("agent", msg.Value)
+			cmd = m.applySelectedName("agent", msg.Value)
 		case "environ":
-			m.applySelectedName("environ", msg.Value)
+			cmd = m.applySelectedName("environ", msg.Value)
 		}
 		m.dialogs.Close()
-		return m, nil
+		return m, cmd
 
 	case sessionUpdatesMsg:
 		if msg.sid != m.currSid {
@@ -412,6 +418,49 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			cmds = append(cmds, m.refreshQueueStateCmd(msg.sid))
 		}
 		return m, tea.Batch(cmds...)
+
+	case sessionCreatedMsg:
+		m.sessionCreatePending = false
+		if msg.err != nil {
+			m.err = msg.err
+			m.msg = "session create failed: " + msg.err.Error()
+			return m, nil
+		}
+		if err := m.setSession(msg.session); err != nil {
+			m.err = err
+			return m, nil
+		}
+		if m.chat != nil {
+			m.chat.textarea.Focus()
+			m.chat.renderMessagesTo()
+		}
+		m.msg = "session created"
+		return m, nil
+
+	case sessionDeletedMsg:
+		if msg.err != nil {
+			m.err = msg.err
+		} else {
+			m.msg = "session deleted"
+		}
+		return m, m.requestSessionList()
+
+	case sessionListMsg:
+		if m.list == nil {
+			return m, nil
+		}
+		if msg.err != nil {
+			m.err = msg.err
+			return m, nil
+		}
+		m.list.setSessions(msg.summaries)
+		return m, nil
+
+	case stateSavedMsg:
+		if msg.err != nil {
+			m.err = fmt.Errorf("failed to set state %q: %w", msg.key, msg.err)
+		}
+		return m, nil
 
 	case sessionLoadedMsg:
 		if msg.sid != m.currSid || msg.revision != m.sessionRevision {
@@ -468,9 +517,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
-		if m.currName == "chat" && m.chat != nil && m.sessionProcessing() {
-			m.chat.updateProcessing()
-		}
 		return m, cmd
 
 	// Keep a lightweight frame clock for elapsed-time updates.
@@ -522,15 +568,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keymap.add):
 			if (m.currName == "chat" && m.chat != nil && !m.chat.textarea.Focused()) || (m.currName == "list" && !m.list.input.Focused()) {
 				m.updateCurrName("chat")
-				if err := m.createSession(); err != nil {
-					// createSession sets m.err, but show it also in the message slot
-					m.msg = "session create failed: " + err.Error()
-				}
-				if m.chat != nil {
-					mainCmd = m.chat.refresh()
-				}
 				m.chat.textarea.Focus()
-				return m, tea.Sequence(mainCmd)
+				return m, m.requestSessionCreate()
 			}
 
 		case key.Matches(msg, m.keymap.quit):
@@ -691,7 +730,6 @@ func (m *Model) updateCurr(i int) {
 			m.list = initialSessionsModel(m)
 		}
 		m.curr = m.list
-		m.list.updateSessions()
 		m.list.updateRows()
 	case "chat":
 		if m.chat == nil {
@@ -713,6 +751,7 @@ func (m *Model) updateCurrName(view string) {
 	}
 	if i == -1 {
 		m.msg = "unknown view: " + view
+		return
 	}
 
 	m.updateCurr(i)
@@ -798,15 +837,52 @@ func (m *Model) CreateSession() error {
 		m.msg = "session create failed: " + err.Error()
 		return err
 	}
-	return nil
+	return m.createSession()
+}
+
+func (m *Model) requestSessionCreate() tea.Cmd {
+	if m.sessionCreatePending {
+		return nil
+	}
+	agent := m.currAgent
+	model := m.currModel
+	envName := m.currEnvName
+	dir := m.currDir
+	title := m.currTitle
+	srcUri := dir
+	if srcUri == "" {
+		d, err := filepath.Abs(".")
+		if err != nil {
+			m.err = err
+			return func() tea.Msg { return sessionCreatedMsg{err: err} }
+		}
+		srcUri = "file://" + d
+	}
+	m.clearSession()
+	m.currAgent, m.currModel, m.currEnvName, m.currDir, m.currTitle = agent, model, envName, dir, title
+	m.sessionCreatePending = true
+	m.msg = "creating session..."
+	return func() tea.Msg {
+		sess, err := common.SessionCreate(m.R.Ctx, m.AR, common.CreatePayload{
+			User: consts.VEG_DEFAULT_USER, Title: title, Agent: agent, Model: model, EnvName: envName,
+			Environ: &environ.EnvironCreateOptions{SrcUri: srcUri},
+		})
+		return sessionCreatedMsg{session: sess, err: err}
+	}
+}
+
+func (m *Model) requestSessionDelete(sid string) tea.Cmd {
+	if sid == "" {
+		return nil
+	}
+	return func() tea.Msg {
+		err := common.SessionDel(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, sid)
+		return sessionDeletedMsg{sid: sid, err: err}
+	}
 }
 
 func (m *Model) createSession() error {
-	// TODO: THIS IS EVIDENT OF BOT SLOP AND WILL NEED TO BE REFACTORED ~ SLOPPY BOT
-	// clearSession resets the bookkeeping, but the session-creation
-	// options below must survive the clear: the user picked them via
-	// $agent/$model/$env/$dir or the dialogs for this next session.
-	// these were picked (dialogs / $commands) for this next session
+	// Preserve the next-session options across clearSession.
 	agent := m.currAgent
 	model := m.currModel
 	envName := m.currEnvName
@@ -912,13 +988,14 @@ func (m *Model) delSession(sid string) error {
 // into the session state as a state-delta event, so that reloading the
 // session (or the automatic reload after each message) restores the same
 // values. No-op when there is no active session.
-func (m *Model) setState(key string, val any) {
+func (m *Model) setState(key string, val any) tea.Cmd {
 	if m.session == nil {
-		return
+		return nil
 	}
-	err := common.SessionStatePut(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, m.currSid, key, val)
-	if err != nil {
-		m.err = fmt.Errorf("failed to set state %q: %w", key, err)
+	sid := m.currSid
+	return func() tea.Msg {
+		err := common.SessionStatePut(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER, sid, key, val)
+		return stateSavedMsg{key: key, err: err}
 	}
 }
 
@@ -953,20 +1030,20 @@ func (m *Model) setSession(session session.Session) error {
 		m.gitStatsPending = false
 	}
 
-	if v, ok := state["title"]; ok {
-		m.currSessTitle = v.(string)
+	if v, ok := state["title"].(string); ok {
+		m.currSessTitle = v
 	}
-	if v, ok := state["agent"]; ok {
-		m.currAgent = v.(string)
+	if v, ok := state["agent"].(string); ok {
+		m.currAgent = v
 	}
-	if v, ok := state["model"]; ok {
-		m.currModel = v.(string)
+	if v, ok := state["model"].(string); ok {
+		m.currModel = v
 	}
-	if v, ok := state["envName"]; ok {
-		m.currEnvName = v.(string)
+	if v, ok := state["envName"].(string); ok {
+		m.currEnvName = v
 	}
-	if v, ok := state["currEnv"]; ok {
-		m.currEnv = v.(string)
+	if v, ok := state["currEnv"].(string); ok {
+		m.currEnv = v
 	}
 	if v, ok := state["origEnv"].(string); ok {
 		m.currOrigEnv = v
@@ -994,6 +1071,9 @@ func (m *Model) setSession(session session.Session) error {
 }
 
 func (m *Model) subscribeSession(sid string) {
+	if m.AR == nil {
+		return
+	}
 	if m.promptSubSid == sid && m.promptSub != nil {
 		return
 	}
@@ -1087,23 +1167,24 @@ func (m *Model) applyQueueState(prompts []*vegsession.Prompt) {
 	}
 }
 
-func (m *Model) applySelectedModel(name string) {
+func (m *Model) applySelectedModel(name string) tea.Cmd {
 	m.currModel = name
-	m.setState("model", m.currModel)
 	m.recomputeCosts()
+	return m.setState("model", m.currModel)
 }
 
 // applySelectedName sets the agent or environ exactly like the $agent/$env
 // commands.
-func (m *Model) applySelectedName(title, name string) {
+func (m *Model) applySelectedName(title, name string) tea.Cmd {
 	switch title {
 	case "agent":
 		m.currAgent = name
-		m.setState("agent", m.currAgent)
+		return m.setState("agent", m.currAgent)
 	case "environ":
 		m.currEnvName = name
-		m.setState("envName", m.currEnvName)
+		return m.setState("envName", m.currEnvName)
 	}
+	return nil
 }
 
 func (m *Model) openDialog(spec *dialogs.Spec) {

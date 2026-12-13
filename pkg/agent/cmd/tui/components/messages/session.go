@@ -146,7 +146,7 @@ func messageIdentity(events []eventRef, user bool) string {
 
 func messageSignature(ctx SessionContext, events []eventRef, user bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%t|%d|%d|%d|%t|", user, ctx.Deps.ToolVerbosity, ctx.Deps.ThoughtVerbosity, ctx.Width, ctx.Processing)
+	fmt.Fprintf(&b, "%t|%d|%d|%d|%q|", user, ctx.Deps.ToolVerbosity, ctx.Deps.ThoughtVerbosity, ctx.Width, ctx.Deps.CurrEnv)
 	for _, ref := range events {
 		parts, textLen := 0, 0
 		partial := false

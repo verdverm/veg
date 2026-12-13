@@ -3,9 +3,12 @@ package views
 import (
 	"slices"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
+	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
+	"github.com/verdverm/veg/pkg/consts"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
@@ -34,6 +37,33 @@ type queueStateMsg struct {
 	revision uint64
 	prompts  []*vegsession.Prompt
 	err      error
+}
+
+type sessionCreatedMsg struct {
+	session session.Session
+	err     error
+}
+
+type sessionDeletedMsg struct {
+	sid string
+	err error
+}
+
+type sessionListMsg struct {
+	summaries []vegsession.SessionSummary
+	err       error
+}
+
+type stateSavedMsg struct {
+	key string
+	err error
+}
+
+func (m *Model) requestSessionList() tea.Cmd {
+	return func() tea.Msg {
+		summaries, err := common.SessionListSummaries(m.R.Ctx, m.AR, consts.VEG_DEFAULT_USER)
+		return sessionListMsg{summaries: summaries, err: err}
+	}
 }
 
 func (m *Model) recordStreamEvent(sid string, event *session.Event) {

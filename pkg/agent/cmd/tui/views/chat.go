@@ -253,8 +253,9 @@ func abs(v int) int {
 
 func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var (
-		tiCmd tea.Cmd
-		vpCmd tea.Cmd
+		tiCmd    tea.Cmd
+		vpCmd    tea.Cmd
+		stateCmd tea.Cmd
 	)
 
 	historyKey := false
@@ -285,9 +286,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderMessagesTo()
 
 	case TickMsg:
-		if m.root.sessionProcessing() {
-			m.updateProcessing()
-		}
+		// Only the status clock changes on frame ticks; settled transcript
+		// content remains cached.
 
 	case activityMsg:
 		if msg.Stage == agents.StageExec {
@@ -447,14 +447,14 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							} else {
 								m.root.currAgent = parts[1]
 							}
-							m.root.setState("agent", m.root.currAgent)
+							stateCmd = m.root.setState("agent", m.root.currAgent)
 						case "model":
 							if len(parts) == 1 {
 								m.root.currModel = ""
 							} else {
 								m.root.currModel = parts[1]
 							}
-							m.root.setState("model", m.root.currModel)
+							stateCmd = m.root.setState("model", m.root.currModel)
 							// Costs are per model: reprice the session now rather
 							// than leaving amounts computed under the old rates.
 							m.root.recomputeCosts()
@@ -464,7 +464,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							} else {
 								m.root.currEnvName = parts[1]
 							}
-							m.root.setState("envName", m.root.currEnvName)
+							stateCmd = m.root.setState("envName", m.root.currEnvName)
 						case "dir":
 							if len(parts) == 1 {
 								m.root.currDir = ""
@@ -513,9 +513,9 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							m.root.currAgent = p.Agent
 							m.root.currModel = p.Model
 							m.root.currEnvName = p.Env
-							m.root.setState("agent", m.root.currAgent)
-							m.root.setState("model", m.root.currModel)
-							m.root.setState("envName", m.root.currEnvName)
+							stateCmd = m.root.setState("agent", m.root.currAgent)
+							stateCmd = m.root.setState("model", m.root.currModel)
+							stateCmd = m.root.setState("envName", m.root.currEnvName)
 							m.root.recomputeCosts()
 							if strings.HasPrefix(p.Dir, ".") || strings.HasPrefix(p.Dir, "/") {
 								d, err := filepath.Abs(p.Dir)
@@ -534,10 +534,8 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 							if len(parts) == 2 {
 								m.root.currTitle = parts[1]
 							}
-							if err := m.root.createSession(); err != nil {
-								m.root.err = err
-								return m, nil
-							}
+							m.textarea.Reset()
+							return m, m.root.requestSessionCreate()
 
 						// modify state
 						case "state":
@@ -555,7 +553,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 								return m, nil
 							}
 
-							m.root.setState("title", m.root.currTitle)
+							stateCmd = m.root.setState("title", m.root.currTitle)
 							return m, nil
 
 						default:
@@ -611,7 +609,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	return m, tea.Batch(tiCmd, vpCmd)
+	return m, tea.Batch(tiCmd, vpCmd, stateCmd)
 }
 
 func (m *chatModel) View() tea.View {
@@ -619,7 +617,7 @@ func (m *chatModel) View() tea.View {
 }
 
 func (m *chatModel) DialogSpecs() []*dialogs.Spec {
-	return []*dialogs.Spec{dialogs.Settings, dialogs.Models, dialogs.Agents, dialogs.Envs, dialogs.History, dialogs.Help}
+	return []*dialogs.Spec{dialogs.Models, dialogs.Agents, dialogs.Envs, dialogs.Help}
 }
 
 func (m *chatModel) HelpText() string {
@@ -639,8 +637,8 @@ func (m *chatModel) HelpText() string {
   ctrl+a           select all in input
   ctrl+c           copy selection (input or history)
   backspace/delete delete input selection
-  ctrl+o     cycle tool output: compact / preview / full
-  ctrl+T     cycle thinking and file content: line / preview / full
+  ctrl+o     cycle tool output and file content: compact / preview / full
+  ctrl+T     cycle thinking content: line / preview / full
 
 Commands
   $chat [title]       create a session
@@ -651,10 +649,10 @@ Commands
   $preset [name]      apply a preset
 
 Dialogs
-  ctrl+p  settings
   ctrl+m  models
   ctrl+a  agents (when input is not focused; ctrl+a in the input selects all)
-  ctrl+t  history
+  ctrl+e  environments
+  ctrl+?  help
 
 Application
   n  new session`

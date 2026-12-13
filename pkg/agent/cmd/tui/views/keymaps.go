@@ -31,42 +31,6 @@ var rootKeymapDefaults = rootKeymap{
 	),
 }
 
-type dashKeymap struct {
-	nav, down, up, enter key.Binding
-}
-
-// ShortHelp returns keybindings to be shown in the mini help view. It's part
-// of the key.Map interface.
-func (k dashKeymap) ShortHelp() []key.Binding {
-	return []key.Binding{k.nav, k.enter}
-}
-
-// FullHelp returns keybindings for the expanded help view. It's part of the
-// key.Map interface.
-func (k dashKeymap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{k.nav, k.enter}, // first column
-
-	}
-}
-
-var dashKeymapDefaults = dashKeymap{
-	nav: key.NewBinding(
-		key.WithKeys("doesnotexist"),
-		key.WithHelp("↓/j ↑/k", "nav"),
-	),
-	down: key.NewBinding(
-		key.WithKeys("down", "j"),
-	),
-	up: key.NewBinding(
-		key.WithKeys("up", "k"),
-	),
-	enter: key.NewBinding(
-		key.WithKeys("enter"),
-		key.WithHelp("enter", "select"),
-	),
-}
-
 type listKeymap struct {
 	del, back, info, load, refresh, sort key.Binding
 }
@@ -163,7 +127,7 @@ var infoKeymapDefaults = infoKeymap{
 
 type chatKeymap struct {
 	back, focus, info, send, interrupt,
-	agent, model, environ, open, verbosity, thoughtVerbosity,
+	verbosity, thoughtVerbosity,
 	pageUp, pageDown, home, end, copy, block key.Binding
 }
 
@@ -178,7 +142,7 @@ func (k chatKeymap) ShortHelp() []key.Binding {
 func (k chatKeymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.send, k.interrupt, k.back, k.info, k.focus},
-		{k.agent, k.model, k.environ, k.open, k.verbosity, k.thoughtVerbosity},
+		{k.verbosity, k.thoughtVerbosity},
 		{k.pageUp, k.pageDown, k.home, k.end},
 	}
 }
@@ -224,30 +188,14 @@ var chatKeymapDefaults = chatKeymap{
 		key.WithHelp("alt+enter", "send msg"),
 	),
 
-	// modals or something
-	agent: key.NewBinding(
-		key.WithKeys("a"),
-		key.WithHelp("a", "agent"),
-	),
-	model: key.NewBinding(
-		key.WithKeys("m"),
-		key.WithHelp("m", "model"),
-	),
-	environ: key.NewBinding(
-		key.WithKeys("e"),
-		key.WithHelp("e", "environ"),
-	),
-	open: key.NewBinding(
-		key.WithKeys("o"),
-		key.WithHelp("o", "open"),
-	),
+	// output visibility
 	verbosity: key.NewBinding(
 		key.WithKeys("ctrl+o"),
 		key.WithHelp("ctrl+o", "tool output"),
 	),
 	thoughtVerbosity: key.NewBinding(
 		key.WithKeys("ctrl+shift+t"),
-		key.WithHelp("ctrl+T", "thinking and file content"),
+		key.WithHelp("ctrl+T", "thinking content"),
 	),
 	copy: key.NewBinding(
 		key.WithKeys("ctrl+c"),

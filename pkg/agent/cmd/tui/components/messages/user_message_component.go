@@ -37,7 +37,7 @@ func (m *UserMessage) setEvents(events []eventRef) { m.events = events }
 
 func (m *UserMessage) render(ctx SessionContext) []string {
 	signature := messageSignature(ctx, m.events, true)
-	if !ctx.Processing && m.messageState.lines != nil && m.width == ctx.Width && m.rendered == signature && m.processing == ctx.Processing {
+	if m.messageState.lines != nil && m.width == ctx.Width && m.rendered == signature && m.processing == ctx.Processing {
 		return m.messageState.lines
 	}
 	inner := max(1, ctx.Width-4)

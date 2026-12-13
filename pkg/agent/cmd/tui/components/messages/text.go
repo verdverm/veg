@@ -2,6 +2,7 @@ package messages
 
 import (
 	"strings"
+	"sync"
 
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
@@ -22,7 +23,7 @@ func newTextPart(ctx PartContext, text string) Part {
 func (p *TextPart) SetContext(ctx PartContext) { p.width = ctx.Width }
 
 func (p *TextPart) View() string {
-	renderer, err := glamour.NewTermRenderer(glamour.WithStylePath("dark"), glamour.WithWordWrap(p.width))
+	renderer, err := markdownRenderer(p.width)
 	rendered := p.text
 	if err == nil {
 		if markdown, renderErr := renderer.Render(p.text); renderErr == nil {
@@ -51,4 +52,23 @@ func agentBarBlock(rendered string, width int) string {
 	}
 	out = append(out, bar)
 	return strings.Join(out, "\n")
+}
+
+type markdownRendererEntry struct {
+	renderer *glamour.TermRenderer
+	err      error
+}
+
+var markdownRenderers sync.Map
+
+func markdownRenderer(width int) (*glamour.TermRenderer, error) {
+	if cached, ok := markdownRenderers.Load(width); ok {
+		entry := cached.(markdownRendererEntry)
+		return entry.renderer, entry.err
+	}
+	renderer, err := glamour.NewTermRenderer(glamour.WithStylePath("dark"), glamour.WithWordWrap(width))
+	entry := markdownRendererEntry{renderer: renderer, err: err}
+	cached, _ := markdownRenderers.LoadOrStore(width, entry)
+	entry = cached.(markdownRendererEntry)
+	return entry.renderer, entry.err
 }

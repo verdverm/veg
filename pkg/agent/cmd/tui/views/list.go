@@ -13,9 +13,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
-	"github.com/verdverm/veg/pkg/consts"
 	"google.golang.org/adk/v2/session"
 )
 
@@ -80,7 +78,6 @@ func initialSessionsModel(root *Model) *listModel {
 		sorts:  []string{"update"},
 	}
 
-	m.updateSessions()
 	m.updateColumns()
 	m.updateRows()
 
@@ -131,12 +128,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, m.keymap.del):
 			if len(m.table.Rows()) > 0 {
 				sid := m.table.SelectedRow()[SESSION_LIST_ID_POS]
-				m.root.delSession(sid)
-				err := m.updateSessions()
-				if err != nil {
-					m.root.err = err
-				}
-				m.updateRows()
+				cmd = m.root.requestSessionDelete(sid)
 			}
 
 		case key.Matches(msg, m.keymap.sort):
@@ -144,11 +136,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input.Focus()
 
 		case key.Matches(msg, m.keymap.refresh):
-			err := m.updateSessions()
-			if err != nil {
-				m.root.err = err
-			}
-			m.updateRows()
+			cmd = m.root.requestSessionList()
 
 		case key.Matches(msg, m.keymap.back):
 			switch m.mode {
@@ -285,7 +273,7 @@ func (m *listModel) updateRows() {
 		tVal, err := s.State().Get("title")
 		title := ""
 		if err == nil {
-			title = tVal.(string)
+			title, _ = tVal.(string)
 		}
 
 		d := datum{
@@ -351,11 +339,7 @@ func (m *listModel) updateRows() {
 
 }
 
-func (m *listModel) updateSessions() error {
-	summaries, err := common.SessionListSummaries(m.root.R.Ctx, m.root.AR, consts.VEG_DEFAULT_USER)
-	if err != nil {
-		return err
-	}
+func (m *listModel) setSessions(summaries []vegsession.SessionSummary) {
 	sessions := make([]session.Session, len(summaries))
 	summariesByID := make(map[string]vegsession.SessionSummary, len(summaries))
 	for i, summary := range summaries {
@@ -364,5 +348,5 @@ func (m *listModel) updateSessions() error {
 	}
 	m.sessions = sessions
 	m.summaries = summariesByID
-	return nil
+	m.updateRows()
 }
