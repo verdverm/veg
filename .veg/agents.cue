@@ -3,6 +3,7 @@ package config
 
 import (
 	"github.com/verdverm/veg/.veg/embed"
+	"github.com/verdverm/veg/schemas/agentic"
 )
 
 // embed the whole dir/package (flat map of path->content)
@@ -14,7 +15,7 @@ defaults: {
 	environ: "agent"
 } @agentic(defaults)
 
-agents: [string]~(n,_): {
+agents: [string]~(n,_): agentic.Agent & {
 	@agentic(agent)
 
 	name:        string | *n
@@ -26,35 +27,6 @@ agents: [string]~(n,_): {
 	toolsets:  [...{name: string, tools: [...string]}]
 	mcp:       [...string]
 	subagents: [...string]
-	// Replaces the project defaults when present, including with an empty map.
-	permissions?: {
-		[string]~(_tool,_): {
-			patterns: [...{
-				pattern: string
-				effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
-			}]
-			features?: {
-				allowDefault: bool | *false
-				allowHeredocs:            bool | *allowDefault
-				allowCommandSubstitution: bool | *allowDefault
-				allowProcessSubstitution: bool | *allowDefault
-				allowSubshells:           bool | *allowDefault
-				allowControlFlow:         bool | *allowDefault
-				allowFunctions:           bool | *allowDefault
-				allowBackground:          bool | *allowDefault
-				allowPipelines:           bool | *allowDefault
-				allowAndOr:               bool | *allowDefault
-				allowSequences:           bool | *allowDefault
-				allowArithmetic:          bool | *allowDefault
-				allowRedirections:        bool | *allowDefault
-				allowInputRedirects:      bool | *allowDefault
-				allowOutputRedirects:     bool | *allowDefault
-				allowExpansions:          bool | *allowDefault
-				allowEvaluation:          bool | *allowDefault
-			}
-		}
-	}
-
 	// name of an environ
 	environ?: string
 }
