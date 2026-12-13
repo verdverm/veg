@@ -701,6 +701,15 @@ func (m *chatModel) refresh() tea.Cmd {
 // renderChatStatus formats the root's current data for the current width.
 // Session loading and stream processing own all data updates.
 func (m *chatModel) renderChatStatus() string {
+	// Costs are stored amounts recomputed on stats refreshes and a one-shot
+	// fetch landing. When the fetch lands after that, or the resolved model
+	// differs from what the last recompute used, reprice now so priced models
+	// show real amounts instead of $-.---; models without upstream pricing
+	// keep the placeholder.
+	if m.root.modelInfoForRender() != nil {
+		m.root.computeSessionCosts(m.root.chatEvents())
+	}
+
 	title := "no session"
 	if m.root.session != nil {
 		title = m.root.currSessTitle

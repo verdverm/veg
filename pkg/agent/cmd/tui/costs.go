@@ -5,6 +5,8 @@ import (
 
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
+
+	"github.com/verdverm/veg/pkg/agent/models"
 )
 
 // costRates are the per-token rates (USD) behind the most recent cost
@@ -36,6 +38,31 @@ func (r costRates) price(usage *genai.GenerateContentResponseUsageMetadata) floa
 	return uncached*r.input +
 		float64(usage.CachedContentTokenCount)*r.cacheRead +
 		float64(usage.CandidatesTokenCount)*r.output
+}
+
+// modelInfoForRender resolves the ModelInfo for the session's current model,
+// following the same fallback order SessionCreate uses: session payload
+// override, persisted session state, configured default. A live $model switch
+// sets state after pricing already ran for this batch, and the fetch-landing
+// recompute is one-shot, so render callers check this before trusting the
+// stored cost amounts.
+func (m *Model) modelInfoForRender() *models.ModelInfo {
+	events := m.chatEvents()
+	name := m.currModel
+	if name == "" && len(events) > 0 {
+		for i := len(events) - 1; i >= 0; i-- {
+			if s, ok := events[i].Actions.StateDelta["model"].(string); ok && s != "" {
+				name = s
+				break
+			}
+		}
+	}
+	if name == "" && m.AR != nil {
+		if agentic := m.AR.GetAgenticConfig(); agentic != nil {
+			name = agentic.Defaults.Model
+		}
+	}
+	return m.lookupModelInfo(name)
 }
 
 // computeSessionCosts prices the current session with the current model's
@@ -133,18 +160,15 @@ func (m *Model) recomputeCosts() {
 	m.computeSessionCosts(m.chatEvents())
 }
 
-// maybeRecomputeAfterModelFetch recomputes once, the first time the runtime's
-// startup fetch becomes visible. Costs are stored amounts rather than
-// render-time math, so without this a session opened before the fetch
-// finished would keep its placeholders until the next event arrived.
+// maybeRecomputeAfterModelFetch recomputes once when the startup /v1/models
+// fetch first becomes visible (e.g. with no events yet). Later frames reprice
+// through renderChatStatus when the resolved model has fetched info, so costs
+// follow price availability.
 func (m *Model) maybeRecomputeAfterModelFetch() {
 	if m.modelFetchSeen || m.AR == nil || len(m.AR.GetModelInfos()) == 0 {
 		return
 	}
 	m.modelFetchSeen = true
-	if m.costRates.priced() {
-		return
-	}
 	m.recomputeCosts()
 }
 
