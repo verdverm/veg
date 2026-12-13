@@ -4,9 +4,9 @@
 
 Add a small, ordered permission-policy layer for veg's built-in `fs_*` and `exec` tools. Project-wide rules come from the repository's `.veg` configuration and agent-specific rules are appended after them. Rules use doublestar globs for filesystem resources and Go regular expressions for exec scripts; the last matching rule wins.
 
-The first implementation supports `allow` and `deny`. `ask` is part of the intended model but must not execute until interactive approval exists: reject it during configuration validation, or explicitly treat it as `deny` if forward-compatible decoding is preferred. Missing permission configuration preserves today's allow-all behavior. Once a policy is configured, unmatched resources default to deny so an allowlist cannot accidentally become permissive.
+The first implementation supports `allow`, `deny-strict`, and `deny-filter`; plain `deny` is an alias for `deny-strict`. Interactive `ask` is excluded rather than reserved as a partially supported effect. Missing permission configuration preserves today's allow-all behavior. Once a policy is configured, unmatched resources default to deny so an allowlist cannot accidentally become permissive and users must provide an explicit `*` catchall.
 
-Permission checks run in ADK `BeforeToolCallbacks`, before any tool handler or Dagger mutation. Batches are all-or-nothing: one denied request rejects the entire call. Denials return a structured, model-visible tool result rather than panicking or terminating the session.
+Permission checks run in ADK `BeforeToolCallbacks`, before any tool handler or Dagger mutation. `deny-strict` preserves all-or-nothing behavior: one denied request rejects the entire call. `deny-filter` applies the policy per request, removes denied items, and executes allowed items. Read-only tools additionally filter denied entries from Dagger's `list`, `grep`, and `glob` results. Denials return structured, model-visible tool results rather than panicking or terminating the session.
 
 Exec requires a second authorization boundary. Its scripts are checked before execution, then Dagger returns the actual changed paths. The exec handler checks those paths against the resolved filesystem-mutation policy **before updating `currEnv`**. A denied result is not published to the session: `currEnv` remains unchanged and later tools continue using the previous environment. This is not a security sandbox or a rollback of external side effects; the command has already run by the time its filesystem changes are inspected.
 
@@ -18,10 +18,11 @@ The policy must be compiled once per agent and captured by that agent's callback
 
 - Built-in `fs_read`, `fs_list`, `fs_glob`, `fs_grep`, `fs_edit`, `fs_write`, `fs_del`, and `exec`.
 - Project defaults and per-agent overrides loaded from `$REPO/.veg`.
-- Ordered `allow`/`deny` rules.
+- Ordered `allow`, `deny-strict`, and `deny-filter` rules (`deny` means strict).
 - Doublestar filesystem matching and Go regexp exec matching.
-- Preflight authorization of complete tool-call batches.
+- Per-item preflight authorization of tool-call batches.
 - Post-exec authorization of actual Dagger filesystem changes before session-state publication.
+- Per-item strict denial or filtering at request, parallel-batch, and returned-result levels.
 - Configuration, matcher, callback, exec, and environment tests.
 
 ### Out of scope for the first implementation
@@ -33,7 +34,7 @@ The policy must be compiled once per agent and captured by that agent's callback
 - Shell parsing or static prediction of paths a script might modify.
 - Preventing network calls, subprocesses, secret access, mounts, or writes outside the compared directory.
 - Rolling back already executed external side effects.
-- Partial execution or partial filtering of a denied batch.
+- Treating per-item filtering as rollback of denied exec side effects.
 
 This is an authorization and session-publication layer, not a security boundary around arbitrary code execution.
 
@@ -80,7 +81,7 @@ Resources are:
 
 For grep, `path` is the searched resource. `glob` is only a filter and must not grant or revoke access outside `path`.
 
-`fs_glob` has no independent base path in its current API. Matching rules against its glob expression is explicit and avoids pretending this is a path-scope check. A future API with a static search root can authorize that root instead. Do not add an output-only postcheck and claim all filesystem checks are preflight.
+`fs_glob` has no independent base path in its current API. Preflight matching against its glob expression remains necessary, but it is not sufficient: Dagger's returned paths must also be authorized and filtered. A future API with a static search root can make preflight authorization more precise.
 
 Malformed or unexpected request shapes must fail closed in the permission layer. Normal function-tool validation remains authoritative for argument validity.
 
@@ -168,9 +169,10 @@ Suggested Go types in `pkg/agent/config/types.go`:
 type PermissionEffect string
 
 const (
-  PermissionAllow PermissionEffect = "allow"
-  PermissionDeny  PermissionEffect = "deny"
-  PermissionAsk   PermissionEffect = "ask" // reserved; never executes in v1
+  PermissionAllow      PermissionEffect = "allow"
+  PermissionDeny       PermissionEffect = "deny"        // alias for deny-strict
+  PermissionDenyStrict PermissionEffect = "deny-strict"
+  PermissionDenyFilter PermissionEffect = "deny-filter"
 )
 
 type PermissionRule struct {
@@ -202,7 +204,9 @@ No shorthand config is needed initially. In particular, avoid parallel map-based
 - At least one configured rule: an unmatched tool/resource pair denies.
 - Unsupported tool types: unaffected; only the listed built-ins are governed.
 - Invalid glob, regexp, tool selector, or effect: configuration error at policy construction.
-- `ask`: rejected during validation for v1. If accepted for forward compatibility, it resolves to deny and never executes.
+- `ask`: rejected during validation; interactive approval is intentionally out of scope.
+- `deny` is normalized to `deny-strict`; `deny-filter` is an explicit opt-in to per-item behavior.
+- A configured policy should normally end with an explicit `{tool: "*", pattern: "*", effect: "deny-strict"}` catchall (with the appropriate exec regexp), even though unmatched resources already deny.
 
 This gives existing projects a compatible rollout while making an explicitly configured policy safe by default.
 
@@ -212,7 +216,7 @@ A rule's `tool` field supports:
 
 - An exact built-in name such as `fs_write` or `exec`.
 - `fs_*` for all supported filesystem tools.
-- Optionally `*` for all supported built-ins, if desired; this is not necessary for v1.
+- `*` for all supported built-ins; use `**` for a filesystem catchall and `(?s).*` for an exec catchall because the resource matchers differ.
 
 Tool selection is separate from resource matching. An `fs_*` rule uses only doublestar against the filesystem resource; an `exec` rule uses only Go regexp against the script. Never silently apply a different matcher.
 
@@ -268,13 +272,35 @@ The actual implementation can use an interface or closure rather than this exact
 
 - Evaluation occurs before the handler.
 - Every request item is inspected before any item executes.
-- One denied or malformed item rejects the whole batch.
-- The model receives a normal structured denial.
+- Strict denial or malformed input rejects the whole batch; filter denial removes only that item.
+- The model receives normal structured per-item outcomes and any strict denial.
 - Configuration/authorization errors are distinguishable from ordinary tool output limits.
 
 The common callback avoids duplicating policy across filesystem constructors. Typed extraction can decode only `requests` into small request structs or use careful map access; avoid lossy whole-argument conversions that hide malformed input.
 
-### 5.3 No global active policy
+### 5.3 Strict and filtered batches
+
+Evaluate every request independently and retain its index and decision. Apply the strictest decision reached anywhere in the batch:
+
+- Any `deny-strict` match rejects the entire call before execution, even if another item would be filterable or allowed.
+- Otherwise, `deny-filter` removes only the denied request. Allowed requests keep their original order.
+- If filtering removes every request, return a normal empty/filtered result with denied-resource metadata; do not invoke Dagger with an empty batch unless its contract explicitly supports that.
+- Mixed results should report allowed and denied counts without exposing denied contents. Existing per-item result status conventions remain authoritative.
+
+This per-item rule applies to the outer tool's `requests` batch and to any internal parallel execution. Do not reduce a parallel group to one allow/deny decision. Filter before scheduling work, and associate each result with its original request so filtering cannot reorder or misattribute output. Allowed mutations still use the existing single final environment publication for that tool call.
+
+### 5.4 Read-result filtering
+
+Request filtering alone cannot enforce rules on paths discovered by read-only operations. After Dagger returns, apply the same resolved policy to every returned resource:
+
+- `fs_list`: filter denied directory entries by their full normalized path, not only the requested base path.
+- `fs_grep`: filter matches by matched file path. Preserve the `path:line:match` association and apply result limits after permission filtering where practical.
+- `fs_glob`: filter each matched path after Dagger evaluates the expression.
+- `fs_read`: preflight path authorization is sufficient because results correspond directly to requested paths.
+
+A `deny-strict` decision discovered in returned read results rejects the affected request's entire result without leaking any entries; a `deny-filter` decision removes only the denied entries. Implementation should use one shared result-path evaluator so list, grep, and glob cannot drift. Output filtering is an enforcement layer in addition to preflight, not a substitute for it.
+
+### 5.5 No global active policy
 
 Unlike the interim package-global limits configuration, permissions are greenfield and should start isolated. Compile the resolved policy once in `buildAgentWithPrompt`, pass it to `addCallbacks`, and pass a post-exec checker into `buildTools` / `exec.Exec`.
 
@@ -302,7 +328,7 @@ If change enumeration fails, return an error. When filesystem mutation policy is
 
 ### 6.2 Check before the session commit
 
-After `ExecBatch` succeeds and before `ctx.State().Set("currEnv", resp.NextUri)`:
+After strict `ExecBatch` succeeds and before `ctx.State().Set("currEnv", resp.NextUri)`:
 
 1. If there are no changed paths, continue normally.
 2. Evaluate every changed path against the agent's resolved filesystem-mutation policy.
@@ -316,9 +342,13 @@ Apply the union of the mutation policies: a change is denied if the relevant res
 
 The check belongs in the exec handler through an injected pre-commit authorization hook, not generic `AfterToolCallbacks`: by the after-callback stage the handler has already committed `currEnv`.
 
-### 6.3 Batch atomicity
+### 6.3 Batch atomicity and filtered progression
 
-`ExecBatch` executes scripts sequentially and returns one final `NextUri`. The exec handler commits that URI only once. Therefore, if a later script creates a denied edit, no earlier script's environment result is retained by the session either. The denial must explicitly state that the batch's filesystem changes were not published to the session.
+`ExecBatch` executes scripts sequentially and currently returns one final `NextUri`. Strict post-exec denial retains the existing behavior: if any script creates a denied edit, no earlier script's environment result is retained by the session either, and the denial explicitly states that the batch's filesystem changes were not published.
+
+Filtered exec requires per-item checkpoints. Extend the internal environment execution contract to return each executed request's result, changed paths, and candidate `NextUri`. After inspecting each item, advance `currEnv` only to the latest allowed candidate; denied candidates are never published. A denied item must not cause a later allowed item to execute on top of that denied candidate, because doing so would indirectly publish the denied changes.
+
+Consequently, filtered exec executes allowed items while their post-exec changes are allowed, skips preflight-denied items, and stops scheduling subsequent scripts when an executed item is denied. Return per-item status and identify the last published environment. If the underlying batch API cannot expose per-item checkpoints, execute filtered requests as sequential single-item `ExecBatch` calls rather than claiming per-item filtering with only a final URI. Strict exec can continue using one batch and its final checkpoint.
 
 ### 6.4 What denial does and does not mean
 
@@ -336,17 +366,7 @@ The check also detects actual content changes, not failed write attempts or writ
 
 ## 7. Deferred interactive `ask`
 
-A future interactive implementation can reuse existing session and UI infrastructure:
-
-- `Session.Emit(Activity{...})` streams activity to clients.
-- The TUI has generic dialog registration through `dialogSpec` / `dialogManager`.
-- An approval activity can open a permission dialog and return an allow/deny reply through a session-held pending request.
-
-The ADK callback can remain synchronous while waiting on a reply channel, but it needs context cancellation and a timeout that defaults to deny. Headless/server clients without an approval channel must deny rather than hang.
-
-Post-exec `ask` requires holding the uncommitted exec result until approval and discarding it on rejection or interruption. It must never optimistically publish while waiting.
-
-None of this lifecycle machinery is required for allow/deny-only v1.
+`ask` is not accepted by configuration validation and has no runtime representation. Its approval lifecycle works differently from strict/filter authorization and is intentionally excluded; do not add partial callback, UI, persistence, or post-exec approval machinery for it.
 
 ## 8. File changes
 
@@ -358,9 +378,10 @@ None of this lifecycle machinery is required for allow/deny-only v1.
 | `pkg/agent/runtime/runtime.go` | Add `permissions` to `BackfillAgentic` if tagged permission loading is included. |
 | `pkg/agent/tools/permissions/permissions.go` | Compile, normalize, match, extract resources, and guard calls/changes. |
 | `pkg/agent/tools/permissions/permissions_test.go` | Table-driven policy and preflight tests. |
-| `pkg/agent/agents/cue.go` | Resolve project + agent policy per agent; wire preflight and exec pre-commit checks. |
-| `pkg/agent/tools/exec/exec.go` | Authorize `ChangedPaths` before setting `currEnv`; return non-publication denial. |
-| `pkg/agent/services/environ/dagger_exec.go` | Return normalized changed paths and fail on enumeration errors. |
+| `pkg/agent/agents/cue.go` | Resolve project + agent policy per agent; wire per-item preflight, read-result filtering, and exec pre-commit checks. |
+| `pkg/agent/tools/filesys/filesys.go` | Filter Dagger list/grep/glob results by discovered path while preserving result indices and metadata. |
+| `pkg/agent/tools/exec/exec.go` | Authorize `ChangedPaths` before setting `currEnv`; support strict non-publication and filtered per-item checkpoints. |
+| `pkg/agent/services/environ/dagger_exec.go` | Return normalized changed paths and per-item candidate environment URIs; fail on enumeration errors. |
 | `pkg/agent/services/environ/dagger_exec_test.go` | Test change metadata and redirect exclusions. |
 | `pkg/agent/tools/AGENTS.md` or relevant subsystem docs | Document configuration, semantics, and limitations. |
 
@@ -378,7 +399,11 @@ No TUI or session changes are needed until `ask` is implemented.
 - Doublestar cases: `docs/**`, `**/*.go`, `.env*`, nested paths, `./` normalization, absolute paths, and malformed patterns.
 - Exec regex cases: anchors, alternation, multiline scripts, `(?s)` / `(?m)`, invalid regex, and ensuring glob syntax is not treated as regexp syntax.
 - Every filesystem request type, including grep path versus glob filter and glob-expression authorization.
-- Mixed allow/deny batches reject before execution.
+- Mixed strict batches reject before execution; mixed filtered batches preserve allowed items and report denied items individually.
+- Filtering every item avoids an empty Dagger invocation and returns explicit filtered outcomes.
+- List, grep, and glob remove denied discovered paths; strict result denial leaks no entries.
+- Result limits and original request/result indices remain correct after filtering.
+- `ask` is rejected as an invalid effect.
 - Malformed argument shapes fail closed.
 - Denial results contain tool/resource/rule guidance without denied contents.
 - Two agents built in one process retain independent policies.
@@ -389,7 +414,9 @@ No TUI or session changes are needed until `ask` is implemented.
 - Allowed command making allowed changes updates `currEnv`.
 - Allowed script making a denied filesystem change leaves `currEnv` unchanged.
 - Denial result explicitly says changes were not published.
-- Multiple scripts where a later script makes a denied edit publish none of the batch to the session.
+- Multiple strict scripts where a later script makes a denied edit publish none of the batch to the session.
+- Filtered exec skips preflight-denied scripts and advances `currEnv` through allowed per-item checkpoints.
+- A post-exec filtered denial publishes only earlier allowed checkpoints and never executes later scripts on denied state.
 - Added, modified, and deleted paths are returned and normalized.
 - Redirect-output-only changes are excluded.
 - Change-enumeration failure does not publish.
@@ -410,11 +437,12 @@ Manually exercise a real `.veg` configuration through `veg agent chat`. CUE deco
 
 1. Add configuration types/schema/loading and ordered project + agent resolution.
 2. Implement the pure compiled matcher and request-resource extraction with unit tests.
-3. Wire the per-agent preflight callback and structured denials; add callback tests.
-4. Expose complete Dagger exec changed paths with focused environment tests.
-5. Add the injected exec pre-commit filesystem check and no-publication tests.
-6. Document configuration and security limitations.
-7. Run focused tests, manual TUI integration checks, and `veg env sync veg-cli-local`.
+3. Wire per-agent preflight filtering and structured outcomes; add callback tests.
+4. Add Dagger list/grep/glob discovered-path filtering and read-only tests.
+5. Expose complete Dagger exec changed paths and per-item candidate environment URIs with focused environment tests.
+6. Add the injected exec pre-commit filesystem check, strict no-publication tests, and filtered progression tests.
+7. Document configuration and security limitations.
+8. Run focused tests, manual TUI integration checks, and `veg env sync veg-cli-local`.
 
 ## 11. Resolved decisions
 
@@ -425,10 +453,12 @@ This fusion resolves the reports' main differences as follows:
 | Rule representation | Ordered `{tool, pattern, effect}` slices. |
 | Agent override semantics | Append agent rules after project rules; last match wins. |
 | Policy storage | Immutable per-agent closures, never a package-global active policy. |
-| Initial effects | `allow` and `deny`; `ask` rejected or fail-closed. |
+| Initial effects | `allow`, `deny-strict`, and `deny-filter`; `deny` aliases strict; `ask` rejected and deferred entirely. |
 | Empty-policy default | Allow for backward compatibility. |
-| Configured-policy unmatched default | Deny. |
-| Batch behavior | All-or-nothing preflight denial. |
+| Configured-policy unmatched default | Deny; users should write an explicit `*` catchall and cannot opt into unmatched-allow. |
+| Batch behavior | Strict batches reject as a group; filtered batches authorize and execute per item. |
+| Read-only discovered paths | Filter Dagger list/grep/glob results as well as preflight requests. |
+| Filtered exec progression | Publish only allowed per-item checkpoints; never build later work on denied state. |
 | `fs_glob` resource | The current request's glob expression; a future search-root API can improve this. |
 | `fs_grep` resource | Search `path`; `glob` is only a filter. |
 | Exec edit protection | Actual Dagger changed paths, checked before `currEnv` publication. |
@@ -437,11 +467,8 @@ This fusion resolves the reports' main differences as follows:
 | Internal project-context reads | Trusted internal reads, outside model tool authorization. |
 | User-level config | Deferred; repository `.veg` only. |
 
-## 12. Remaining product decisions
+## 12. Product decisions
 
-Only two choices need explicit confirmation before coding:
+Both former open decisions are resolved: `ask` is excluded because its lifecycle works differently and is not worth the initial complexity, and unmatched resources deny. There is no unmatched-allow compatibility option once a policy is configured. Users should deliberately add `*` catchall rules rather than being able to forget the fallback.
 
-1. Reject `ask` at configuration load (recommended), or accept and treat it as deny for forward compatibility.
-2. Deny unmatched resources whenever any rule is configured (recommended), or choose a more compatibility-oriented unmatched-allow rollout.
-
-Everything else can proceed with the semantics above.
+Strict versus filtered denial is explicit per rule, including per-item behavior in batches and read-result filtering. These semantics can proceed without further product decisions.
