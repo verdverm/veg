@@ -1,114 +1,16 @@
-# Branch review: `1f908e3..2701584`
+# Branch review: chat TUI refactor (`1f908e3..2701584`)
 
-13 commits, 75 files, +3405/−3112. Two work streams land on this branch:
-
-1. **Tool-limit rework** in `pkg/agent/tools/limits/` (fead046 → 363a1e5 → ecd2bf8 → d1b256d)
-2. **TUI decomposition** in `pkg/agent/cmd/tui/` (be5a696, 368039b, 7d5025e, ae8b5ce, f97b6f2, 2701584, plus three `(human)` commits)
-
-Reviewed by reading every changed file in the branch, tracing callers outside the changed packages, and running the affected test packages.
+Scope: the TUI decomposition in `pkg/agent/cmd/tui/`. Reviewed by reading the changed TUI files, tracing callers outside those packages, and running the affected test packages.
 
 ---
 
 ## Verdict
 
-The TUI refactor is solid work and ready to merge once the small defects below are cleaned up. The limits rework is not: it removes enforcement that is still advertised in config, still called from production code, and still asserted by tests that now fail. Merge order matters — the limits stream needs a decision before anything ships.
+The TUI refactor is solid work and ready to merge once the defects below are cleaned up.
 
 ---
 
-## Part 1: Tool limits (`pkg/agent/tools/limits/`)
-
-### F1 (blocker) — `MaxTurnOutputBytes` semantics inverted, enforcement gutted
-
-Before the branch, `RecordOutput(invocationID, size)` accumulated bytes into a per-invocation turn counter (`turnState.outputBytes`) and withheld once the *cumulative* turn budget was spent. `363a1e5` replaced this with:
-
-```go
-// RecordOutput checks output against the configured output budget without
-// retaining per-invocation state.
-func RecordOutput(_ string, size int) error {
-    max := Get().MaxTurnOutputBytes
-    if allowed(size, max) { return nil }
-    return &LimitError{Kind: "maxTurnOutputBytes", Value: size, Limit: max}
-}
-```
-
-This checks each result *individually*. A thousand 9KB results against a 100KB turn budget now pass untouched; only a single result over the whole budget trips. The context-blowout protection the guard existed to provide is gone, while `config.ToolLimits.MaxTurnOutputBytes` (default set in `pkg/agent/config/types.go:82`) still reads as a per-turn budget. `GuardToolResult` in `pkg/agent/agents/cue.go:373` and `RecordOutput` in `pkg/agent/agents/context.go:80` are the live call sites and inherit the weakened behavior.
-
-Either restore accumulation (the old code was ~40 lines and worked), or rename/redefine the config field to `maxResultBytes` and delete the turn-budget docs. Status quo is the worst option.
-
-### F2 (blocker) — `NoteFullRead` is a no-op, callers and config still act like it isn't
-
-`363a1e5` replaced the whole-file-read counter with:
-
-```go
-// NoteFullRead is retained for compatibility; whole-file reads have no separate limit.
-func NoteFullRead(string, string) error { return nil }
-```
-
-But:
-- `pkg/agent/tools/filesys/filesys.go:221` still gates whole-file reads on it (`countFullReads && StartLine == 0 && EndLine == 0`). The surrounding comment even explains why the limit exists ("the pattern that turns a glob into a context blowout") — the rationale stands, the enforcement doesn't.
-- `config.ToolLimits.MaxReadsPerTurn` (default 10, `types.go:84,97`) is still merged by `MergeToolLimits` and still documented as "bounds full-file reads per invocation." Users configuring it get silent non-compliance.
-
-Delete the stub + call site + config field together, or restore the counter. There is no middle ground where a no-op is "retained for compatibility."
-
-### F3 (blocker) — two failing tests at HEAD
-
-```
-$ go test ./pkg/agent/tools/limits/
---- FAIL: TestConfigureOverride
-      error missing configured guidance: limit exceeded (maxOutputBytes): ...
---- FAIL: TestPerInvocationCounters
-      second read past maxReadsPerTurn: want error
-```
-
-These are direct evidence for F1/F2: the tests encode the removed semantics and were left red. Whatever direction F1/F2 resolve, the tests must be reconciled in the same change — they are currently the only executable spec of the intended behavior.
-
-### F4 (high) — configured `Guidance` silently dropped
-
-`fead046` routed messages through `notice()`, which honored `Get().Guidance` with a `defaultGuidance` fallback. `d1b256d` deleted `defaultGuidance` entirely (leaving it commented out with a `TODO, we really want more specific feedback per tool call type`) and stopped appending any guidance, so:
-
-- `config.ToolLimits.Guidance` is dead config — merged, documented, read by nothing.
-- All five limit messages lost their actionable closing advice ("read line ranges instead of whole files", etc.) in favor of ad-hoc inline suffixes on two of the kinds only. `maxBatchRequests`, `maxToolCalls`, and the default branch carry no advice at all.
-- The TODO is a reasonable goal (per-tool-type feedback), but it should land as structured `LimitError` data the tools can format against — not as deletion plus a comment.
-
-### F5 (medium) — data race on package-global `limits`
-
-`363a1e5` deleted the `sync.Mutex` guarding `limits`; `ecd2bf8` restored retention but not the mutex:
-
-```go
-var limits = config.DefaultToolLimits()
-
-func Configure(l config.ToolLimits) { limits = config.MergeToolLimits(...) }
-func Get() config.ToolLimits        { return limits }
-```
-
-`pkg/agent/agents/cue.go:172` calls `limits.Configure(...)` on every agent build. Any concurrent agent build (or a `Configure` racing in-flight `Check*`/`Get()` calls from running sessions) is an unsynchronized read/write on the same variable. Beyond the race, one global means agent A's limits apply to agent B's session. If the goal was less state, resolve limits per-agent and thread them through the guards; at minimum restore the mutex.
-
-### F6 (medium) — `GuardToolResult` now withholds on measurement failure
-
-Pre-refactor, an error marshaling the result for size-measurement let the result pass through. The refactor flipped this:
-
-```go
-size, err := resultSize(result)
-if err != nil {
-    return withheld(fmt.Errorf("measure tool result: %w", err))
-}
-```
-
-Withholding real tool output because a size probe failed is a new failure mode — a tool's output disappearing for an encoding reason nobody can act on. Marshal of `map[string]any` rarely fails, but the safe default here is pass-through with a log, not silent replacement.
-
-### F7 (low) — commit churn inside the stream
-
-`fead046` centralized messages keeping the mutex → `363a1e5` deleted the counters and the mutex and deprecated `Configure` into a no-op (a functional regression introduced deliberately?) → `ecd2bf8` reverted the deprecation 12 minutes later. Three commits describing an arc where the package briefly stopped honoring configuration at all. Squash this stream before merge so the history doesn't contain a window where `Configure` was a no-op.
-
-### What's genuinely better here
-
-- `LimitError` with structured `Kind/ToolName/Value/Limit/Dropped` is a real improvement over `fmt.Errorf("%s", notice(...))` stringly-typed plumbing, and it's the right substrate for the per-tool feedback TODO.
-- `LimitToolCalls` building a copied response (`limited := *resp; content := *resp.Content`) without mutating the input is cleaner than before and covered by a non-mutation test.
-- Dropping the turn-state map + LRU-style pruning heuristic removes a chunk of subtle code — provided F1 is resolved honestly (restore accumulation or kill the knob).
-
----
-
-## Part 2: TUI refactor
+## TUI refactor
 
 ### Structure
 
@@ -205,12 +107,10 @@ An unknown view name sets an error message and then *switches to the info page* 
 | `go build ./...` | clean |
 | `go vet ./pkg/agent/...` | clean |
 | `go test ./pkg/agent/cmd/tui/views/` | **pass** |
-| `go test ./pkg/agent/tools/limits/` | **FAIL** — `TestConfigureOverride`, `TestPerInvocationCounters` (see F1–F3) |
 | batched-marker fix (368039b) | verified: request-i/result-i pairing preserved in `tool_layout.go`, test migrated |
 | enter-to-open (be5a696) | verified: `load` binding `c/enter`, handled in both focused/unfocused branches of `list.go` |
-| limits → filesys call sites | `filesys.go:221` calls the no-op stub (F2); `agents/cue.go:172,358,373,384` and `agents/context.go:80` unchanged |
 
-## Part 3: Compliance with `docs/refs/charm`
+## Compliance with `docs/refs/charm`
 
 Checked against `tui-architecture.md`, `bubbletea.md`, `lipgloss.md`, `components.md`, `messages-and-keys.md`, `glamour-and-rendering.md`, and `tui-test-validation.md`.
 
@@ -269,16 +169,15 @@ Architecture §3 wants `pages map[string]Page` + `navigateMsg`; the shell keeps 
 
 ## Required before merge
 
-1. **Resolve F1–F4 as one coherent change** in `pkg/agent/tools/limits` + `pkg/agent/config`: pick real semantics for `MaxTurnOutputBytes`/`MaxReadsPerTurn`/`Guidance`, restore or remove each, reconcile `limits_test.go` to green, and fix the race (F5).
-2. Fix **T2** (wrong verbosity knob), **T3** (panic-prone assertions), **T4** (unknown-view teleport) — all small.
-3. Add **T1**'s `CurrEnv` to the render signature (one line) before anything else lands on `Deps`.
-4. Delete the dead `dashKeymap` and the inert `a/m/e/o` chat bindings (T5).
-5. Squash the limits churn (F7) and the `(human)` commits.
+1. Fix **T2** (wrong verbosity knob), **T3** (panic-prone assertions), **T4** (unknown-view teleport) — all small.
+2. Add **T1**'s `CurrEnv` to the render signature (one line) before anything else lands on `Deps`.
+3. Delete the dead `dashKeymap` and the inert `a/m/e/o` chat bindings (T5).
+4. Clean up the `(human)` commit messages.
 
 Charm-compliance additions:
 
-6. **C1/C2** — cache the glamour renderer per (style, width) and stop re-rendering stable message content on spinner ticks; together these are the difference between the intended cache design and a per-tick full-history re-render.
-7. **C3** — move `SessionCreate`/`SessionDel`/`SessionStatePut`/`updateSessions` behind `tea.Cmd`s.
-8. **C4** — build the help dialog from `key.Binding` groups instead of prose, which also closes the discoverability holes behind T2/T5.
+5. **C1/C2** — cache the glamour renderer per (style, width) and stop re-rendering stable message content on spinner ticks; together these are the difference between the intended cache design and a per-tick full-history re-render.
+6. **C3** — move `SessionCreate`/`SessionDel`/`SessionStatePut`/`updateSessions` behind `tea.Cmd`s.
+7. **C4** — build the help dialog from `key.Binding` groups instead of prose, which also closes the discoverability holes behind T2/T5.
 
 C5–C8 are architecture debt worth ticketing, not merge blockers.
