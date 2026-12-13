@@ -5,7 +5,7 @@ import (
 )
 
 Tool: {
-  schemas.#veg
+	schemas.Veg // needed for reFerences
 
   #veg: agentic: { root: true, kind: "tool" }
 

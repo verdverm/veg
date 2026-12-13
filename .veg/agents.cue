@@ -17,18 +17,7 @@ defaults: {
 
 agents: [string]~(n,_): agentic.Agent & {
 	@agentic(agent)
-
 	name:        string | *n
-	model:       string | *"qwen-flash"
-	description: string
-	promptFiles: [...string]
-	// globalInstruction: string
-	tools:     [...string]
-	toolsets:  [...{name: string, tools: [...string]}]
-	mcp:       [...string]
-	subagents: [...string]
-	// name of an environ
-	environ?: string
 }
 
 agents: veggie: {

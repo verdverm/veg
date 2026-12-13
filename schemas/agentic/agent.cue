@@ -9,7 +9,7 @@ import (
 // You can put these in your module to provide ChatGPT like interactions
 // for the other components in your module, or make a module just for Chats.
 Agent: {
-	schemas.#veg // needed for reFerences
+	schemas.Veg // needed for reFerences
 
 	#veg: agentic: {root: true, kind: "agent"}
 
