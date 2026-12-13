@@ -7,6 +7,10 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
+func permissionsBool(v bool) (*bool, error) {
+	return &v, nil
+}
+
 func TestExecCommands(t *testing.T) {
 	commands, err := execCommands("git status | cat && echo done || echo failed; printf '%s' ok", config.ExecFeatures{AllowPipelines: true, AllowAndOr: true, AllowSequences: true})
 	if err != nil {
@@ -45,8 +49,8 @@ func TestExecCommandsAllowsConfiguredHeredocs(t *testing.T) {
 func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			ExecFeatures: config.ExecFeatures{AllowHeredocs: true},
-			Patterns:     []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
+			Features: config.ExecFeatures{AllowHeredocs: true},
+			Patterns: []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
 		},
 	}, nil)
 	if err != nil {
@@ -105,7 +109,7 @@ func TestExecFeatures(t *testing.T) {
 func TestAuthorizeExecDecomposesScript(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			ExecFeatures: config.ExecFeatures{AllowPipelines: true, AllowAndOr: true},
+			Features: config.ExecFeatures{AllowPipelines: true, AllowAndOr: true},
 			Patterns: []config.PermissionPattern{
 				{Pattern: `^git status$`, Effect: config.PermissionAllow},
 				{Pattern: `^cat$`, Effect: config.PermissionAllow},
@@ -123,5 +127,73 @@ func TestAuthorizeExecDecomposesScript(t *testing.T) {
 	}
 	if p.Authorize("exec", "cat <<EOF\nsecret\nEOF").Allowed {
 		t.Fatal("heredoc was allowed")
+	}
+}
+
+func TestAuthorizeExecFeaturesWithoutPatterns(t *testing.T) {
+	p, err := Compile(config.Permissions{
+		"exec": {
+			Features: config.ExecFeatures{AllowPipelines: true, AllowSequences: true},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Authorize("exec", "git status | head; echo done").Allowed {
+		t.Fatal("features-only policy blocked scripts using allowed features")
+	}
+	if p.Authorize("exec", "echo x > out").Allowed {
+		t.Fatal("features-only policy allowed a disabled feature")
+	}
+	if !p.Authorize("exec", "echo hi").Allowed {
+		t.Fatal("features-only policy blocked an allowed plain command")
+	}
+}
+
+func TestEnforceFSPermissionsGatesPostExecChecks(t *testing.T) {
+	fs, _ := permissionsBool(true)
+	p, err := Compile(config.Permissions{
+		"exec":   {Features: config.ExecFeatures{}, EnforceFS: fs},
+		"fs_*":   {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionAllow}}},
+		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.EnforceFSPermissions() {
+		t.Fatal("explicit true did not survive")
+	}
+	if d, _ := p.AuthorizeExecPaths([]string{"/tmp/x"}); len(d) == 0 {
+		t.Fatal("checks were skipped with enforcement enabled")
+	}
+
+	off := false
+	p, err = Compile(config.Permissions{
+		"exec":   {Features: config.ExecFeatures{}, EnforceFS: &off},
+		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.EnforceFSPermissions() {
+		t.Fatal("enforceFSPermissions: false was ignored")
+	}
+	if d, strict := p.AuthorizeExecPaths([]string{"/tmp/x"}); len(d) != 0 || strict {
+		t.Fatal("checks were enforced with enforcement disabled")
+	}
+
+	p, err = Compile(config.Permissions{
+		"exec":   {Features: config.ExecFeatures{}},
+		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.EnforceFSPermissions() {
+		t.Fatal("enforceFSPermissions did not default to true")
+	}
+	var nilPolicy *Policy
+	if !nilPolicy.EnforceFSPermissions() {
+		t.Fatal("nil policy should keep default")
 	}
 }

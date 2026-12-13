@@ -45,6 +45,24 @@ agents: coding: {
 		"exec",
 		// "@coding_context_provider",
 	]
+
+	// permissions: {
+	// 	exec: {
+	// 		features: {
+	// 			allowHeredocs: false
+	// 			allowEvaluation: false
+	// 			allowBackground: false
+	// 			allowSubshells: false
+	// 			allowOutputRedirects: false
+	// 			allowCommandSubstitution: false
+	// 			allowProcessSubstitution: false
+	// 		}
+	// 		// patterns: [
+	// 		// 	"^rg ": "deny"
+	// 		// 	"^sed ": "deny"
+	// 		// ]
+	// 	}
+	// }
 }
 
 agents: coding_assist: {

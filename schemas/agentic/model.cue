@@ -7,11 +7,11 @@ import (
 Model: {
 	schemas.Veg // needed for reFerences
 
-  #veg: agentic: { root: true, kind: "model" }
+	#veg: agentic: {root: true, kind: "model"}
 
-  name: string
-  id:   string
+	name: string
+	id:   string
 
-  features?: _
-  prices?: _
+	features?: _
+	prices?:   _
 }

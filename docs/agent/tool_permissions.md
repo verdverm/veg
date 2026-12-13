@@ -12,7 +12,7 @@ agents: coding: {
 			]
 		}
 		exec: {
-			execFeatures: {
+			features: {
 				allowDefault: false
 				allowPipelines: true
 			}
@@ -27,11 +27,11 @@ agents: coding: {
 
 An agent's `permissions` map replaces the project defaults. An empty map disables configured restrictions rather than inheriting them.
 
-Each selector is independent. A tool is restricted only by selectors that have patterns for it. Configuring `exec` never restricts the filesystem tools, and a selector with no `patterns` never arms a pattern policy — `execFeatures` alone is a feature setting, not a restriction.
+Each selector is independent. A tool is restricted only by selectors that have patterns for it. Configuring `exec` never restricts the filesystem tools, and a selector with no `patterns` never arms a pattern policy — `features` alone is a feature setting, not a restriction.
 
 ## Configuration scope and merging
 
-Permissions are grouped by tool selector. Supported selectors are `*`, `fs_*`, `exec`, and the individual filesystem tool names. Each selector owns an ordered `patterns` list; `exec` additionally owns shell `execFeatures`.
+Permissions are grouped by tool selector. Supported selectors are `*`, `fs_*`, `exec`, and the individual filesystem tool names. Each selector owns an ordered `patterns` list; `exec` additionally owns shell `features`.
 
 Project and agent policies do **not** merge pattern lists or feature fields. The entire agent `permissions` map replaces the project map when present:
 
@@ -104,11 +104,13 @@ patterns: [
 
 Exec patterns are regular expressions. Scripts are parsed with `mvdan.cc/sh/v3/syntax`; malformed scripts are denied. Pipelines and AND/OR lists are decomposed, and every subcommand must match an allow rule.
 
-`execFeatures` apply on their own, with or without patterns. Setting a feature to `false` rejects the construct even when no patterns exist, because feature checks run before any pattern matching.
+`features` apply on their own, with or without patterns. Setting a feature to `false` rejects the construct even when no patterns exist, because feature checks run before any pattern matching.
+
+`exec.enforceFSPermissions` controls whether changes made by `exec` are also checked against `fs_write`, `fs_edit`, and `fs_del` permissions. It defaults to `true`; set it to `false` to skip these post-exec filesystem checks.
 
 ```cue
 exec: {
-	execFeatures: {
+	features: {
 		allowDefault: false
 		allowPipelines: true
 		allowAndOr: true
@@ -128,7 +130,7 @@ This permits `git status | head && echo done`. It does not permit output redirec
 `allowDefault` supplies the value of every omitted feature flag. It defaults to `true`. Set it to `false` for a deny-by-default policy, then explicitly enable desired features. Note that this changes only which shell constructs may appear; it does not arm pattern restrictions:
 
 ```cue
-execFeatures: {
+features: {
 	allowDefault: false
 	allowEvaluation: false
 	allowCommandSubstitution: false
@@ -164,7 +166,7 @@ CUE resolves these defaults before decoding the policy into Go; individual featu
 These operations are independent. A pipeline requires `allowPipelines`; writing a file requires `allowOutputRedirects` or the broader `allowRedirections`.
 
 ```cue
-execFeatures: {
+features: {
 	allowDefault: false
 	allowPipelines: true
 }
@@ -173,7 +175,7 @@ execFeatures: {
 This allows `cmd | head`, provided both command patterns allow their subcommands. It denies `cmd > file`.
 
 ```cue
-execFeatures: {
+features: {
 	allowDefault: false
 	allowOutputRedirects: true
 }

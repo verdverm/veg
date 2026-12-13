@@ -25,7 +25,7 @@ type compiledRule struct {
 
 // selector holds the patterns configured for one tool selector. A selector
 // with no patterns is not configured: its tool is unrestricted, regardless of
-// what other selectors say. execFeatures belong to exec alone and never arm a
+// what other selectors say. features belong to exec alone and never arm a
 // pattern policy on their own.
 type selector struct {
 	name  string
@@ -62,6 +62,8 @@ func (p *Policy) governed(toolName string) bool {
 type Policy struct {
 	selectors map[string]*selector
 	features  config.ExecFeatures
+	// enforceFS gates post-exec checks against write, edit, and delete permissions.
+	enforceFS bool
 }
 
 // apply records decision d from the rule that produced it.
@@ -96,7 +98,11 @@ func Compile(project config.Permissions, agent *config.Permissions) (*Policy, er
 	}
 	slices.Sort(names)
 
-	p := &Policy{selectors: make(map[string]*selector, len(names)), features: ruleset["exec"].ExecFeatures}
+	enforce := true
+	if v := ruleset["exec"].EnforceFS; v != nil {
+		enforce = *v
+	}
+	p := &Policy{selectors: make(map[string]*selector, len(names)), features: ruleset["exec"].Features, enforceFS: enforce}
 	for i, name := range names {
 		if name != "exec" && name != "fs_*" && name != "*" && !filesystemTools[name] {
 			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, name)
@@ -275,6 +281,13 @@ func (p *Policy) authorizeExec(command string) Decision {
 
 func filesystemTool(toolName string) bool { return filesystemTools[toolName] }
 
+func (p *Policy) EnforceFSPermissions() bool {
+	if p == nil {
+		return true
+	}
+	return p.enforceFS
+}
+
 func Denial(d Decision, detail string) map[string]any {
 	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", d.Tool, d.Resource, d.Rule.Effect, d.Rule.Pattern)
 	if detail != "" {
@@ -404,6 +417,9 @@ func (p *Policy) HasFilterRules() bool {
 }
 
 func (p *Policy) AuthorizeExecPaths(paths []string) (denied []Decision, strict bool) {
+	if !p.EnforceFSPermissions() {
+		return nil, false
+	}
 	for _, resource := range paths {
 		for _, toolName := range []string{"fs_write", "fs_edit", "fs_del"} {
 			d := p.Authorize(toolName, resource)

@@ -109,8 +109,8 @@ func TestAuthorize(t *testing.T) {
 		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
 	})
 	permissions["exec"] = config.ToolPermissions{
-		Patterns:     permissions["exec"].Patterns,
-		ExecFeatures: config.ExecFeatures{AllowSequences: true},
+		Patterns: permissions["exec"].Patterns,
+		Features: config.ExecFeatures{AllowSequences: true},
 	}
 	p, err := Compile(permissions, nil)
 	if err != nil {
@@ -299,6 +299,12 @@ func TestAuthorizeExecPaths(t *testing.T) {
 	d, s = execOnly.AuthorizeExecPaths([]string{"x"})
 	if s || len(d) != 0 {
 		t.Fatalf("exec-only policy blocked exec changes: %v %v", d, s)
+	}
+
+	unmatched := mustCompile(t, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}}, config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}})
+	d, s = unmatched.AuthorizeExecPaths([]string{"x"})
+	if !s || len(d) != 1 {
+		t.Fatal("configured filesystem fallback must deny exec changes")
 	}
 }
 func TestDenial(t *testing.T) {

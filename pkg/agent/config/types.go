@@ -89,12 +89,13 @@ const (
 type Permissions map[string]ToolPermissions
 
 type ToolPermissions struct {
-	Patterns     []PermissionPattern `json:"patterns"`
-	ExecFeatures ExecFeatures        `json:"execFeatures,omitempty"`
+	Patterns  []PermissionPattern `json:"patterns"`
+	Features  ExecFeatures        `json:"features,omitempty"`
+	EnforceFS *bool               `json:"enforceFSPermissions,omitempty"`
 }
 
 // ExecFeatures controls shell constructs independently of command patterns.
-// CUE resolves unset flags to execFeatures.allowDefault before decoding.
+// CUE resolves unset flags to features.allowDefault before decoding.
 type ExecFeatures struct {
 	AllowHeredocs            bool `json:"allowHeredocs,omitempty"`
 	AllowCommandSubstitution bool `json:"allowCommandSubstitution,omitempty"`

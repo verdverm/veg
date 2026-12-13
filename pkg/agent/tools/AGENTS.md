@@ -75,7 +75,7 @@ Shared guardrail used by the tools and the agent callbacks.
 - `GuardBatchArgs` / `GuardToolResult` (before/after-tool callbacks) apply the same bounds to tools that do not check themselves.
 
 ### Permissions (`permissions/`)
-Ordered project and per-agent `{tool, pattern, effect}` rules authorize `fs_*` and `exec`. Each selector is independent: only selectors with patterns for a tool restrict it, so configuring `exec` never touches filesystem tools and `execFeatures` alone arms no pattern policy. Effects are `allow`, `deny-strict` (alias `deny`), and `deny-filter`; `ask` is not supported. An empty policy preserves allow-all behavior, while a tool that does have applicable patterns denies unmatched resources.
+Ordered project and per-agent `{tool, pattern, effect}` rules authorize `fs_*` and `exec`. Each selector is independent: only selectors with patterns for a tool restrict it, so configuring `exec` never touches filesystem tools and `features` alone arms no pattern policy. Effects are `allow`, `deny-strict` (alias `deny`), and `deny-filter`; `ask` is not supported. An empty policy preserves allow-all behavior, while a tool that does have applicable patterns denies unmatched resources.
 
 Filesystem rules use doublestar globs and exec rules use Go regular expressions. `fs_list`, `fs_glob`, and `fs_grep` also enforce policy on discovered paths. Exec inspects actual Dagger changes before publishing them to session state; filtered policies execute scripts one at a time and stop at a denied change.
 

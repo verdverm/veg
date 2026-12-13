@@ -7,8 +7,8 @@ import (
 Tool: {
 	schemas.Veg // needed for reFerences
 
-  #veg: agentic: { root: true, kind: "tool" }
+	#veg: agentic: {root: true, kind: "tool"}
 
-  name: string
+	name: string
 
 }

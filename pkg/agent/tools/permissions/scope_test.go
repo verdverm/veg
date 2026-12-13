@@ -6,11 +6,11 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-// execFeatures alone must not arm a pattern policy: the whole agent is left
+// features alone must not arm a pattern policy: the whole agent is left
 // unrestricted, including other tools and their settings.
 func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
 	p, err := Compile(config.Permissions{
-		"exec": {ExecFeatures: config.ExecFeatures{AllowEvaluation: false}},
+		"exec": {Features: config.ExecFeatures{AllowEvaluation: false}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -30,10 +30,10 @@ func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
 	}
 }
 
-// execFeatures still rejects disabled shell constructs without any patterns.
+// features still rejects disabled shell constructs without any patterns.
 func TestExecFeaturesOnlyStillChecksShellFeatures(t *testing.T) {
 	p, err := Compile(config.Permissions{
-		"exec": {ExecFeatures: config.ExecFeatures{AllowPipelines: false}},
+		"exec": {Features: config.ExecFeatures{AllowPipelines: false}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
