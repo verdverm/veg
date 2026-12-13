@@ -42,7 +42,22 @@ Agent: {
 #Permissions: {
 	[string]~(tool,_): {
 		patterns: [...#PermissionPattern]
+		features?: #ShellFeatures
 	}
+}
+
+#ShellFeatures: {
+	allowHeredocs?:            bool
+	allowCommandSubstitution?: bool
+	allowProcessSubstitution?: bool
+	allowSubshells?:           bool
+	allowControlFlow?:         bool
+	allowFunctions?:           bool
+	allowBackground?:          bool
+	allowArithmetic?:          bool
+	allowRedirections?:        bool
+	allowExpansions?:          bool
+	allowEvaluation?:          bool
 }
 
 #PermissionPattern: {

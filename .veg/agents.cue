@@ -28,10 +28,25 @@ agents: [string]~(n,_): {
 	subagents: [...string]
 	// Replaces the project defaults when present, including with an empty map.
 	permissions?: {
-		[string]~(_tool,_): patterns: [...{
-			pattern: string
-			effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
-		}]
+		[string]~(_tool,_): {
+			patterns: [...{
+				pattern: string
+				effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
+			}]
+			features?: {
+				allowHeredocs?:            bool
+				allowCommandSubstitution?: bool
+				allowProcessSubstitution?: bool
+				allowSubshells?:           bool
+				allowControlFlow?:         bool
+				allowFunctions?:           bool
+				allowBackground?:          bool
+				allowArithmetic?:          bool
+				allowRedirections?:        bool
+				allowExpansions?:          bool
+				allowEvaluation?:          bool
+			}
+		}
 	}
 
 	// name of an environ

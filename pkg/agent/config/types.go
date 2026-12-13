@@ -90,6 +90,24 @@ type Permissions map[string]ToolPermissions
 
 type ToolPermissions struct {
 	Patterns []PermissionPattern `json:"patterns"`
+	Features ShellFeatures       `json:"features,omitempty"`
+}
+
+// ShellFeatures controls shell constructs independently of command patterns.
+// Zero values deny potentially surprising features; common redirection,
+// control flow, arithmetic, and variable expansion must be enabled explicitly.
+type ShellFeatures struct {
+	AllowHeredocs            bool `json:"allowHeredocs,omitempty"`
+	AllowCommandSubstitution bool `json:"allowCommandSubstitution,omitempty"`
+	AllowProcessSubstitution bool `json:"allowProcessSubstitution,omitempty"`
+	AllowSubshells           bool `json:"allowSubshells,omitempty"`
+	AllowControlFlow         bool `json:"allowControlFlow,omitempty"`
+	AllowFunctions           bool `json:"allowFunctions,omitempty"`
+	AllowBackground          bool `json:"allowBackground,omitempty"`
+	AllowArithmetic          bool `json:"allowArithmetic,omitempty"`
+	AllowRedirections        bool `json:"allowRedirections,omitempty"`
+	AllowExpansions          bool `json:"allowExpansions,omitempty"`
+	AllowEvaluation          bool `json:"allowEvaluation,omitempty"`
 }
 
 type PermissionPattern struct {

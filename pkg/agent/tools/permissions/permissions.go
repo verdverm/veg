@@ -25,6 +25,7 @@ type compiledRule struct {
 type Policy struct {
 	rules      []compiledRule
 	configured bool
+	features   config.ShellFeatures
 }
 
 type Decision struct {
@@ -52,7 +53,7 @@ func Compile(project config.Permissions, agent *config.Permissions) (*Policy, er
 			rules = append(rules, config.PermissionRule{Tool: selector, PermissionPattern: pattern})
 		}
 	}
-	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules))}
+	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules)), features: ruleset["exec"].Features}
 	for i, rule := range rules {
 		if rule.Tool != "exec" && rule.Tool != "fs_*" && rule.Tool != "*" && !filesystemTools[rule.Tool] {
 			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, rule.Tool)
@@ -97,15 +98,30 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	if p == nil || !p.configured || (toolName != "exec" && !filesystemTools[toolName]) {
 		return d
 	}
-	if toolName != "exec" {
-		normalized, err := NormalizePath(resource)
+	if toolName == "exec" {
+		commands, err := execCommands(resource, p.features)
 		if err != nil {
 			d.Allowed = false
-			d.Rule = config.PermissionRule{Pattern: "<malformed resource>", Effect: config.PermissionDenyStrict}
+			d.Rule = config.PermissionRule{Pattern: "<invalid shell script>", Effect: config.PermissionDenyStrict}
 			return d
 		}
-		d.Resource = normalized
+		for _, command := range commands {
+			d = p.authorizeExec(command)
+			if !d.Allowed {
+				d.Resource = resource
+				return d
+			}
+		}
+		d.Resource = resource
+		return d
 	}
+	normalized, err := NormalizePath(resource)
+	if err != nil {
+		d.Allowed = false
+		d.Rule = config.PermissionRule{Pattern: "<malformed resource>", Effect: config.PermissionDenyStrict}
+		return d
+	}
+	d.Resource = normalized
 	var matchedRule *compiledRule
 	for i := range p.rules {
 		rule := &p.rules[i]
@@ -113,14 +129,10 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 			continue
 		}
 		matched := false
-		if toolName == "exec" {
-			matched = rule.regex != nil && rule.regex.MatchString(resource)
-		} else if doublestar.ValidatePattern(rule.Pattern) {
+		if doublestar.ValidatePattern(rule.Pattern) {
 			matched, _ = doublestar.Match(rule.Pattern, d.Resource)
 		}
 		if matched {
-			// A deny is terminal: later, narrower rules cannot reopen access.
-			// Otherwise the last allow/filter match determines the decision.
 			if rule.effect == config.PermissionDenyStrict {
 				d.Allowed = false
 				d.Rule = rule.PermissionRule
@@ -140,6 +152,31 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	return d
 }
 
+func (p *Policy) authorizeExec(command string) Decision {
+	d := Decision{Tool: "exec", Resource: command}
+	var matchedRule *compiledRule
+	for i := range p.rules {
+		rule := &p.rules[i]
+		if rule.Tool != "*" && rule.Tool != "exec" {
+			continue
+		}
+		if rule.regex != nil && rule.regex.MatchString(command) {
+			if rule.effect == config.PermissionDenyStrict {
+				d.Rule = rule.PermissionRule
+				return d
+			}
+			matchedRule = rule
+		}
+	}
+	if matchedRule != nil {
+		d.Allowed = matchedRule.effect == config.PermissionAllow
+		d.Filter = matchedRule.effect == config.PermissionDenyFilter
+		d.Rule = matchedRule.PermissionRule
+		return d
+	}
+	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
+	return d
+}
 func Denial(d Decision, detail string) map[string]any {
 	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", d.Tool, d.Resource, d.Rule.Effect, d.Rule.Pattern)
 	if detail != "" {
