@@ -13,7 +13,7 @@ import (
 // execCommands returns the individually executable commands in a script.
 // Binary command expressions are split recursively so every part must be
 // authorized independently. Other shell constructs remain intact.
-func execCommands(script string, features config.ShellFeatures) ([]string, error) {
+func execCommands(script string, features config.ExecFeatures) ([]string, error) {
 	file, err := syntax.NewParser().Parse(strings.NewReader(script), "")
 	if err != nil {
 		return nil, fmt.Errorf("invalid shell script: %w", err)

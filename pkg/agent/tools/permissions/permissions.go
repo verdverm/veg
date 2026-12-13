@@ -25,7 +25,7 @@ type compiledRule struct {
 type Policy struct {
 	rules      []compiledRule
 	configured bool
-	features   config.ShellFeatures
+	features   config.ExecFeatures
 }
 
 type Decision struct {

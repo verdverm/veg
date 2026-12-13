@@ -90,12 +90,12 @@ type Permissions map[string]ToolPermissions
 
 type ToolPermissions struct {
 	Patterns     []PermissionPattern `json:"patterns"`
-	ExecFeatures ShellFeatures       `json:"execFeatures,omitempty"`
+	ExecFeatures ExecFeatures        `json:"execFeatures,omitempty"`
 }
 
-// ShellFeatures controls shell constructs independently of command patterns.
+// ExecFeatures controls shell constructs independently of command patterns.
 // CUE resolves unset flags to execFeatures.allowDefault before decoding.
-type ShellFeatures struct {
+type ExecFeatures struct {
 	AllowHeredocs            bool `json:"allowHeredocs,omitempty"`
 	AllowCommandSubstitution bool `json:"allowCommandSubstitution,omitempty"`
 	AllowProcessSubstitution bool `json:"allowProcessSubstitution,omitempty"`

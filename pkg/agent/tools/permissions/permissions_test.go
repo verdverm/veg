@@ -2,10 +2,11 @@ package permissions
 
 import (
 	"fmt"
-	"github.com/verdverm/veg/pkg/agent/config"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/verdverm/veg/pkg/agent/config"
 )
 
 func testPermissions(rules []config.PermissionRule) config.Permissions {
@@ -109,7 +110,7 @@ func TestAuthorize(t *testing.T) {
 	})
 	permissions["exec"] = config.ToolPermissions{
 		Patterns:     permissions["exec"].Patterns,
-		ExecFeatures: config.ShellFeatures{AllowSequences: true},
+		ExecFeatures: config.ExecFeatures{AllowSequences: true},
 	}
 	p, err := Compile(permissions, nil)
 	if err != nil {

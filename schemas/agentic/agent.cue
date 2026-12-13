@@ -2,7 +2,7 @@ package agentic
 
 import (
 	"github.com/verdverm/veg/schemas"
-	"github.com/verdverm/veg/schemas/common"
+	// "github.com/verdverm/veg/schemas/common"
 )
 
 // Chat represents a call to an LLM via the `veg chat with' command.
@@ -13,7 +13,8 @@ Agent: {
 
 	#veg: agentic: {root: true, kind: "agent"}
 
-	name: common.NameLabel
+	// name: common.NameLabel
+	name: string
 
 	// default model
 	model?: string

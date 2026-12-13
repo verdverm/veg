@@ -8,7 +8,7 @@ import (
 )
 
 func TestExecCommands(t *testing.T) {
-	commands, err := execCommands("git status | cat && echo done || echo failed; printf '%s' ok", config.ShellFeatures{AllowPipelines: true, AllowAndOr: true, AllowSequences: true})
+	commands, err := execCommands("git status | cat && echo done || echo failed; printf '%s' ok", config.ExecFeatures{AllowPipelines: true, AllowAndOr: true, AllowSequences: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,20 +20,20 @@ func TestExecCommands(t *testing.T) {
 
 func TestExecCommandsRejectsHeredocs(t *testing.T) {
 	for _, script := range []string{"cat <<EOF\nsecret\nEOF", "cat <<-EOF\nsecret\nEOF"} {
-		if _, err := execCommands(script, config.ShellFeatures{}); err == nil {
+		if _, err := execCommands(script, config.ExecFeatures{}); err == nil {
 			t.Fatalf("heredoc was accepted: %q", script)
 		}
 	}
 }
 
 func TestExecCommandsRejectsInvalidScripts(t *testing.T) {
-	if _, err := execCommands("echo &&", config.ShellFeatures{}); err == nil {
+	if _, err := execCommands("echo &&", config.ExecFeatures{}); err == nil {
 		t.Fatal("invalid script was accepted")
 	}
 }
 
 func TestExecCommandsAllowsConfiguredHeredocs(t *testing.T) {
-	commands, err := execCommands("cat <<EOF\nhello\nEOF", config.ShellFeatures{AllowHeredocs: true})
+	commands, err := execCommands("cat <<EOF\nhello\nEOF", config.ExecFeatures{AllowHeredocs: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestExecCommandsAllowsConfiguredHeredocs(t *testing.T) {
 func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			ExecFeatures: config.ShellFeatures{AllowHeredocs: true},
+			ExecFeatures: config.ExecFeatures{AllowHeredocs: true},
 			Patterns:     []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
 		},
 	}, nil)
@@ -57,43 +57,43 @@ func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
 	}
 }
 
-func TestShellFeatures(t *testing.T) {
+func TestExecFeatures(t *testing.T) {
 	tests := []struct {
 		name, script string
-		enable       func(*config.ShellFeatures)
+		enable       func(*config.ExecFeatures)
 	}{
-		{"command substitution", "echo $(id)", func(f *config.ShellFeatures) { f.AllowCommandSubstitution = true }},
-		{"backtick substitution", "echo `id`", func(f *config.ShellFeatures) { f.AllowCommandSubstitution = true }},
-		{"process substitution", "cat <(printf x)", func(f *config.ShellFeatures) { f.AllowProcessSubstitution = true }},
-		{"subshell", "(echo x)", func(f *config.ShellFeatures) { f.AllowSubshells = true }},
-		{"group", "{ echo x; }", func(f *config.ShellFeatures) { f.AllowSubshells = true }},
-		{"if", "if true; then echo x; fi", func(f *config.ShellFeatures) { f.AllowControlFlow = true }},
-		{"for", "for x in a; do echo x; done", func(f *config.ShellFeatures) { f.AllowControlFlow = true }},
-		{"while", "while false; do echo x; done", func(f *config.ShellFeatures) { f.AllowControlFlow = true }},
-		{"case", "case x in x) echo x;; esac", func(f *config.ShellFeatures) { f.AllowControlFlow = true }},
-		{"function", "f() { echo x; }", func(f *config.ShellFeatures) { f.AllowFunctions = true }},
-		{"background", "echo x &", func(f *config.ShellFeatures) { f.AllowBackground = true }},
-		{"pipeline", "echo x | cat", func(f *config.ShellFeatures) { f.AllowPipelines = true }},
-		{"and", "true && echo x", func(f *config.ShellFeatures) { f.AllowAndOr = true }},
-		{"or", "false || echo x", func(f *config.ShellFeatures) { f.AllowAndOr = true }},
-		{"sequence", "echo x; echo y", func(f *config.ShellFeatures) { f.AllowSequences = true }},
-		{"input redirect", "cat <in", func(f *config.ShellFeatures) { f.AllowInputRedirects = true }},
-		{"output redirect", "echo x >out", func(f *config.ShellFeatures) { f.AllowOutputRedirects = true }},
-		{"all redirections", "cat <in >out", func(f *config.ShellFeatures) { f.AllowRedirections = true }},
-		{"arithmetic", "echo $((1 + 1))", func(f *config.ShellFeatures) { f.AllowArithmetic = true }},
-		{"redirection", "echo x >out", func(f *config.ShellFeatures) { f.AllowRedirections = true }},
-		{"expansion", "echo ${HOME}", func(f *config.ShellFeatures) { f.AllowExpansions = true }},
-		{"eval", "eval echo x", func(f *config.ShellFeatures) { f.AllowEvaluation = true }},
-		{"exec", "exec echo x", func(f *config.ShellFeatures) { f.AllowEvaluation = true }},
-		{"source", "source file", func(f *config.ShellFeatures) { f.AllowEvaluation = true }},
-		{"dot", ". file", func(f *config.ShellFeatures) { f.AllowEvaluation = true }},
+		{"command substitution", "echo $(id)", func(f *config.ExecFeatures) { f.AllowCommandSubstitution = true }},
+		{"backtick substitution", "echo `id`", func(f *config.ExecFeatures) { f.AllowCommandSubstitution = true }},
+		{"process substitution", "cat <(printf x)", func(f *config.ExecFeatures) { f.AllowProcessSubstitution = true }},
+		{"subshell", "(echo x)", func(f *config.ExecFeatures) { f.AllowSubshells = true }},
+		{"group", "{ echo x; }", func(f *config.ExecFeatures) { f.AllowSubshells = true }},
+		{"if", "if true; then echo x; fi", func(f *config.ExecFeatures) { f.AllowControlFlow = true }},
+		{"for", "for x in a; do echo x; done", func(f *config.ExecFeatures) { f.AllowControlFlow = true }},
+		{"while", "while false; do echo x; done", func(f *config.ExecFeatures) { f.AllowControlFlow = true }},
+		{"case", "case x in x) echo x;; esac", func(f *config.ExecFeatures) { f.AllowControlFlow = true }},
+		{"function", "f() { echo x; }", func(f *config.ExecFeatures) { f.AllowFunctions = true }},
+		{"background", "echo x &", func(f *config.ExecFeatures) { f.AllowBackground = true }},
+		{"pipeline", "echo x | cat", func(f *config.ExecFeatures) { f.AllowPipelines = true }},
+		{"and", "true && echo x", func(f *config.ExecFeatures) { f.AllowAndOr = true }},
+		{"or", "false || echo x", func(f *config.ExecFeatures) { f.AllowAndOr = true }},
+		{"sequence", "echo x; echo y", func(f *config.ExecFeatures) { f.AllowSequences = true }},
+		{"input redirect", "cat <in", func(f *config.ExecFeatures) { f.AllowInputRedirects = true }},
+		{"output redirect", "echo x >out", func(f *config.ExecFeatures) { f.AllowOutputRedirects = true }},
+		{"all redirections", "cat <in >out", func(f *config.ExecFeatures) { f.AllowRedirections = true }},
+		{"arithmetic", "echo $((1 + 1))", func(f *config.ExecFeatures) { f.AllowArithmetic = true }},
+		{"redirection", "echo x >out", func(f *config.ExecFeatures) { f.AllowRedirections = true }},
+		{"expansion", "echo ${HOME}", func(f *config.ExecFeatures) { f.AllowExpansions = true }},
+		{"eval", "eval echo x", func(f *config.ExecFeatures) { f.AllowEvaluation = true }},
+		{"exec", "exec echo x", func(f *config.ExecFeatures) { f.AllowEvaluation = true }},
+		{"source", "source file", func(f *config.ExecFeatures) { f.AllowEvaluation = true }},
+		{"dot", ". file", func(f *config.ExecFeatures) { f.AllowEvaluation = true }},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := execCommands(tc.script, config.ShellFeatures{}); err == nil {
+			if _, err := execCommands(tc.script, config.ExecFeatures{}); err == nil {
 				t.Fatal("disabled feature was allowed")
 			}
-			var features config.ShellFeatures
+			var features configExecFeatures.
 			tc.enable(&features)
 			if _, err := execCommands(tc.script, features); err != nil {
 				t.Fatalf("enabled feature was denied: %v", err)
@@ -105,7 +105,7 @@ func TestShellFeatures(t *testing.T) {
 func TestAuthorizeExecDecomposesScript(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			ExecFeatures: config.ShellFeatures{AllowPipelines: true, AllowAndOr: true},
+			ExecFeatures: config.ExecFeatures{AllowPipelines: true, AllowAndOr: true},
 			Patterns: []config.PermissionPattern{
 				{Pattern: `^git status$`, Effect: config.PermissionAllow},
 				{Pattern: `^cat$`, Effect: config.PermissionAllow},
