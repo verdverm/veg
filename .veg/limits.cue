@@ -16,17 +16,21 @@ limits: {
 	maxBatchRequests: 10
 
 	// output of a single request, unless overridden in outputLimits
-	maxOutputBytes: 42000
+	maxOutputBytes: 100000 // needs to change to tokens
 
 	// total tool output allowed in one invocation before results are withheld
-	maxTurnOutputBytes: 250000
+	maxTurnOutputBytes: 500000 // needs to change to tokens
 
 	// whole-file reads (no startLine/endLine) allowed in one invocation
-	maxReadsPerTurn: 10
+	maxReadsPerTurn: -1
+	// we don't really want to limit read count
 
-	outputLimits: {
-		fs_read: 120000
-		exec:    120000
+	// TODO: calls: { ... }
+
+	// TODO: remove "Limits" suffix
+	outputLimits: { // needs to change to tokens, move dedicated fields here, so all token output limits are nested
+		fs_read: 20000
+		exec:    20000
 	}
 
 	// guidance appended to every limit-exceeded notice. Leave unset to use the
