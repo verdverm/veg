@@ -1,6 +1,7 @@
 package views
 
 import (
+	"context"
 	"reflect"
 	"testing"
 	"unsafe"
@@ -10,6 +11,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/consts"
 	vegruntime "github.com/verdverm/veg/pkg/runtime"
 )
@@ -68,5 +70,55 @@ func TestCreateSessionUsesDefaultsAndOptionsOnce(t *testing.T) {
 				t.Fatalf("created sessions = %d, want 1", len(resp.Sessions))
 			}
 		})
+	}
+}
+
+type testSummaryService struct {
+	adksession.Service
+}
+
+func (s testSummaryService) ListSessionSummaries(ctx context.Context, req *adksession.ListRequest) ([]vegsession.SessionSummary, error) {
+	response, err := s.List(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	summaries := make([]vegsession.SessionSummary, len(response.Sessions))
+	for i, sess := range response.Sessions {
+		summaries[i].Session = sess
+	}
+	return summaries, nil
+}
+
+func TestEnteringListRefreshesSessions(t *testing.T) {
+	cfg := config.NewConfig()
+	cfg.Defaults = config.SessionDefaults{Agent: "default-agent"}
+	cfg.Agents["default-agent"] = config.Agent{Name: "default-agent"}
+	service := adksession.InMemoryService()
+	ar := &aruntime.Runtime{AppName: "test", Agentic: cfg, S: testSummaryService{service}}
+	sessions := make(map[string]*common.Session)
+	field := reflect.ValueOf(ar).Elem().FieldByName("sessions")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(sessions))
+	field = reflect.ValueOf(ar).Elem().FieldByName("promptSubs")
+	reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.MakeMap(field.Type()))
+	m, err := InitialModel(&vegruntime.Runtime{Ctx: t.Context()}, ar, "chat", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.CreateSession(); err != nil {
+		t.Fatal(err)
+	}
+
+	m.clearSession()
+	cmd := m.updateCurrName("list")
+	if cmd == nil {
+		t.Fatal("entering list did not request a refresh")
+	}
+	msg := cmd()
+	if result, ok := msg.(sessionListMsg); ok && result.err != nil {
+		t.Fatalf("refreshing list: %v", result.err)
+	}
+	_, _ = m.Update(msg)
+	if len(m.list.sessions) != 1 || len(m.list.table.Rows()) != 1 {
+		t.Fatalf("list sessions = %d, rows = %d; want 1 each", len(m.list.sessions), len(m.list.table.Rows()))
 	}
 }

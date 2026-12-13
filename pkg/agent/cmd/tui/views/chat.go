@@ -407,7 +407,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case key.Matches(msg, m.keymap.info):
 			if !m.textarea.Focused() {
-				m.root.updateCurrName("info")
+				return m, m.root.updateCurrName("info")
 			}
 
 		case key.Matches(msg, m.keymap.back):
@@ -415,7 +415,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.textarea.Blur()
 			} else {
 				m.root.clearSession()
-				m.root.updateCurrName("list")
+				return m, m.root.updateCurrName("list")
 			}
 		case key.Matches(msg, m.keymap.send):
 			if m.textarea.Focused() {

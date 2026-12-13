@@ -579,9 +579,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case key.Matches(msg, m.keymap.add):
 			if (m.currName == "chat" && m.chat != nil && !m.chat.textarea.Focused()) || (m.currName == "list" && !m.list.input.Focused()) {
-				m.updateCurrName("chat")
+				viewCmd := m.updateCurrName("chat")
 				m.chat.textarea.Focus()
-				return m, m.requestSessionCreate()
+				return m, tea.Batch(viewCmd, m.requestSessionCreate())
 			}
 
 		case key.Matches(msg, m.keymap.quit):
@@ -719,7 +719,7 @@ func (m *Model) View() tea.View {
 	return view
 }
 
-func (m *Model) updateCurr(i int) {
+func (m *Model) updateCurr(i int) tea.Cmd {
 	// update index
 	lv := len(pageNames)
 	i = (i + lv) % lv
@@ -743,6 +743,7 @@ func (m *Model) updateCurr(i int) {
 		}
 		m.curr = m.list
 		m.list.updateRows()
+		return m.requestSessionList()
 	case "chat":
 		if m.chat == nil {
 			m.chat = initialChatModel(m)
@@ -750,9 +751,10 @@ func (m *Model) updateCurr(i int) {
 		m.curr = m.chat
 		m.chat.textarea.Focus()
 	}
+	return nil
 }
 
-func (m *Model) updateCurrName(view string) {
+func (m *Model) updateCurrName(view string) tea.Cmd {
 	// find name
 	i := -1
 	for j, v := range pageNames {
@@ -763,10 +765,10 @@ func (m *Model) updateCurrName(view string) {
 	}
 	if i == -1 {
 		m.msg = "unknown view: " + view
-		return
+		return nil
 	}
 
-	m.updateCurr(i)
+	return m.updateCurr(i)
 }
 
 func (m *Model) clearSession() {

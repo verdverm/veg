@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"google.golang.org/genai"
 )
@@ -74,6 +75,27 @@ func TestRenderMessagesReusesComponents(t *testing.T) {
 	for i := range first {
 		if first[i] != second[i] {
 			t.Fatalf("renderMessages() line %d changed between renders:\n%q\n%q", i, first[i], second[i])
+		}
+	}
+}
+
+func TestRenderUserPromptWrapsWithoutTruncating(t *testing.T) {
+	prompt := "first line\nsecond line with enough words to wrap without losing any tokens"
+	events := testEvents{{
+		Author:      "user",
+		LLMResponse: toolContent("user", &genai.Part{Text: prompt}),
+	}}
+	m := testRenderModel(events, toolVerbosityPreview, thoughtVerbosityLine)
+	m.subwidth = 32
+	plain := ansi.Strip(strings.Join(renderMessages(m), "\n"))
+	for _, want := range []string{"first line", "second line", "losing", "any tokens"} {
+		if !strings.Contains(plain, want) {
+			t.Fatalf("wrapped prompt lost %q:\n%s", want, plain)
+		}
+	}
+	for _, line := range strings.Split(plain, "\n") {
+		if lipgloss.Width(line) > m.subwidth {
+			t.Fatalf("wrapped prompt exceeds width %d: %q", m.subwidth, line)
 		}
 	}
 }

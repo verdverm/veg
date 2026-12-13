@@ -118,10 +118,10 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				sid := m.table.SelectedRow()[SESSION_LIST_ID_POS]
 				m.root.currSid = sid
 				cmd = tea.Batch(
+					m.root.updateCurrName("info"),
 					m.root.requestSessionLoad(sid),
 					m.root.refreshQueueStateCmd(sid),
 				)
-				m.root.updateCurrName("info")
 				m.root.updateRootTitle()
 			}
 
@@ -147,7 +147,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "info":
 				m.mode = ""
 				m.root.clearSession()
-				m.root.updateCurrName("list")
+				cmd = m.root.updateCurrName("list")
 			}
 		case key.Matches(msg, m.keymap.load):
 			switch m.mode {
@@ -168,8 +168,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.root.clearSession()
 					sid := m.table.SelectedRow()[SESSION_LIST_ID_POS]
 					m.root.currSid = sid
-					m.root.updateCurrName("chat")
-					cmd = m.root.chat.refresh()
+					cmd = tea.Batch(m.root.updateCurrName("chat"), m.root.chat.refresh())
 				}
 			}
 		}

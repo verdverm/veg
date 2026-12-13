@@ -41,7 +41,7 @@ func (m *UserMessage) render(ctx SessionContext) []string {
 		return m.messageState.lines
 	}
 	inner := max(1, ctx.Width-4)
-	styled := lipgloss.NewStyle().Foreground(lipgloss.Color("4")).MaxWidth(inner).Render(m.original())
+	styled := lipgloss.NewStyle().Foreground(lipgloss.Color("4")).Width(inner).Render(m.original())
 	box := userBorderStyle.Width(inner + 2).Render(styled)
 	lines := strings.Split(box, "\n")
 	m.signature, m.rendered = signature, signature
