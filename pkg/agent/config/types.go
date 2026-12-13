@@ -8,6 +8,7 @@ import (
 func NewConfig() *Config {
 	return &Config{
 		Presets:   make(map[string]Preset),
+		Providers: make(map[string]Model),
 		Models:    make(map[string]Model),
 		Agents:    make(map[string]Agent),
 		Tools:     make(map[string]Tool),
@@ -26,6 +27,8 @@ type Config struct {
 
 	// Limits guards how much tool output may enter the context.
 	Limits ToolLimits `json:"limits"`
+
+	Providers map[string]Model `json:"providers"`
 
 	Models   map[string]Model   `json:"models"`
 	Agents   map[string]Agent   `json:"agents"`
@@ -142,9 +145,16 @@ func MergeToolLimits(base, override ToolLimits) ToolLimits {
 }
 
 type SessionDefaults struct {
-	Agent   string `json:"agent"`
-	Model   string `json:"model"`
-	Environ string `json:"environ"`
+	Agent         string `json:"agent"`
+	Model         string `json:"model"`
+	Environ       string `json:"environ"`
+	AuthHeader    string `json:"authHeader"`
+	AuthEnvVar    string `json:"authEnvVar"`
+	SessionHeader string `json:"sessionHeader"`
+	// AuthPrefix is prepended to the env var secret in the auth header,
+	// e.g. "Bearer " for gateways that require it in the raw value.
+	AuthPrefix string            `json:"authPrefix"`
+	Headers    map[string]string `json:"headers"`
 }
 
 type ProjectConfig struct {
@@ -165,10 +175,15 @@ type Preset struct {
 }
 
 type Model struct {
-	Name     string `json:"name"`
-	Id       string `json:"id"`
-	Provider string `json:"provider"`
-	BaseURL  string `json:"baseurl"`
+	Name          string            `json:"name"`
+	Id            string            `json:"id"`
+	Provider      string            `json:"provider"`
+	BaseURL       string            `json:"baseurl"`
+	AuthHeader    string            `json:"authHeader"`
+	AuthEnvVar    string            `json:"authEnvVar"`
+	SessionHeader string            `json:"sessionHeader"`
+	AuthPrefix    string            `json:"authPrefix"`
+	Headers       map[string]string `json:"headers"`
 }
 
 type Tool struct {

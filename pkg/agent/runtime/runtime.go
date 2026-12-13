@@ -186,15 +186,11 @@ func (r *Runtime) handleMessage(c *Client, m *Message) {
 }
 
 func (R *Runtime) init() (err error) {
+	R.Agentic = agentconfig.NewConfig()
 	// err = R.ReadConfig()
 	// if err != nil {
 	// 	return fmt.Errorf("while reading config: %w", err)
 	// }
-
-	err = R.initModels()
-	if err != nil {
-		return fmt.Errorf("while init'n models: %w", err)
-	}
 
 	// rich per-model metadata (context window, pricing, thinking levels)
 	// from the upstreams' /v1/models. Never fatal: the TUI falls back to
@@ -271,10 +267,13 @@ func (R *Runtime) initModels() (err error) {
 				return fmt.Errorf("while decoding'n model %q: %w", a.Value, err)
 			}
 
+			m = agents.ResolveModel(R.Agentic.Defaults, R.Agentic.Providers, m)
 			switch m.Provider {
 
 			case "openai", "":
-				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL)
+				headers := models.NewHeaderConfig(m)
+				// limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
+				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)
 				}
@@ -364,6 +363,16 @@ func (r *Runtime) BackfillAgentic() error {
 				name = a.Veg.Agentic.Name
 			}
 			cfg.Agents[name] = m
+		case "provider":
+			var m agentconfig.Model
+			if err := a.Value.Decode(&m); err != nil {
+				return err
+			}
+			name := m.Provider
+			if name == "" {
+				name = a.Veg.Agentic.Name
+			}
+			cfg.Providers[name] = m
 		case "model":
 			var m agentconfig.Model
 			err := a.Value.Decode(&m)
@@ -404,15 +413,7 @@ func (r *Runtime) BackfillAgentic() error {
 			if err != nil {
 				return err
 			}
-			if d.Agent != "" {
-				cfg.Defaults.Agent = d.Agent
-			}
-			if d.Model != "" {
-				cfg.Defaults.Model = d.Model
-			}
-			if d.Environ != "" {
-				cfg.Defaults.Environ = d.Environ
-			}
+			cfg.Defaults = d
 
 		case "limits":
 			var l agentconfig.ToolLimits
@@ -446,6 +447,10 @@ func (r *Runtime) BackfillAgentic() error {
 	prepareTemplates(cfg)
 
 	r.Agentic = cfg
+	// limits.Configure(cfg.Limits)
+	if err := r.initModels(); err != nil {
+		return fmt.Errorf("while init'n models: %w", err)
+	}
 	// TODO, this needs to be per client / session / workspace
 	r.ApiRuntime.Agentic = cfg
 	r.ResumeQueuedPrompts()
