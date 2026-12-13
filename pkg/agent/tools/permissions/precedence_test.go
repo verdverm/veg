@@ -104,9 +104,10 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 			tool:     "fs_read", resource: "config/.env.production", matched: "**/.env*",
 		},
 		{
-			name:     "rules for another tool do not grant access",
+			// Only fs_read has patterns, so fs_write is unrestricted.
+			name:     "rules for another tool do not restrict this tool",
 			patterns: patterns("docs/**", "allow", "**", "deny"),
-			tool:     "fs_write", resource: "docs/guide.md", matched: "<unmatched>",
+			tool:     "fs_write", resource: "docs/guide.md", allowed: true,
 		},
 	}
 

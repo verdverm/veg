@@ -27,6 +27,8 @@ agents: coding: {
 
 An agent's `permissions` map replaces the project defaults. An empty map disables configured restrictions rather than inheriting them.
 
+Each selector is independent. A tool is restricted only by selectors that have patterns for it. Configuring `exec` never restricts the filesystem tools, and a selector with no `patterns` never arms a pattern policy — `execFeatures` alone is a feature setting, not a restriction.
+
 ## Configuration scope and merging
 
 Permissions are grouped by tool selector. Supported selectors are `*`, `fs_*`, `exec`, and the individual filesystem tool names. Each selector owns an ordered `patterns` list; `exec` additionally owns shell `execFeatures`.
@@ -84,7 +86,7 @@ Filesystem precedence is evaluated in this order:
 3. Select the deepest matching specificity tier, counting components other than `**`.
 4. Within that tier, any strict deny wins.
 5. Otherwise the last matching allow or `deny-filter` rule wins.
-6. No match means strict denial.
+6. No match means strict denial, but only for tools that have at least one applicable pattern. A tool no selector covers is unrestricted.
 
 The exact-tool, `fs_*`, and `*` selectors participate in the same specificity calculation. Selector specificity alone does not override a deeper path rule.
 
@@ -101,6 +103,8 @@ patterns: [
 ## Shell execution
 
 Exec patterns are regular expressions. Scripts are parsed with `mvdan.cc/sh/v3/syntax`; malformed scripts are denied. Pipelines and AND/OR lists are decomposed, and every subcommand must match an allow rule.
+
+`execFeatures` apply on their own, with or without patterns. Setting a feature to `false` rejects the construct even when no patterns exist, because feature checks run before any pattern matching.
 
 ```cue
 exec: {
@@ -121,7 +125,7 @@ This permits `git status | head && echo done`. It does not permit output redirec
 
 ## Feature defaults and overrides
 
-`allowDefault` supplies the value of every omitted feature flag. It defaults to `true`. Set it to `false` for a deny-by-default policy, then explicitly enable desired features:
+`allowDefault` supplies the value of every omitted feature flag. It defaults to `true`. Set it to `false` for a deny-by-default policy, then explicitly enable desired features. Note that this changes only which shell constructs may appear; it does not arm pattern restrictions:
 
 ```cue
 execFeatures: {

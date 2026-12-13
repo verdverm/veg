@@ -16,16 +16,65 @@ var filesystemTools = map[string]bool{
 	"fs_write": true, "fs_edit": true, "fs_del": true,
 }
 
+// compiledRule is one pattern within a selector.
 type compiledRule struct {
 	config.PermissionRule
 	effect config.PermissionEffect
 	regex  *regexp.Regexp
 }
 
+// selector holds the patterns configured for one tool selector. A selector
+// with no patterns is not configured: its tool is unrestricted, regardless of
+// what other selectors say. execFeatures belong to exec alone and never arm a
+// pattern policy on their own.
+type selector struct {
+	name  string
+	rules []compiledRule
+}
+
+func (s *selector) matches(toolName string) bool {
+	if s == nil || len(s.rules) == 0 {
+		return false
+	}
+	switch s.name {
+	case "*":
+		return true
+	case "exec":
+		return toolName == "exec"
+	case "fs_*":
+		return filesystemTools[toolName]
+	default:
+		return s.name == toolName
+	}
+}
+
+// governed reports whether any selector has patterns covering this tool. An
+// ungoverned tool is allowed outright, so unrelated selectors cannot deny it.
+func (p *Policy) governed(toolName string) bool {
+	for _, sel := range p.selectors {
+		if sel.matches(toolName) {
+			return true
+		}
+	}
+	return false
+}
+
 type Policy struct {
-	rules      []compiledRule
-	configured bool
-	features   config.ExecFeatures
+	selectors map[string]*selector
+	features  config.ExecFeatures
+}
+
+// apply records decision d from the rule that produced it.
+func (d *Decision) apply(rule compiledRule) {
+	d.Allowed = rule.effect == config.PermissionAllow
+	d.Filter = rule.effect == config.PermissionDenyFilter
+	d.Rule = rule.PermissionRule
+}
+
+// denyDefault closes a resource that no configured pattern matched.
+func (d *Decision) denyDefault() {
+	d.Allowed = false
+	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
 }
 
 type Decision struct {
@@ -41,47 +90,46 @@ func Compile(project config.Permissions, agent *config.Permissions) (*Policy, er
 	if agent != nil {
 		ruleset = *agent
 	}
-	var selectors []string
-	for selector := range ruleset {
-		selectors = append(selectors, selector)
+	var names []string
+	for name := range ruleset {
+		names = append(names, name)
 	}
-	slices.Sort(selectors)
+	slices.Sort(names)
 
-	var rules []config.PermissionRule
-	for _, selector := range selectors {
-		for _, pattern := range ruleset[selector].Patterns {
-			rules = append(rules, config.PermissionRule{Tool: selector, PermissionPattern: pattern})
+	p := &Policy{selectors: make(map[string]*selector, len(names)), features: ruleset["exec"].ExecFeatures}
+	for i, name := range names {
+		if name != "exec" && name != "fs_*" && name != "*" && !filesystemTools[name] {
+			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, name)
 		}
-	}
-	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules)), features: ruleset["exec"].ExecFeatures}
-	for i, rule := range rules {
-		if rule.Tool != "exec" && rule.Tool != "fs_*" && rule.Tool != "*" && !filesystemTools[rule.Tool] {
-			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, rule.Tool)
-		}
-		effect := rule.Effect
-		if effect == config.PermissionDeny {
-			effect = config.PermissionDenyStrict
-		}
-		if effect != config.PermissionAllow && effect != config.PermissionDenyStrict && effect != config.PermissionDenyFilter {
-			return nil, fmt.Errorf("permission rule %d: invalid effect %q", i, rule.Effect)
-		}
-		cr := compiledRule{PermissionRule: rule, effect: effect}
-		if rule.Tool == "exec" || rule.Tool == "*" {
-			re, err := regexp.Compile(rule.Pattern)
-			if err != nil && rule.Tool == "exec" {
-				return nil, fmt.Errorf("permission rule %d: invalid exec regexp: %w", i, err)
+		sel := &selector{name: name}
+		for j, pattern := range ruleset[name].Patterns {
+			rule := config.PermissionRule{Tool: name, PermissionPattern: pattern}
+			effect := rule.Effect
+			if effect == config.PermissionDeny {
+				effect = config.PermissionDenyStrict
 			}
-			cr.regex = re
-		}
-		if rule.Tool != "exec" && !doublestar.ValidatePattern(rule.Pattern) {
-			if rule.Tool != "*" || cr.regex == nil {
-				return nil, fmt.Errorf("permission rule %d: invalid filesystem glob %q", i, rule.Pattern)
+			if effect != config.PermissionAllow && effect != config.PermissionDenyStrict && effect != config.PermissionDenyFilter {
+				return nil, fmt.Errorf("permission rule %d: invalid effect %q", j, rule.Effect)
 			}
+			cr := compiledRule{PermissionRule: rule, effect: effect}
+			if name == "exec" || name == "*" {
+				re, err := regexp.Compile(rule.Pattern)
+				if err != nil && name == "exec" {
+					return nil, fmt.Errorf("permission rule %d: invalid exec regexp: %w", j, err)
+				}
+				cr.regex = re
+			}
+			if name != "exec" && !doublestar.ValidatePattern(rule.Pattern) {
+				if name != "*" || cr.regex == nil {
+					return nil, fmt.Errorf("permission rule %d: invalid filesystem glob %q", j, rule.Pattern)
+				}
+			}
+			if name == "*" && cr.regex == nil && !doublestar.ValidatePattern(rule.Pattern) {
+				return nil, fmt.Errorf("permission rule %d: invalid pattern", j)
+			}
+			sel.rules = append(sel.rules, cr)
 		}
-		if rule.Tool == "*" && cr.regex == nil && !doublestar.ValidatePattern(rule.Pattern) {
-			return nil, fmt.Errorf("permission rule %d: invalid pattern", i)
-		}
-		p.rules[i] = cr
+		p.selectors[name] = sel
 	}
 	return p, nil
 }
@@ -104,16 +152,24 @@ func filesystemSpecificity(pattern string) int {
 	return specificity
 }
 
+// Authorize decides a single resource for a tool. Tools with no configured
+// patterns are always allowed: configuring one selector never restricts
+// another tool or its unrelated settings.
 func (p *Policy) Authorize(toolName, resource string) Decision {
 	d := Decision{Allowed: true, Tool: toolName, Resource: resource}
-	if p == nil || !p.configured || (toolName != "exec" && !filesystemTools[toolName]) {
+	if p == nil || !filesystemTool(toolName) && toolName != "exec" {
 		return d
 	}
+	// Feature checks apply whether or not exec has patterns: they constrain
+	// which shell constructs may appear at all.
 	if toolName == "exec" {
 		commands, err := execCommands(resource, p.features)
 		if err != nil {
 			d.Allowed = false
 			d.Rule = config.PermissionRule{Pattern: "<invalid shell script>", Effect: config.PermissionDenyStrict}
+			return d
+		}
+		if !p.governed(toolName) {
 			return d
 		}
 		for _, command := range commands {
@@ -126,6 +182,9 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 		d.Resource = resource
 		return d
 	}
+	if !p.governed(toolName) {
+		return d
+	}
 	normalized, err := NormalizePath(resource)
 	if err != nil {
 		d.Allowed = false
@@ -135,69 +194,87 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	d.Resource = normalized
 	var matchedRule *compiledRule
 	matchedSpecificity := -1
-	for i := range p.rules {
-		rule := &p.rules[i]
-		if rule.Tool != "*" && rule.Tool != toolName && !(rule.Tool == "fs_*" && filesystemTools[toolName]) {
-			continue
-		}
-		matched := false
-		if doublestar.ValidatePattern(rule.Pattern) {
-			matched, _ = doublestar.Match(rule.Pattern, d.Resource)
-		}
-		if matched {
-			specificity := filesystemSpecificity(rule.Pattern)
-			if specificity < matchedSpecificity {
+	for _, sel := range p.selectors {
+		for i := range sel.rules {
+			rule := &sel.rules[i]
+			if !matchesTool(rule.Tool, toolName) {
 				continue
 			}
-			if specificity > matchedSpecificity {
-				matchedRule = nil
-				matchedSpecificity = specificity
+			matched := false
+			if doublestar.ValidatePattern(rule.Pattern) {
+				matched, _ = doublestar.Match(rule.Pattern, d.Resource)
 			}
-			if rule.effect == config.PermissionDenyStrict {
-				matchedRule = rule
-				continue
-			}
-			if matchedRule == nil || matchedRule.effect != config.PermissionDenyStrict {
-				matchedRule = rule
+			if matched {
+				specificity := filesystemSpecificity(rule.Pattern)
+				if specificity < matchedSpecificity {
+					continue
+				}
+				if specificity > matchedSpecificity {
+					matchedRule = nil
+					matchedSpecificity = specificity
+				}
+				if rule.effect == config.PermissionDenyStrict {
+					matchedRule = rule
+					continue
+				}
+				if matchedRule == nil || matchedRule.effect != config.PermissionDenyStrict {
+					matchedRule = rule
+				}
 			}
 		}
 	}
 	if matchedRule != nil {
-		d.Allowed = matchedRule.effect == config.PermissionAllow
-		d.Filter = matchedRule.effect == config.PermissionDenyFilter
-		d.Rule = matchedRule.PermissionRule
+		d.apply(*matchedRule)
 		return d
 	}
-	d.Allowed = false
-	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
+	d.denyDefault()
 	return d
 }
 
+// matchesTool reports whether a rule's selector applies to this tool.
+func matchesTool(selectorName, toolName string) bool {
+	switch selectorName {
+	case "*":
+		return true
+	case "exec":
+		return toolName == "exec"
+	case "fs_*":
+		return filesystemTools[toolName]
+	default:
+		return selectorName == toolName
+	}
+}
+
+// authorizeExec matches one command against exec and wildcard selectors.
 func (p *Policy) authorizeExec(command string) Decision {
-	d := Decision{Tool: "exec", Resource: command}
+	d := Decision{Tool: "exec", Resource: command, Allowed: true}
 	var matchedRule *compiledRule
-	for i := range p.rules {
-		rule := &p.rules[i]
-		if rule.Tool != "*" && rule.Tool != "exec" {
-			continue
-		}
-		if rule.regex != nil && rule.regex.MatchString(command) {
-			if rule.effect == config.PermissionDenyStrict {
-				d.Rule = rule.PermissionRule
-				return d
+	for _, sel := range p.selectors {
+		for i := range sel.rules {
+			rule := &sel.rules[i]
+			if rule.Tool != "*" && rule.Tool != "exec" {
+				continue
 			}
-			matchedRule = rule
+			if rule.regex != nil && rule.regex.MatchString(command) {
+				if rule.effect == config.PermissionDenyStrict {
+					d.Allowed = false
+					d.Rule = rule.PermissionRule
+					return d
+				}
+				matchedRule = rule
+			}
 		}
 	}
 	if matchedRule != nil {
-		d.Allowed = matchedRule.effect == config.PermissionAllow
-		d.Filter = matchedRule.effect == config.PermissionDenyFilter
-		d.Rule = matchedRule.PermissionRule
+		d.apply(*matchedRule)
 		return d
 	}
-	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
+	d.denyDefault()
 	return d
 }
+
+func filesystemTool(toolName string) bool { return filesystemTools[toolName] }
+
 func Denial(d Decision, detail string) map[string]any {
 	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", d.Tool, d.Resource, d.Rule.Effect, d.Rule.Pattern)
 	if detail != "" {
@@ -208,7 +285,7 @@ func Denial(d Decision, detail string) map[string]any {
 }
 
 func (p *Policy) GuardToolCall(toolName string, args map[string]any) map[string]any {
-	if p == nil || !p.configured || (toolName != "exec" && !filesystemTools[toolName]) {
+	if p == nil || (!p.governed(toolName)) {
 		return nil
 	}
 	raw, ok := args["requests"]
@@ -316,9 +393,11 @@ func (p *Policy) HasFilterRules() bool {
 	if p == nil {
 		return false
 	}
-	for _, rule := range p.rules {
-		if rule.effect == config.PermissionDenyFilter {
-			return true
+	for _, sel := range p.selectors {
+		for _, rule := range sel.rules {
+			if rule.effect == config.PermissionDenyFilter {
+				return true
+			}
 		}
 	}
 	return false

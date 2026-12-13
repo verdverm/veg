@@ -93,7 +93,7 @@ func TestExecFeatures(t *testing.T) {
 			if _, err := execCommands(tc.script, config.ExecFeatures{}); err == nil {
 				t.Fatal("disabled feature was allowed")
 			}
-			var features configExecFeatures.
+			var features config.ExecFeatures
 			tc.enable(&features)
 			if _, err := execCommands(tc.script, features); err != nil {
 				t.Fatalf("enabled feature was denied: %v", err)

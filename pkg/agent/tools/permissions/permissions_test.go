@@ -64,7 +64,7 @@ func TestCompileAgentOverrideAndNormalizesDeny(t *testing.T) {
 		t.Fatal(e)
 	}
 	project["fs_read"] = config.ToolPermissions{Patterns: []config.PermissionPattern{{Pattern: "changed", Effect: "allow"}}}
-	if len(p.rules) != 1 {
+	if len(p.selectors["fs_read"].rules) != 1 {
 		t.Fatal("compiled policy aliases caller storage")
 	}
 	d := p.Authorize("fs_read", ".env")
@@ -164,6 +164,8 @@ func TestWildcardRegexpDoesNotBecomeGlob(t *testing.T) {
 	if p.Authorize("exec", "echo x").Allowed {
 		t.Fatal("regexp should match exec")
 	}
+	// "(?s).*" is a regexp for exec only; as a glob it matches nothing, so the
+	// filesystem path falls through to the unmatched default.
 	d := p.Authorize("fs_read", "x")
 	if d.Allowed || d.Rule.Pattern != "<unmatched>" {
 		t.Fatalf("%+v", d)
@@ -291,10 +293,12 @@ func TestAuthorizeExecPaths(t *testing.T) {
 	if !s || len(d) != 2 {
 		t.Fatalf("%v %v", d, s)
 	}
-	unmatched := mustCompile(t, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}})
-	d, s = unmatched.AuthorizeExecPaths([]string{"x"})
-	if !s || len(d) != 1 {
-		t.Fatal("configured filesystem fallback must deny exec changes")
+	// An exec-only policy leaves filesystem tools unrestricted, so exec-made
+	// changes are not blocked by an unrelated selector.
+	execOnly := mustCompile(t, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}})
+	d, s = execOnly.AuthorizeExecPaths([]string{"x"})
+	if s || len(d) != 0 {
+		t.Fatalf("exec-only policy blocked exec changes: %v %v", d, s)
 	}
 }
 func TestDenial(t *testing.T) {
