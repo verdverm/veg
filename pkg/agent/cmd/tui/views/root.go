@@ -837,7 +837,7 @@ func (m *Model) CreateSession() error {
 		m.msg = "session create failed: " + err.Error()
 		return err
 	}
-	return m.createSession()
+	return nil
 }
 
 func (m *Model) requestSessionCreate() tea.Cmd {
