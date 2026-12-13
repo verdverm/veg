@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 )
 
@@ -105,7 +106,10 @@ func TestFetchModelInfosLive(t *testing.T) {
 	defer srv.Close()
 
 	// dedup: same URL twice yields one entry
-	out := FetchModelInfos(context.Background(), []string{srv.URL + "/v1", srv.URL + "/v1/"})
+	out := FetchModelInfos(context.Background(), []Upstream{
+		{BaseURL: srv.URL + "/v1"},
+		{BaseURL: srv.URL + "/v1/"},
+	})
 	infos, ok := out[srv.URL+"/v1"]
 	if !ok {
 		t.Fatalf("missing entry for %q; got %v", srv.URL+"/v1", out)
@@ -115,8 +119,37 @@ func TestFetchModelInfosLive(t *testing.T) {
 	}
 
 	// failing upstream is skipped, not fatal
-	out = FetchModelInfos(context.Background(), []string{srv.URL + "/v1", "http://127.0.0.1:1/v1"})
+	out = FetchModelInfos(context.Background(), []Upstream{{BaseURL: srv.URL + "/v1"}, {BaseURL: "http://127.0.0.1:1/v1"}})
 	if _, ok := out[srv.URL+"/v1"]; !ok {
 		t.Error("working upstream dropped when another failed")
+	}
+}
+
+func TestFetchModelInfosAuthHeader(t *testing.T) {
+	const envVar = "VEG_TEST_INFO_AUTH"
+	var got string
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = r.Header.Get("Authorization")
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer srv.Close()
+	t.Setenv(envVar, "secret-key")
+
+	headers := HeaderConfig{
+		AuthHeader: "Authorization",
+		AuthEnvVar: envVar,
+		AuthPrefix: "Token ",
+		Headers:    map[string]string{"X-Extra": "yes"},
+	}
+	_ = FetchModelInfos(context.Background(), []Upstream{{BaseURL: srv.URL + "/v1", Headers: headers}})
+
+	mu.Lock()
+	defer mu.Unlock()
+	if got != "Token secret-key" {
+		t.Errorf("Authorization = %q, want %q", got, "Token secret-key")
 	}
 }
