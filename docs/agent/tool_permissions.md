@@ -7,8 +7,8 @@ agents: coding: {
 	permissions: {
 		fs_read: {
 			patterns: [
-				{pattern: "docs/**", effect: "allow"},
-				{pattern: "**", effect: "deny"},
+				["docs/**", "allow"],
+				["**", "deny"],
 			]
 		}
 		exec: {
@@ -17,8 +17,8 @@ agents: coding: {
 				allowPipelines: true
 			}
 			patterns: [
-				{pattern: "^git status$", effect: "allow"},
-				{pattern: "^head$", effect: "allow"},
+				["^git status$", "allow"],
+				["^head$", "allow"],
 			]
 		}
 	}
@@ -37,12 +37,12 @@ Project and agent policies do **not** merge pattern lists or feature fields. The
 
 ```cue
 permissions: {
-	fs_read: {patterns: [{pattern: "docs/**", effect: "allow"}]}
-	exec: {patterns: [{pattern: "^git status$", effect: "allow"}]}
+	fs_read: {patterns: [["docs/**", "allow"]]}
+	exec: {patterns: [["^git status$", "allow"]]}
 }
 agents: coding: {
 	permissions: {
-		fs_read: {patterns: [{pattern: "src/**", effect: "allow"}]}
+		fs_read: {patterns: [["src/**", "allow"]]}
 	}
 }
 ```
@@ -53,7 +53,7 @@ This replacement model is intentional: inheritance by appending rules makes it d
 
 ```cue
 let common = {
-	fs_read: {patterns: [{pattern: "docs/**", effect: "allow"}]}
+	fs_read: {patterns: [["docs/**", "allow"]]}
 }
 agents: coding: permissions: common
 ```
@@ -71,7 +71,7 @@ Feature defaults are resolved in CUE rather than with tri-state Go fields. Every
 
 ## Pattern effects and selectors
 
-Each entry has a `pattern` and an `effect`:
+Each entry is a `[pattern, effect]` pair:
 
 - `allow`: permit the resource.
 - `deny` or `deny-strict`: reject the request or batch.
@@ -92,9 +92,9 @@ The exact-tool, `fs_*`, and `*` selectors participate in the same specificity ca
 
 ```cue
 patterns: [
-	{pattern: "docs/**", effect: "allow"},
-	{pattern: "docs/private/**", effect: "deny"},
-	{pattern: "**", effect: "deny"},
+	["docs/**", "allow"],
+	["docs/private/**", "deny"],
+	["**", "deny"],
 ]
 ```
 
@@ -116,9 +116,9 @@ exec: {
 		allowAndOr: true
 	}
 	patterns: [
-		{pattern: "^git status$", effect: "allow"},
-		{pattern: "^head$", effect: "allow"},
-		{pattern: "^echo ", effect: "allow"},
+		["^git status$", "allow"],
+		["^head$", "allow"],
+		["^echo ", "allow"],
 	]
 }
 ```

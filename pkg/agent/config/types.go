@@ -1,6 +1,9 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/templates"
 )
@@ -89,7 +92,7 @@ const (
 type Permissions map[string]ToolPermissions
 
 type ToolPermissions struct {
-	Patterns  []PermissionPattern `json:"patterns"`
+	Patterns  []PermissionPattern `json:"-"`
 	Features  ExecFeatures        `json:"features,omitempty"`
 	EnforceFS *bool               `json:"enforceFSPermissions,omitempty"`
 }
@@ -113,6 +116,25 @@ type ExecFeatures struct {
 	AllowOutputRedirects     bool `json:"allowOutputRedirects,omitempty"`
 	AllowExpansions          bool `json:"allowExpansions,omitempty"`
 	AllowEvaluation          bool `json:"allowEvaluation,omitempty"`
+}
+
+// UnmarshalJSON decodes each pattern as a [pattern, effect] pair.
+func (p *ToolPermissions) UnmarshalJSON(data []byte) error {
+	type rawToolPermissions struct {
+		Patterns  [][2]string  `json:"patterns"`
+		Features  ExecFeatures `json:"features,omitempty"`
+		EnforceFS *bool        `json:"enforceFSPermissions,omitempty"`
+	}
+	var raw rawToolPermissions
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("tool permissions: %w", err)
+	}
+	p.Features, p.EnforceFS = raw.Features, raw.EnforceFS
+	p.Patterns = make([]PermissionPattern, len(raw.Patterns))
+	for i, pair := range raw.Patterns {
+		p.Patterns[i] = PermissionPattern{Pattern: pair[0], Effect: PermissionEffect(pair[1])}
+	}
+	return nil
 }
 
 type PermissionPattern struct {

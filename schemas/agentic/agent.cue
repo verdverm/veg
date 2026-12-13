@@ -43,7 +43,7 @@ Agent: {
 
 #Permissions: {
 	[string]~(tool,_): {
-		patterns: [...#PermissionPattern]
+		patterns: [...[string, #PermissionEffect]]
 		...
 	}
 }
@@ -91,9 +91,4 @@ Agent: {
 	allowExpansions: bool | *allowDefault
 	// Permit eval, exec, source, and . commands.
 	allowEvaluation: bool | *allowDefault
-}
-
-#PermissionPattern: {
-	pattern: string
-	effect:  #PermissionEffect
 }
