@@ -62,12 +62,12 @@ func TestHeaderTransport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := newHTTPClient(HeaderConfig{
+	client := &http.Client{Transport: middlewareTransport{base: http.DefaultTransport, config: HeaderConfig{
 		AuthHeader:    "X-API-Key",
 		AuthEnvVar:    "TEST_PROVIDER_KEY",
 		AuthPrefix:    "Bearer ",
 		SessionHeader: "X-Conversation",
-	})
+	}}}
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestHeaderTransportNoAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := newHTTPClient(HeaderConfig{SessionHeader: "X-Session-ID"}).Do(req)
+	resp, err := (&http.Client{Transport: middlewareTransport{base: http.DefaultTransport, config: HeaderConfig{SessionHeader: "X-Session-ID"}}}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

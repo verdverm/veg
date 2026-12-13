@@ -22,7 +22,7 @@ type HTTPTokenizer struct {
 }
 
 func NewHTTPTokenizer(modelName, baseURL string, headers HeaderConfig) *HTTPTokenizer {
-	client := newHTTPClient(headers)
+	client := &http.Client{Transport: middlewareTransport{config: headers, base: http.DefaultTransport}}
 	client.Timeout = 30 * time.Second
 	return &HTTPTokenizer{
 		model:   modelName,

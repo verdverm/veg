@@ -18,9 +18,8 @@ import (
 // header + env var.
 func OpenAI(ctx context.Context, modelName, baseURL string, headers HeaderConfig) (model.LLM, error) {
 	return openaimodel.NewModel(ctx, modelName, &openaimodel.ClientConfig{
-		APIKey:     "",
-		BaseURL:    baseURL,
-		API:        openaimodel.APIResponses,
-		HTTPClient: newHTTPClient(headers),
+		BaseURL: baseURL,
+		API:     openaimodel.APIResponses,
+		Options: headersOptions(headers),
 	})
 }
