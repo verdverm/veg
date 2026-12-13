@@ -55,9 +55,11 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 			return interrupted()
 		}
 		if err != nil {
+			emit(i, environ.StatusError)
 			return ExecResults{}, err
 		}
 		if len(resp.Results) != 1 {
+			emit(i, environ.StatusError)
 			return ExecResults{}, fmt.Errorf("exec runner returned %d results for one request", len(resp.Results))
 		}
 		item := execResultsFromResponse(name, resp).Results[0]

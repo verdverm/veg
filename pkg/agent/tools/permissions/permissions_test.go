@@ -337,6 +337,40 @@ func TestIndependentPolicies(t *testing.T) {
 	}
 }
 
+func TestEmptyPolicyIsUnrestricted(t *testing.T) {
+	project := testPermissions([]config.PermissionRule{{
+		Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "^allowed$", Effect: config.PermissionAllow},
+	}})
+	empty := config.Permissions{}
+	policies := map[string]*Policy{}
+	var nilPolicy *Policy
+	policies["nil policy"] = nilPolicy
+	policies["empty policy"] = mustCompile(t)
+	var err error
+	policies["empty agent override"], err = Compile(project, &empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, policy := range policies {
+		t.Run(name, func(t *testing.T) {
+			for _, script := range []string{"echo ok", "echo x | cat >result", "if true; then echo yes; fi &"} {
+				args := map[string]any{"requests": []any{map[string]any{"script": script}}}
+				if got := policy.GuardToolCall("exec", args); got != nil {
+					t.Fatalf("empty policy denied %q: %v", script, got)
+				}
+				if !policy.Authorize("exec", script).Allowed {
+					t.Fatalf("empty policy authorization denied %q", script)
+				}
+			}
+			for _, tool := range []string{"fs_read", "fs_write", "fs_del"} {
+				if got := policy.GuardToolCall(tool, map[string]any{"requests": []any{map[string]any{"path": ".env"}}}); got != nil {
+					t.Fatalf("empty policy denied %s: %v", tool, got)
+				}
+			}
+		})
+	}
+}
+
 func TestGuardToolCallFeaturesOnly(t *testing.T) {
 	p, err := Compile(config.Permissions{"exec": {Features: config.ExecFeatures{AllowPipelines: false}}}, nil)
 	if err != nil {

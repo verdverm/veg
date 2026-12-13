@@ -31,7 +31,6 @@ Agent: {
 	subagents: [...string]
 
 	// Replaces the project defaults when present, including with an empty map.
-	// Use agentic.#ExecPermissions when configuring exec.
 	permissions?: #Permissions
 
 	// name of an agentic environment

@@ -175,7 +175,7 @@ func filesystemSpecificity(pattern string) int {
 // another tool or its unrelated settings.
 func (p *Policy) Authorize(toolName, resource string) Decision {
 	d := Decision{Allowed: true, Tool: toolName, Resource: resource}
-	if p == nil || !filesystemTool(toolName) && toolName != "exec" {
+	if p == nil || len(p.selectors) == 0 || !filesystemTool(toolName) && toolName != "exec" {
 		return d
 	}
 	// Feature checks apply whether or not exec has patterns: they constrain
@@ -303,7 +303,7 @@ func Denial(d Decision, detail string) map[string]any {
 }
 
 func (p *Policy) GuardToolCall(toolName string, args map[string]any) map[string]any {
-	if p == nil || (!p.governed(toolName) && toolName != "exec") {
+	if p == nil || len(p.selectors) == 0 || (!p.governed(toolName) && toolName != "exec") {
 		return nil
 	}
 	raw, ok := args["requests"]

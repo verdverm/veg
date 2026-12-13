@@ -86,20 +86,11 @@ permissions: {
 }
 ```
 
-This does not restrict `exec` by itself. Shell execution has its own selector and can create files unless command rules or post-exec filesystem checks deny the operation.
+`fs_ro` and `fs_rw` are fixed tool groups, not per-request access modes. Configuring `fs_ro` governs only the four read-oriented tools; configuring `fs_rw` governs only the three modifying tools. Each group uses the same glob matching and unmatched-resource denial as an exact tool selector. Consequently, a policy containing only `fs_ro` leaves modifying tools unrestricted, while a policy containing both groups can grant reads and deny modifications as above.
 
-A wildcard can establish a shared baseline while individual selectors provide exceptions:
+Neither group governs `exec`. To constrain shell commands, configure `exec.patterns` or `exec.features`. `fs_rw` can additionally reject filesystem changes after shell execution because those changes are checked against the write, edit, and delete selectors before publication.
 
-```cue
-permissions: {
-	"*": {
-		patterns: [["**", "deny"]]
-	}
-	fs_ro: {
-		patterns: [["docs/**", "allow"]]
-	}
-}
-```
+The selector groups compose with wildcard and exact-tool rules. At equal path specificity, `fs_ro` overrides `*` and `fs_*` for read tools, `fs_rw` does the same for modifying tools, and an exact tool selector overrides its group.
 
 The `*` pattern is interpreted as a filesystem glob for filesystem tools and as a Go regular expression for `exec`. Consequently, one wildcard pattern need not match both kinds of resource. Prefer separate `fs_*` and `exec` selectors when shared syntax would be confusing.
 
@@ -312,7 +303,7 @@ Most tools accept a `requests` batch. Strict denial rejects the entire batch bef
 
 Post-exec filtering needs separate execution candidates. When a policy contains filter rules, Veg runs exec scripts one at a time and publishes only candidates whose changes are allowed. It stops after a denied candidate, leaving later requests as `not_run`. The last allowed environment remains current.
 
-The exec batch timeout applies across the whole batch, including filtered one-at-a-time execution. `timeoutSeconds` overrides the five-minute default. Cancellation or timeout returns interrupted results and does not publish the interrupted candidate.
+The exec batch timeout applies across the whole batch, including filtered one-at-a-time execution. `timeoutSeconds` overrides the five-minute default. Cancellation or timeout returns interrupted results and does not publish the interrupted candidate. A runner error emits a terminal `error` progress event; a malformed single-item response, including an empty result list, is also an error rather than a panic. Requests left unexecuted remain `not_run`.
 
 ## Security boundaries
 
