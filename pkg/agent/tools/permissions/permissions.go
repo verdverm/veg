@@ -53,7 +53,7 @@ func Compile(project config.Permissions, agent *config.Permissions) (*Policy, er
 			rules = append(rules, config.PermissionRule{Tool: selector, PermissionPattern: pattern})
 		}
 	}
-	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules)), features: ruleset["exec"].Features}
+	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules)), features: ruleset["exec"].ExecFeatures}
 	for i, rule := range rules {
 		if rule.Tool != "exec" && rule.Tool != "fs_*" && rule.Tool != "*" && !filesystemTools[rule.Tool] {
 			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, rule.Tool)

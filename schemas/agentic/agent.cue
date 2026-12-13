@@ -42,13 +42,13 @@ Agent: {
 #Permissions: {
 	[string]~(tool,_): {
 		patterns: [...#PermissionPattern]
-		features?: #ShellFeatures
+		execFeatures?: #ShellFeatures
 	}
 }
 
 #ShellFeatures: {
 	// Value used for feature flags omitted from this configuration.
-	allowDefault: bool | *false
+	allowDefault: bool | *true
 	// Permit << and <<- inline document input.
 	allowHeredocs: bool | *allowDefault
 	// Permit $(...) and legacy backtick command substitution.

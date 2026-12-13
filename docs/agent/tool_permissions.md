@@ -12,7 +12,7 @@ agents: coding: {
 			]
 		}
 		exec: {
-			features: {
+			execFeatures: {
 				allowDefault: false
 				allowPipelines: true
 			}
@@ -29,7 +29,7 @@ An agent's `permissions` map replaces the project defaults. An empty map disable
 
 ## Configuration scope and merging
 
-Permissions are grouped by tool selector. Supported selectors are `*`, `fs_*`, `exec`, and the individual filesystem tool names. Each selector owns an ordered `patterns` list; `exec` additionally owns shell `features`.
+Permissions are grouped by tool selector. Supported selectors are `*`, `fs_*`, `exec`, and the individual filesystem tool names. Each selector owns an ordered `patterns` list; `exec` additionally owns shell `execFeatures`.
 
 Project and agent policies do **not** merge pattern lists or feature fields. The entire agent `permissions` map replaces the project map when present:
 
@@ -104,7 +104,7 @@ Exec patterns are regular expressions. Scripts are parsed with `mvdan.cc/sh/v3/s
 
 ```cue
 exec: {
-	features: {
+	execFeatures: {
 		allowDefault: false
 		allowPipelines: true
 		allowAndOr: true
@@ -121,11 +121,11 @@ This permits `git status | head && echo done`. It does not permit output redirec
 
 ## Feature defaults and overrides
 
-`allowDefault` supplies the value of every omitted feature flag. It defaults to `false`. Set it to `true` for an allow-by-default policy, then explicitly deny dangerous features:
+`allowDefault` supplies the value of every omitted feature flag. It defaults to `true`. Set it to `false` for a deny-by-default policy, then explicitly enable desired features:
 
 ```cue
-features: {
-	allowDefault: true
+execFeatures: {
+	allowDefault: false
 	allowEvaluation: false
 	allowCommandSubstitution: false
 	allowProcessSubstitution: false
@@ -160,7 +160,7 @@ CUE resolves these defaults before decoding the policy into Go; individual featu
 These operations are independent. A pipeline requires `allowPipelines`; writing a file requires `allowOutputRedirects` or the broader `allowRedirections`.
 
 ```cue
-features: {
+execFeatures: {
 	allowDefault: false
 	allowPipelines: true
 }
@@ -169,7 +169,7 @@ features: {
 This allows `cmd | head`, provided both command patterns allow their subcommands. It denies `cmd > file`.
 
 ```cue
-features: {
+execFeatures: {
 	allowDefault: false
 	allowOutputRedirects: true
 }

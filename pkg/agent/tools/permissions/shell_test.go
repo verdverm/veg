@@ -45,8 +45,8 @@ func TestExecCommandsAllowsConfiguredHeredocs(t *testing.T) {
 func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			Features: config.ShellFeatures{AllowHeredocs: true},
-			Patterns: []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
+			ExecFeatures: config.ShellFeatures{AllowHeredocs: true},
+			Patterns:     []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
 		},
 	}, nil)
 	if err != nil {
@@ -105,7 +105,7 @@ func TestShellFeatures(t *testing.T) {
 func TestAuthorizeExecDecomposesScript(t *testing.T) {
 	p, err := Compile(config.Permissions{
 		"exec": {
-			Features: config.ShellFeatures{AllowPipelines: true, AllowAndOr: true},
+			ExecFeatures: config.ShellFeatures{AllowPipelines: true, AllowAndOr: true},
 			Patterns: []config.PermissionPattern{
 				{Pattern: `^git status$`, Effect: config.PermissionAllow},
 				{Pattern: `^cat$`, Effect: config.PermissionAllow},

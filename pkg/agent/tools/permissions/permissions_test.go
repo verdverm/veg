@@ -108,8 +108,8 @@ func TestAuthorize(t *testing.T) {
 		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
 	})
 	permissions["exec"] = config.ToolPermissions{
-		Patterns: permissions["exec"].Patterns,
-		Features: config.ShellFeatures{AllowSequences: true},
+		Patterns:     permissions["exec"].Patterns,
+		ExecFeatures: config.ShellFeatures{AllowSequences: true},
 	}
 	p, err := Compile(permissions, nil)
 	if err != nil {
