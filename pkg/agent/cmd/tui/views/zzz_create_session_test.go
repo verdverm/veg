@@ -42,16 +42,9 @@ func TestCreateSessionUsesDefaultsAndOptionsOnce(t *testing.T) {
 			reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.ValueOf(sessions))
 			field = reflect.ValueOf(ar).Elem().FieldByName("promptSubs")
 			reflect.NewAt(field.Type(), unsafe.Pointer(field.UnsafeAddr())).Elem().Set(reflect.MakeMap(field.Type()))
-			m := &Model{
-				R:  &vegruntime.Runtime{Ctx: t.Context()},
-				AR: ar,
-			}
-			if tt.opts != nil {
-				initialized, err := InitialModel(m.R, ar, "chat", tt.opts)
-				if err != nil {
-					t.Fatal(err)
-				}
-				m = initialized
+			m, err := InitialModel(&vegruntime.Runtime{Ctx: t.Context()}, ar, "chat", tt.opts)
+			if err != nil {
+				t.Fatal(err)
 			}
 
 			if err := m.CreateSession(); err != nil {
@@ -59,6 +52,13 @@ func TestCreateSessionUsesDefaultsAndOptionsOnce(t *testing.T) {
 			}
 			if m.currAgent != tt.agent || m.currModel != tt.model || m.currEnvName != tt.env {
 				t.Fatalf("session options = (%q, %q, %q), want (%q, %q, %q)", m.currAgent, m.currModel, m.currEnvName, tt.agent, tt.model, tt.env)
+			}
+			pending, ok := ar.GetSession(m.currSid)
+			if !ok || pending.PendingEnv == nil {
+				t.Fatal("created session has no pending environment")
+			}
+			if pending.PendingEnv.Name != tt.env {
+				t.Fatalf("pending environment = %q, want %q", pending.PendingEnv.Name, tt.env)
 			}
 			resp, err := service.List(t.Context(), &adksession.ListRequest{AppName: "test", UserID: consts.VEG_DEFAULT_USER})
 			if err != nil {

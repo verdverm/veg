@@ -241,12 +241,24 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 		return nil, fmt.Errorf("unknown view %q", view)
 	}
 
-	// seed session overrides from the CLI, they are applied on the first
-	// session creation, empty values fall back to the configured defaults
+	// Seed the initial session with configured defaults, then apply CLI overrides.
+	if AR != nil {
+		if cfg := AR.GetAgenticConfig(); cfg != nil {
+			m.currAgent = cfg.Defaults.Agent
+			m.currModel = cfg.Defaults.Model
+			m.currEnvName = cfg.Defaults.Environ
+		}
+	}
 	if opts != nil {
-		m.currAgent = opts.Agent
-		m.currModel = opts.Model
-		m.currEnvName = opts.Env
+		if opts.Agent != "" {
+			m.currAgent = opts.Agent
+		}
+		if opts.Model != "" {
+			m.currModel = opts.Model
+		}
+		if opts.Env != "" {
+			m.currEnvName = opts.Env
+		}
 		m.currDir = opts.Src
 	}
 
