@@ -15,7 +15,10 @@ func (n namedTool) Name() string      { return string(n) }
 func (namedTool) Description() string { return "" }
 func (namedTool) IsLongRunning() bool { return false }
 func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
-	p, _ := permissions.Compile([]config.PermissionRule{{Tool: "fs_*", Pattern: "**", Effect: config.PermissionAllow}, {Tool: "fs_read", Pattern: ".env*", Effect: config.PermissionDenyFilter}}, nil)
+	p, _ := permissions.Compile(config.Permissions{
+		"fs_*":    {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionAllow}}},
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env*", Effect: config.PermissionDenyFilter}}},
+	}, nil)
 	c := &llmagent.Config{}
 	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, p, c)
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}

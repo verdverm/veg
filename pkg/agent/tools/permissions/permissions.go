@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
@@ -34,11 +35,24 @@ type Decision struct {
 	Rule     config.PermissionRule
 }
 
-func Compile(project, agent []config.PermissionRule) (*Policy, error) {
-	rules := make([]config.PermissionRule, 0, len(project)+len(agent))
-	rules = append(rules, project...)
-	rules = append(rules, agent...)
-	p := &Policy{configured: len(rules) > 0, rules: make([]compiledRule, len(rules))}
+func Compile(project config.Permissions, agent *config.Permissions) (*Policy, error) {
+	ruleset := project
+	if agent != nil {
+		ruleset = *agent
+	}
+	var selectors []string
+	for selector := range ruleset {
+		selectors = append(selectors, selector)
+	}
+	slices.Sort(selectors)
+
+	var rules []config.PermissionRule
+	for _, selector := range selectors {
+		for _, pattern := range ruleset[selector].Patterns {
+			rules = append(rules, config.PermissionRule{Tool: selector, PermissionPattern: pattern})
+		}
+	}
+	p := &Policy{configured: len(ruleset) > 0, rules: make([]compiledRule, len(rules))}
 	for i, rule := range rules {
 		if rule.Tool != "exec" && rule.Tool != "fs_*" && rule.Tool != "*" && !filesystemTools[rule.Tool] {
 			return nil, fmt.Errorf("permission rule %d: invalid tool selector %q", i, rule.Tool)
@@ -92,7 +106,8 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 		}
 		d.Resource = normalized
 	}
-	for i := len(p.rules) - 1; i >= 0; i-- {
+	var matchedRule *compiledRule
+	for i := range p.rules {
 		rule := &p.rules[i]
 		if rule.Tool != "*" && rule.Tool != toolName && !(rule.Tool == "fs_*" && filesystemTools[toolName]) {
 			continue
@@ -104,11 +119,21 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 			matched, _ = doublestar.Match(rule.Pattern, d.Resource)
 		}
 		if matched {
-			d.Allowed = rule.effect == config.PermissionAllow
-			d.Filter = rule.effect == config.PermissionDenyFilter
-			d.Rule = rule.PermissionRule
-			return d
+			// A deny is terminal: later, narrower rules cannot reopen access.
+			// Otherwise the last allow/filter match determines the decision.
+			if rule.effect == config.PermissionDenyStrict {
+				d.Allowed = false
+				d.Rule = rule.PermissionRule
+				return d
+			}
+			matchedRule = rule
 		}
+	}
+	if matchedRule != nil {
+		d.Allowed = matchedRule.effect == config.PermissionAllow
+		d.Filter = matchedRule.effect == config.PermissionDenyFilter
+		d.Rule = matchedRule.PermissionRule
+		return d
 	}
 	d.Allowed = false
 	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
@@ -152,6 +177,9 @@ func (p *Policy) GuardToolCall(toolName string, args map[string]any) map[string]
 		}
 		d := p.Authorize(toolName, value)
 		if !d.Allowed && !d.Filter {
+			for _, item := range kept {
+				delete(item.(map[string]any), "permissionOriginalIndex")
+			}
 			return Denial(d, "the entire batch was rejected before execution")
 		}
 		if !d.Allowed {

@@ -29,8 +29,8 @@ Agent: {
 	mcp:       [...string]
 	subagents: [...string]
 
-	// Ordered rules appended to the project permission policy.
-	permissions?: [...#PermissionRule]
+	// Replaces the project defaults when present, including with an empty map.
+	permissions?: #Permissions
 
 	// name of an agentic environment
 	environ?: string
@@ -39,8 +39,13 @@ Agent: {
 
 #PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
 
-#PermissionRule: {
-	tool:    string
+#Permissions: {
+	[string]~(tool,_): {
+		patterns: [...#PermissionPattern]
+	}
+}
+
+#PermissionPattern: {
 	pattern: string
 	effect:  #PermissionEffect
 }

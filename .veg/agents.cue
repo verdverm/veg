@@ -26,11 +26,13 @@ agents: [string]~(n,_): {
 	toolsets:  [...{name: string, tools: [...string]}]
 	mcp:       [...string]
 	subagents: [...string]
-	permissions?: [...{
-		tool:    string
-		pattern: string
-		effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
-	}]
+	// Replaces the project defaults when present, including with an empty map.
+	permissions?: {
+		[string]~(_tool,_): patterns: [...{
+			pattern: string
+			effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
+		}]
+	}
 
 	// name of an environ
 	environ?: string

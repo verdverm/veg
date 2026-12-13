@@ -8,9 +8,24 @@ import (
 	"testing"
 )
 
+func testPermissions(rules []config.PermissionRule) config.Permissions {
+	p := make(config.Permissions)
+	for _, rule := range rules {
+		t := p[rule.Tool]
+		t.Patterns = append(t.Patterns, rule.PermissionPattern)
+		p[rule.Tool] = t
+	}
+	return p
+}
+
+func permissionsForTest(rules []config.PermissionRule) *config.Permissions {
+	p := testPermissions(rules)
+	return &p
+}
+
 func mustCompile(t *testing.T, rules ...config.PermissionRule) *Policy {
 	t.Helper()
-	p, e := Compile(rules, nil)
+	p, e := Compile(testPermissions(rules), nil)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -22,30 +37,33 @@ func TestCompileValidation(t *testing.T) {
 		rule     config.PermissionRule
 		contains string
 	}{
-		{"selector", config.PermissionRule{Tool: "bogus", Pattern: "*", Effect: "allow"}, "selector"},
-		{"effect", config.PermissionRule{Tool: "fs_read", Pattern: "*", Effect: "ask"}, "effect"},
-		{"glob", config.PermissionRule{Tool: "fs_read", Pattern: "[", Effect: "allow"}, "glob"},
-		{"regexp", config.PermissionRule{Tool: "exec", Pattern: "[", Effect: "allow"}, "regexp"},
-		{"wildcard pattern", config.PermissionRule{Tool: "*", Pattern: "[", Effect: "allow"}, "invalid"},
+		{"selector", config.PermissionRule{Tool: "bogus", PermissionPattern: config.PermissionPattern{Pattern: "*", Effect: "allow"}}, "selector"},
+		{"effect", config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "*", Effect: "ask"}}, "effect"},
+		{"glob", config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "[", Effect: "allow"}}, "glob"},
+		{"regexp", config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "[", Effect: "allow"}}, "regexp"},
+		{"wildcard pattern", config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "[", Effect: "allow"}}, "invalid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, e := Compile([]config.PermissionRule{tc.rule}, nil)
+			_, e := Compile(testPermissions([]config.PermissionRule{tc.rule}), nil)
 			if e == nil || !strings.Contains(e.Error(), tc.contains) {
 				t.Fatalf("error = %v", e)
 			}
 		})
 	}
 }
-func TestCompileCopiesInputAndNormalizesDeny(t *testing.T) {
-	project := make([]config.PermissionRule, 1, 4)
-	project[0] = config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"}
-	agent := []config.PermissionRule{{Tool: "fs_read", Pattern: ".env", Effect: "deny"}}
-	p, e := Compile(project, agent)
+func TestCompileAgentOverrideAndNormalizesDeny(t *testing.T) {
+	project := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "allow"}}},
+	}
+	agent := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "deny"}}},
+	}
+	p, e := Compile(project, &agent)
 	if e != nil {
 		t.Fatal(e)
 	}
-	project = append(project, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"})
-	if len(p.rules) != 2 {
+	project["fs_read"] = config.ToolPermissions{Patterns: []config.PermissionPattern{{Pattern: "changed", Effect: "allow"}}}
+	if len(p.rules) != 1 {
 		t.Fatal("compiled policy aliases caller storage")
 	}
 	d := p.Authorize("fs_read", ".env")
@@ -53,12 +71,46 @@ func TestCompileCopiesInputAndNormalizesDeny(t *testing.T) {
 		t.Fatalf("decision = %+v", d)
 	}
 }
+
+func TestCompileUsesProjectDefaults(t *testing.T) {
+	project := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "docs/**", Effect: "allow"}}},
+	}
+	p, err := Compile(project, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Authorize("fs_read", "docs/a.md").Allowed {
+		t.Fatal("project defaults were not used")
+	}
+	if p.Authorize("fs_read", ".env").Allowed {
+		t.Fatal("unmatched resource was allowed")
+	}
+
+	empty := config.Permissions{}
+	p, err = Compile(project, &empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Authorize("fs_read", ".env").Allowed {
+		t.Fatal("explicit empty agent permissions did not replace defaults")
+	}
+}
+
 func TestAuthorize(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", Pattern: "**", Effect: "deny-strict"}, config.PermissionRule{Tool: "fs_read", Pattern: "docs/**", Effect: "allow"}, config.PermissionRule{Tool: "fs_read", Pattern: "docs/private/**", Effect: "deny-filter"}, config.PermissionRule{Tool: "exec", Pattern: `^(go test|git diff)`, Effect: "allow"}, config.PermissionRule{Tool: "exec", Pattern: `(?m)^printf`, Effect: "allow"}, config.PermissionRule{Tool: "*", Pattern: "(?s).*", Effect: "deny"})
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny-filter"}},
+		config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: ".env", Effect: "deny"}},
+		config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `^(go test|git diff)`, Effect: "allow"}},
+		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `(?m)^printf`, Effect: "allow"}},
+		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
+	)
 	for _, tc := range []struct {
 		name, tool, path string
 		allow, filter    bool
-	}{{"normalized allow", "fs_read", "./docs/a.md", true, false}, {"nested glob", "fs_read", "docs/a/b.md", true, false}, {"last match filter", "fs_read", "docs/private/a", false, true}, {"strict", "fs_write", "docs/a.md", false, false}, {"exec anchor denied by later catchall", "exec", "go test ./...", false, false}, {"exec multiline denied by later catchall", "exec", "echo x\nprintf y", false, false}, {"exec glob is regexp", "exec", "go test *", false, false}} {
+	}{{"normalized allow", "fs_read", "./docs/a.md", true, false}, {"nested glob", "fs_read", "docs/a/b.md", true, false}, {"last match filter", "fs_read", "docs/private/a", false, true}, {"strict", "fs_write", ".env", false, false}, {"exec regexp allow", "exec", "go test ./...", true, false}, {"exec multiline allow", "exec", "echo x\nprintf y", true, false}, {"exec anchored regexp", "exec", "go test *", true, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := p.Authorize(tc.tool, tc.path)
 			if d.Allowed != tc.allow || d.Filter != tc.filter {
@@ -84,8 +136,22 @@ func TestAuthorize(t *testing.T) {
 		}
 	}
 }
+func TestFirstMatchingDenyIsTerminal(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
+	)
+	d := p.Authorize("fs_read", "docs/private/key")
+	if d.Allowed || d.Filter || d.Rule.Pattern != "docs/private/**" {
+		t.Fatalf("later allow reopened first deny: %+v", d)
+	}
+	if !p.Authorize("fs_read", "docs/public/readme.md").Allowed {
+		t.Fatal("non-matching deny blocked allow")
+	}
+}
+
 func TestWildcardRegexpDoesNotBecomeGlob(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "*", Pattern: "(?s).*", Effect: "deny"})
+	p := mustCompile(t, config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "deny"}})
 	if p.Authorize("exec", "echo x").Allowed {
 		t.Fatal("regexp should match exec")
 	}
@@ -108,7 +174,7 @@ func TestNormalizePath(t *testing.T) {
 	}
 }
 func TestGuardToolCallResources(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", Pattern: "**", Effect: "allow"}, config.PermissionRule{Tool: "exec", Pattern: "(?s).*", Effect: "allow"}, config.PermissionRule{Tool: "fs_grep", Pattern: "secret/**", Effect: "deny"}, config.PermissionRule{Tool: "fs_glob", Pattern: "secret/**", Effect: "deny"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}}, config.PermissionRule{Tool: "fs_grep", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}}, config.PermissionRule{Tool: "fs_glob", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}})
 	for _, tc := range []struct{ tool, field, value string }{{"fs_grep", "path", "src"}, {"fs_glob", "glob", "src/**"}} {
 		args := map[string]any{"requests": []any{map[string]any{tc.field: tc.value, "regexp": "x"}}}
 		if got := p.GuardToolCall(tc.tool, args); got != nil {
@@ -128,7 +194,7 @@ func TestGuardToolCallResources(t *testing.T) {
 	}
 }
 func TestGuardToolCallMalformed(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", Pattern: "**", Effect: "allow"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}})
 	for name, args := range map[string]map[string]any{"missing": {}, "wrong requests": {"requests": "x"}, "wrong item": {"requests": []any{"x"}}, "missing path": {"requests": []any{map[string]any{}}}, "nonstring path": {"requests": []any{map[string]any{"path": 1}}}} {
 		t.Run(name, func(t *testing.T) {
 			got := p.GuardToolCall("fs_read", args)
@@ -139,7 +205,7 @@ func TestGuardToolCallMalformed(t *testing.T) {
 	}
 }
 func TestGuardToolCallPrecedence(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"}, config.PermissionRule{Tool: "fs_read", Pattern: "strict", Effect: "deny-strict"}, config.PermissionRule{Tool: "fs_read", Pattern: "filter", Effect: "deny-filter"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny-strict"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}})
 	args := map[string]any{"requests": []any{map[string]any{"path": "filter"}, map[string]any{"path": "strict"}, map[string]any{"path": "ok"}}}
 	got := p.GuardToolCall("fs_read", args)
 	if got["permission"] != "denied" || got["resource"] != "strict" {
@@ -150,7 +216,7 @@ func TestGuardToolCallPrecedence(t *testing.T) {
 	}
 }
 func TestGuardFilteringAndMerge(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"}, config.PermissionRule{Tool: "fs_read", Pattern: ".env*", Effect: "deny-filter"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: ".env*", Effect: "deny-filter"}})
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
 	if got := p.GuardToolCall("fs_read", args); got != nil {
 		t.Fatal(got)
@@ -172,7 +238,7 @@ func TestGuardFilteringAndMerge(t *testing.T) {
 	}
 }
 func TestMergeFilteredResultsNoops(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}})
 	for name, args := range map[string]map[string]any{"missing": {}, "wrong requests": {"requests": "x"}, "empty": {"requests": []any{}}, "wrong first": {"requests": []any{"x"}}, "no metadata": {"requests": []any{map[string]any{}}}} {
 		t.Run(name, func(t *testing.T) {
 			result := map[string]any{"results": []any{}}
@@ -184,7 +250,7 @@ func TestMergeFilteredResultsNoops(t *testing.T) {
 	}
 }
 func TestFilterPaths(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_list", Pattern: "**", Effect: "allow"}, config.PermissionRule{Tool: "fs_list", Pattern: "filter", Effect: "deny-filter"}, config.PermissionRule{Tool: "fs_list", Pattern: "strict", Effect: "deny"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}}, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny"}})
 	a, d, s := p.FilterPaths("fs_list", []string{"ok", "filter"})
 	if !reflect.DeepEqual(a, []string{"ok"}) || len(d) != 1 || s != nil {
 		t.Fatalf("%v %v %v", a, d, s)
@@ -199,15 +265,15 @@ func TestHasFilterRules(t *testing.T) {
 	if nilPolicy.HasFilterRules() {
 		t.Fatal("nil")
 	}
-	if mustCompile(t, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "allow"}).HasFilterRules() {
+	if mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}).HasFilterRules() {
 		t.Fatal("allow")
 	}
-	if !mustCompile(t, config.PermissionRule{Tool: "fs_read", Pattern: "**", Effect: "deny-filter"}).HasFilterRules() {
+	if !mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny-filter"}}).HasFilterRules() {
 		t.Fatal("filter")
 	}
 }
 func TestAuthorizeExecPaths(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", Pattern: "**", Effect: "allow"}, config.PermissionRule{Tool: "fs_edit", Pattern: "edit", Effect: "deny-filter"}, config.PermissionRule{Tool: "fs_del", Pattern: "delete", Effect: "deny"}, config.PermissionRule{Tool: "fs_write", Pattern: "write", Effect: "deny"})
+	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_edit", PermissionPattern: config.PermissionPattern{Pattern: "edit", Effect: "deny-filter"}}, config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "delete", Effect: "deny"}}, config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: "write", Effect: "deny"}})
 	d, s := p.AuthorizeExecPaths([]string{"ok", "edit"})
 	if s || len(d) != 1 || d[0].Tool != "exec" {
 		t.Fatalf("%v %v", d, s)
@@ -216,7 +282,7 @@ func TestAuthorizeExecPaths(t *testing.T) {
 	if !s || len(d) != 2 {
 		t.Fatalf("%v %v", d, s)
 	}
-	unmatched := mustCompile(t, config.PermissionRule{Tool: "exec", Pattern: ".*", Effect: "allow"})
+	unmatched := mustCompile(t, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}})
 	d, s = unmatched.AuthorizeExecPaths([]string{"x"})
 	if !s || len(d) != 1 {
 		t.Fatal("configured filesystem fallback must deny exec changes")
@@ -236,9 +302,17 @@ func TestDenial(t *testing.T) {
 	}
 }
 func TestIndependentPolicies(t *testing.T) {
-	shared := []config.PermissionRule{{Tool: "fs_read", Pattern: "**", Effect: "allow"}}
-	a, _ := Compile(shared, []config.PermissionRule{{Tool: "fs_read", Pattern: ".env", Effect: "deny"}})
-	b, _ := Compile(shared, []config.PermissionRule{{Tool: "fs_read", Pattern: ".env", Effect: "allow"}})
+	shared := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "allow"}}},
+	}
+	deny := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "deny"}}},
+	}
+	allow := config.Permissions{
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "allow"}}},
+	}
+	a, _ := Compile(shared, &deny)
+	b, _ := Compile(shared, &allow)
 	if a.Authorize("fs_read", ".env").Allowed || !b.Authorize("fs_read", ".env").Allowed {
 		t.Fatal("policies interfere")
 	}

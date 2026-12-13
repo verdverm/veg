@@ -414,11 +414,11 @@ func (r *Runtime) BackfillAgentic() error {
 			cfg.Defaults = d
 
 		case "permissions":
-			var p []agentconfig.PermissionRule
+			var p agentconfig.Permissions
 			if err := a.Value.Decode(&p); err != nil {
 				return err
 			}
-			cfg.Permissions = append(cfg.Permissions, p...)
+			cfg.Permissions = p
 
 		case "limits":
 			var l agentconfig.ToolLimits

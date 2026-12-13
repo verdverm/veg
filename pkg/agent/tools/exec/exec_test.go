@@ -48,7 +48,12 @@ func (c *testCtx) Err() error                  { return nil }
 func (c *testCtx) Value(key any) any           { return nil }
 func testPolicy(t *testing.T, effect config.PermissionEffect) *permissions.Policy {
 	t.Helper()
-	p, e := permissions.Compile([]config.PermissionRule{{Tool: "fs_*", Pattern: "**", Effect: config.PermissionAllow}, {Tool: "fs_*", Pattern: "**/.env*", Effect: effect}}, nil)
+	p, e := permissions.Compile(config.Permissions{
+		"fs_*": {Patterns: []config.PermissionPattern{
+			{Pattern: "**", Effect: config.PermissionAllow},
+			{Pattern: "**/.env*", Effect: effect},
+		}},
+	}, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
