@@ -74,6 +74,13 @@ Shared guardrail used by the tools and the agent callbacks.
 - `LimitToolCalls` (after-model callback) drops excess tool calls from a single model message before any of them run.
 - `GuardBatchArgs` / `GuardToolResult` (before/after-tool callbacks) apply the same bounds to tools that do not check themselves.
 
+### Permissions (`permissions/`)
+Permissions use selector maps containing ordered `[pattern, effect]` pairs to authorize `fs_*` and `exec`. Selector precedence is `*`, `fs_*`, `fs_ro`/`fs_rw`, then the exact tool; later rules override earlier rules at the same filesystem specificity, while strict denies win within that tier. Only selectors with patterns for a tool restrict it, so configuring `exec` never touches filesystem tools and `features` alone arms no pattern policy. `fs_ro` covers `fs_read`, `fs_list`, `fs_glob`, and `fs_grep`; `fs_rw` covers `fs_write`, `fs_edit`, and `fs_del`. Effects are `allow`, `deny-strict` (alias `deny`), and `deny-filter`; `ask` is not supported. An empty policy preserves allow-all behavior, while a tool that does have applicable patterns denies unmatched resources.
+
+Filesystem rules use doublestar globs and exec rules use Go regular expressions. `fs_list`, `fs_glob`, and `fs_grep` also enforce policy on discovered paths. Exec inspects actual Dagger changes before publishing them to session state; filtered policies execute scripts one at a time and stop at a denied change.
+
+Exec permission checks are not a sandbox or rollback: commands have already run, and network, process, secret, mount, and external side effects are not undone.
+
 ## Specialized Integrations
 
 ### [Browser](browser/AGENTS.md)

@@ -2,6 +2,7 @@ package filesys
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"google.golang.org/adk/v2/agent"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"github.com/verdverm/veg/pkg/agent/tools/limits"
+	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 )
 
 type FilesysPathArgs struct {
@@ -172,6 +174,14 @@ type DeleteResults struct {
 	Results []DeleteResult `json:"results"`
 }
 
+func listEntryPaths(base string, entries []environ.DirEntry) []string {
+	paths := make([]string, len(entries))
+	for i, entry := range entries {
+		paths[i] = path.Join(base, entry.Name)
+	}
+	return paths
+}
+
 func filesysError(path string, err error) FilesysResult {
 	fmt.Println("Filesys.ERROR:", path, err)
 	return FilesysResult{Path: path, Status: "error", Error: err.Error()}
@@ -256,7 +266,7 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 	}, handler)
 }
 
-func FilesysList(name, description string) (tool.Tool, error) {
+func FilesysList(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ListArgs) (ListResults, error) {
 		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
 			return ListResults{}, err
@@ -277,8 +287,24 @@ func FilesysList(name, description string) (tool.Tool, error) {
 				continue
 			}
 			var output strings.Builder
+			allowed, denied, strict := policy.FilterPaths(name, listEntryPaths(request.Path, dirList.Entries))
+			if strict != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = permissions.Denial(*strict, "directory results were withheld")["error"].(string)
+				continue
+			}
+			allowedSet := make(map[string]bool, len(allowed))
+			for _, p := range allowed {
+				allowedSet[p] = true
+			}
 			for _, entry := range dirList.Entries {
-				fmt.Fprintln(&output, entry.Name)
+				entryPath, _ := permissions.NormalizePath(path.Join(request.Path, entry.Name))
+				if allowedSet[entryPath] {
+					fmt.Fprintln(&output, entry.Name)
+				}
+			}
+			if len(denied) > 0 {
+				results.Results[i].Error = fmt.Sprintf("permission filtered %d entries", len(denied))
 			}
 			if err := limits.CheckItemOutput(name, output.String()); err != nil {
 				results.Results[i].Status = "error"
@@ -295,7 +321,7 @@ func FilesysList(name, description string) (tool.Tool, error) {
 	}, handler)
 }
 
-func FilesysGlob(name, description string) (tool.Tool, error) {
+func FilesysGlob(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GlobArgs) (GlobResults, error) {
 		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
 			return GlobResults{}, err
@@ -320,6 +346,15 @@ func FilesysGlob(name, description string) (tool.Tool, error) {
 				results.Results[i].Error = "too many results, narrow your glob pattern"
 				continue
 			}
+			matches, denied, strict := policy.FilterPaths(name, matches)
+			if strict != nil {
+				results.Results[i].Status = "error"
+				results.Results[i].Error = permissions.Denial(*strict, "glob results were withheld")["error"].(string)
+				continue
+			}
+			if len(denied) > 0 {
+				results.Results[i].Error = fmt.Sprintf("permission filtered %d matches", len(denied))
+			}
 			output := strings.Join(matches, "\n")
 			if len(matches) > 0 {
 				output += "\n"
@@ -339,7 +374,7 @@ func FilesysGlob(name, description string) (tool.Tool, error) {
 	}, handler)
 }
 
-func FilesysGrep(name, description string) (tool.Tool, error) {
+func FilesysGrep(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GrepArgs) (GrepResults, error) {
 		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
 			return GrepResults{}, err
@@ -360,11 +395,28 @@ func FilesysGrep(name, description string) (tool.Tool, error) {
 				continue
 			}
 			var output strings.Builder
+			deniedCount := 0
 			for _, match := range matches {
 				fp, _ := match.FilePath(ctx)
+				decision := policy.Authorize(name, fp)
+				if !decision.Allowed && !decision.Filter {
+					results.Results[i].Status = "error"
+					results.Results[i].Error = permissions.Denial(decision, "grep results were withheld")["error"].(string)
+					break
+				}
+				if !decision.Allowed {
+					deniedCount++
+					continue
+				}
 				line, _ := match.LineNumber(ctx)
 				text, _ := match.MatchedLines(ctx)
 				fmt.Fprintf(&output, "%s:%d:%s\n", fp, line, text)
+			}
+			if results.Results[i].Status == "error" {
+				continue
+			}
+			if deniedCount > 0 {
+				results.Results[i].Error = fmt.Sprintf("permission filtered %d matches", deniedCount)
 			}
 			if err := limits.CheckItemOutput(name, output.String()); err != nil {
 				results.Results[i].Status = "error"

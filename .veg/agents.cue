@@ -3,6 +3,7 @@ package config
 
 import (
 	"github.com/verdverm/veg/.veg/embed"
+	"github.com/verdverm/veg/schemas/agentic"
 )
 
 // embed the whole dir/package (flat map of path->content)
@@ -14,21 +15,9 @@ defaults: {
 	environ: "agent"
 } @agentic(defaults)
 
-agents: [string]~(n,_): {
+agents: [string]~(n,_): agentic.Agent & {
 	@agentic(agent)
-
 	name:        string | *n
-	model:       string | *"qwen-flash"
-	description: string
-	promptFiles: [...string]
-	// globalInstruction: string
-	tools:     [...string]
-	toolsets:  [...{name: string, tools: [...string]}]
-	mcp:       [...string]
-	subagents: [...string]
-
-	// name of an environ
-	environ?: string
 }
 
 agents: veggie: {
@@ -56,6 +45,24 @@ agents: coding: {
 		"exec",
 		// "@coding_context_provider",
 	]
+
+	// permissions: {
+	// 	exec: {
+	// 		features: {
+	// 			allowHeredocs: false
+	// 			allowEvaluation: false
+	// 			allowBackground: false
+	// 			allowSubshells: false
+	// 			allowOutputRedirects: false
+	// 			allowCommandSubstitution: false
+	// 			allowProcessSubstitution: false
+	// 		}
+	// 		// patterns: [
+	// 		// 	"^rg ": "deny"
+	// 		// 	"^sed ": "deny"
+	// 		// ]
+	// 	}
+	// }
 }
 
 agents: coding_assist: {

@@ -3,13 +3,13 @@ package environ
 import (
 	"context"
 	"fmt"
+	"path"
+	"sort"
 	"strings"
 
 	dagger "dagger.io/dagger/core"
 )
 
-// Shared per-script status vocabulary for exec batches. pkg/agent/agents
-// aliases these so the exec tool and TUI can reference one source.
 const (
 	StatusOK          = "ok"
 	StatusError       = "error"
@@ -21,23 +21,25 @@ const (
 type ExecRequest struct {
 	Script  string
 	Workdir string
-	// ... what else might we want to expose generally and to an agent
 }
 
+// TODO: eventually we will want ChangedPaths to be the Dagger Changeset/Diff results (we don't need the simplified list we can easily get from the more detailed)
+
 type ExecResponse struct {
-	ExitCode int
-	Stdout   string
-	Stderr   string
-	Status   string
-	NextUri  string
+	ExitCode     int
+	Stdout       string
+	Stderr       string
+	Status       string
+	NextUri      string
+	ChangedPaths []string
 }
 
 type ExecBatchResponse struct {
-	Results []ExecResponse
-	NextUri string
+	Results      []ExecResponse
+	NextUri      string
+	ChangedPaths []string
 }
 
-// Exec runs one script while preserving the original service API.
 func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecResponse, error) {
 	batch, err := le.ExecBatch(ctx, envUri, []string{script}, nil)
 	if err != nil {
@@ -48,51 +50,34 @@ func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecRe
 	return resp, nil
 }
 
-// ExecBatch executes scripts sequentially in one working container. Nonzero
-// exit codes are per-request results; infrastructure failures abort the batch
-// before the final container is published. The version is only bumped when the
-// batch actually changed the filesystem, otherwise NextUri is envUri.
-//
-// onScript, when set, is called with the index and new status of each script
-// as it starts ("running") and finishes ("ok", "error"), giving live progress
-// during a long batch.
+// ExecBatch executes scripts sequentially and records a candidate environment
+// URI after each filesystem-changing script. The tool decides which candidates
+// may become session state.
 func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string, onScript func(int, string)) (ExecBatchResponse, error) {
-	resp := ExecBatchResponse{
-		Results: make([]ExecResponse, len(scripts)),
-		NextUri: envUri,
-	}
+	resp := ExecBatchResponse{Results: make([]ExecResponse, len(scripts)), NextUri: envUri}
 	for i := range resp.Results {
 		resp.Results[i].Status = StatusNotRun
 	}
 	if len(scripts) == 0 {
 		return resp, nil
 	}
-
 	current, working, err := le.LookupEnviron(envUri)
 	if err != nil {
 		return resp, fmt.Errorf("while looking up environment(%s): %w", envUri, err)
 	}
-	base := working
-
+	currentURI := envUri
 	for i, script := range scripts {
-		// Emit the in-progress transition through onScript so progress listeners
-		// observe each "running" start; a cancelled batch leaves the last status
-		// at "running" (relabelled interrupted by the exec tool).
+		before := working
 		if onScript != nil {
 			onScript(i, StatusRunning)
 		}
 		resp.Results[i].Status = StatusRunning
-		result, err := working.
-			WithExec([]string{"sh", "-c", script}, dagger.ContainerWithExecOpts{
-				Expect:         dagger.ReturnTypeAny,
-				RedirectStdout: "/stdout.txt",
-				RedirectStderr: "/stderr.txt",
-				Expand:         true,
-			}).Sync(ctx)
+		result, err := working.WithExec([]string{"sh", "-c", script}, dagger.ContainerWithExecOpts{
+			Expect: dagger.ReturnTypeAny, RedirectStdout: "/stdout.txt", RedirectStderr: "/stderr.txt", Expand: true,
+		}).Sync(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while running script: %w", i, err)
 		}
-
 		resp.Results[i].ExitCode, err = result.ExitCode(ctx)
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting exit code: %w", i, err)
@@ -113,64 +98,67 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 			onScript(i, resp.Results[i].Status)
 		}
 		working = result
+		changedPaths, err := le.filesystemChanges(ctx, before, working)
+		if err != nil {
+			return resp, fmt.Errorf("exec request %d: %w", i, err)
+		}
+		resp.Results[i].ChangedPaths = changedPaths
+		if len(changedPaths) > 0 {
+			currentURI, err = le.publishBatch(currentURI, working)
+			if err != nil {
+				return resp, err
+			}
+		}
+		resp.Results[i].NextUri = currentURI
+		resp.ChangedPaths = append(resp.ChangedPaths, changedPaths...)
 	}
-
-	changed, err := le.hasFilesystemChanges(ctx, base, working)
-	if err != nil {
-		return resp, fmt.Errorf("exec batch: %w", err)
-	}
-	if !changed {
-		// A no-op batch still ran against the live container, which may carry
-		// execution-time configuration absent from the published image. Keep it
-		// under its current tag so later lookups do not silently lose that
-		// config. When envUri was only resolved through the published-image
-		// fallback (no metadata), persist a metadata record for it; otherwise the
-		// live container would be unrecoverable after restart and its config lost.
+	sort.Strings(resp.ChangedPaths)
+	resp.NextUri = currentURI
+	if len(resp.ChangedPaths) == 0 {
+		// Keep the live container under the current tag for no-op execution.
 		le.mx.Lock()
 		le.containers[current.Eid+":"+current.Tag] = working
 		le.mx.Unlock()
 		if current.Eid == "" || current.Tag == "" {
-			if perr := le.persistEnviron(envUri, &current, working); perr != nil {
-				return resp, fmt.Errorf("exec batch: recording unchanged environment(%s): %w", envUri, perr)
+			if err := le.persistEnviron(envUri, &current, working); err != nil {
+				return resp, fmt.Errorf("exec batch: recording unchanged environment(%s): %w", envUri, err)
 			}
 		}
-		return resp, nil
-	}
-
-	resp.NextUri, err = le.publishBatch(envUri, working)
-	if err != nil {
-		return resp, err
 	}
 	return resp, nil
 }
 
-// execRedirects are the per-exec stdout/stderr capture files. Every exec
-// rewrites them, so they are output transport rather than an environment
-// change, and are excluded when deciding whether to publish a new version.
-var execRedirects = map[string]bool{
-	"stdout.txt": true,
-	"stderr.txt": true,
+var execRedirects = map[string]bool{"stdout.txt": true, "stderr.txt": true}
+
+func normalizeChangedPath(item string) string {
+	return path.Clean("/" + strings.ReplaceAll(item, "\\", "/"))
 }
 
-// hasFilesystemChanges reports whether working differs from base once the exec
-// redirect files are ignored. Changeset paths may or may not carry a leading
-// slash, so both forms normalize to the same key.
-func (le *localEnviron) hasFilesystemChanges(ctx context.Context, base, working *dagger.Container) (bool, error) {
+// filesystemChanges enumerates added, modified, and removed paths. Exec
+// redirect files are output transport, not user changes.
+func (le *localEnviron) filesystemChanges(ctx context.Context, base, working *dagger.Container) ([]string, error) {
 	changes := working.Directory(".").Changes(base.Directory("."))
-	for _, paths := range []func(context.Context) ([]string, error){
-		changes.AddedPaths,
-		changes.ModifiedPaths,
-		changes.RemovedPaths,
-	} {
-		p, err := paths(ctx)
+	seen := make(map[string]bool)
+	var changed []string
+	for _, paths := range []func(context.Context) ([]string, error){changes.AddedPaths, changes.ModifiedPaths, changes.RemovedPaths} {
+		items, err := paths(ctx)
 		if err != nil {
-			return false, fmt.Errorf("while checking for changes: %w", err)
+			return nil, fmt.Errorf("while enumerating filesystem changes: %w", err)
 		}
-		for _, cp := range p {
-			if !execRedirects[strings.TrimPrefix(cp, "/")] {
-				return true, nil
+		for _, item := range items {
+			normalized := normalizeChangedPath(item)
+			if execRedirects[strings.TrimPrefix(normalized, "/")] || seen[normalized] {
+				continue
 			}
+			seen[normalized] = true
+			changed = append(changed, normalized)
 		}
 	}
-	return false, nil
+	sort.Strings(changed)
+	return changed, nil
+}
+
+func (le *localEnviron) hasFilesystemChanges(ctx context.Context, base, working *dagger.Container) (bool, error) {
+	paths, err := le.filesystemChanges(ctx, base, working)
+	return len(paths) > 0, err
 }

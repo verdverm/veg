@@ -1,6 +1,9 @@
 package config
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/templates"
 )
@@ -27,6 +30,9 @@ type Config struct {
 
 	// Limits guards how much tool output may enter the context.
 	Limits ToolLimits `json:"limits"`
+
+	// Permissions is the project default for agents without their own rules.
+	Permissions Permissions `json:"permissions,omitempty"`
 
 	Providers map[string]Model `json:"providers"`
 
@@ -62,6 +68,9 @@ type Agent struct {
 	// Limits overrides the global limits for this agent.
 	Limits ToolLimits `json:"limits"`
 
+	// Permissions replaces the project defaults when set for this agent.
+	Permissions *Permissions `json:"permissions,omitempty"`
+
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent
 	AutoLoadWorkdir bool   `json:"autoLoadWorkdir"`   // we need a way to say yay/nay to mounting the local dir, we don't need it for many queries
 	Environ         string `json:"environ,omitempty"` // what is the agent default, none means no container
@@ -69,6 +78,73 @@ type Agent struct {
 	// agent specific extra md files, eventually more?
 	AgentsMD map[string]string `json:"-"`
 	Project  ProjectConfig     `json:"-"`
+}
+
+type PermissionEffect string
+
+const (
+	PermissionAllow      PermissionEffect = "allow"
+	PermissionDeny       PermissionEffect = "deny"
+	PermissionDenyStrict PermissionEffect = "deny-strict"
+	PermissionDenyFilter PermissionEffect = "deny-filter"
+)
+
+type Permissions map[string]ToolPermissions
+
+type ToolPermissions struct {
+	Patterns  []PermissionPattern `json:"-"`
+	Features  ExecFeatures        `json:"features,omitempty"`
+	EnforceFS *bool               `json:"enforceFSPermissions,omitempty"`
+}
+
+// ExecFeatures controls shell constructs independently of command patterns.
+// CUE resolves unset flags to features.allowDefault before decoding.
+type ExecFeatures struct {
+	AllowHeredocs            bool `json:"allowHeredocs,omitempty"`
+	AllowCommandSubstitution bool `json:"allowCommandSubstitution,omitempty"`
+	AllowProcessSubstitution bool `json:"allowProcessSubstitution,omitempty"`
+	AllowSubshells           bool `json:"allowSubshells,omitempty"`
+	AllowControlFlow         bool `json:"allowControlFlow,omitempty"`
+	AllowFunctions           bool `json:"allowFunctions,omitempty"`
+	AllowBackground          bool `json:"allowBackground,omitempty"`
+	AllowPipelines           bool `json:"allowPipelines,omitempty"`
+	AllowAndOr               bool `json:"allowAndOr,omitempty"`
+	AllowSequences           bool `json:"allowSequences,omitempty"`
+	AllowArithmetic          bool `json:"allowArithmetic,omitempty"`
+	AllowRedirections        bool `json:"allowRedirections,omitempty"`
+	AllowInputRedirects      bool `json:"allowInputRedirects,omitempty"`
+	AllowOutputRedirects     bool `json:"allowOutputRedirects,omitempty"`
+	AllowExpansions          bool `json:"allowExpansions,omitempty"`
+	AllowEvaluation          bool `json:"allowEvaluation,omitempty"`
+}
+
+// UnmarshalJSON decodes each pattern as a [pattern, effect] pair.
+func (p *ToolPermissions) UnmarshalJSON(data []byte) error {
+	type rawToolPermissions struct {
+		Patterns  [][2]string  `json:"patterns"`
+		Features  ExecFeatures `json:"features,omitempty"`
+		EnforceFS *bool        `json:"enforceFSPermissions,omitempty"`
+	}
+	var raw rawToolPermissions
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("tool permissions: %w", err)
+	}
+	p.Features, p.EnforceFS = raw.Features, raw.EnforceFS
+	p.Patterns = make([]PermissionPattern, len(raw.Patterns))
+	for i, pair := range raw.Patterns {
+		p.Patterns[i] = PermissionPattern{Pattern: pair[0], Effect: PermissionEffect(pair[1])}
+	}
+	return nil
+}
+
+type PermissionPattern struct {
+	Pattern string           `json:"pattern"`
+	Effect  PermissionEffect `json:"effect"`
+}
+
+type PermissionRule struct {
+	Tool string `json:"tool"`
+	PermissionPattern
 }
 
 // ToolLimits bounds how much a model can pull into the context at once.

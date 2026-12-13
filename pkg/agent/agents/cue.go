@@ -22,6 +22,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
 	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/mcp"
+	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"github.com/verdverm/veg/pkg/templates"
 )
 
@@ -169,6 +170,10 @@ func buildAgentWithPrompt(
 	}
 
 	prompt := systemPrompt
+	policy, err := permissions.Compile(cfg.Permissions, agt.Permissions)
+	if err != nil {
+		return nil, fmt.Errorf("while compiling permissions for %q: %w", agt.Name, err)
+	}
 	limits.Configure(config.MergeToolLimits(cfg.Limits, agt.Limits))
 	c := llmagent.Config{
 		Name:        agt.Name,
@@ -182,7 +187,7 @@ func buildAgentWithPrompt(
 		},
 	}
 
-	ts, err := buildTools(cfg, agt, models, environMDs, sess)
+	ts, err := buildTools(cfg, agt, models, environMDs, sess, policy)
 	if err != nil {
 		return nil, fmt.Errorf("while building tools for %q: %w", agt.Name, err)
 	}
@@ -194,7 +199,7 @@ func buildAgentWithPrompt(
 	}
 	c.Toolsets = append(c.Toolsets, mcp...)
 
-	addCallbacks(cfg, agt, environMDs, sess, &c)
+	addCallbacks(cfg, agt, environMDs, sess, policy, &c)
 	for _, sa := range agt.SubAgents {
 		if subagent, found := strings.CutPrefix(sa, "@"); found {
 			A, aerr := BuildAgent(cfg, subagent, "default", models, environMDs)
@@ -235,7 +240,7 @@ func buildMcp(cfg *config.Config, agt config.Agent, models map[string]model.LLM)
 	return ts, nil
 }
 
-func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session) ([]tool.Tool, error) {
+func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session, policy *permissions.Policy) ([]tool.Tool, error) {
 	var ts []tool.Tool
 	for _, t := range agt.Tools {
 		// fmt.Printf("%s.tool: %q\n", agt.Name, t)
@@ -268,11 +273,11 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 		case "fs_read":
 			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description)
 		case "fs_list":
-			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, policy)
 		case "fs_glob":
-			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, policy)
 		case "fs_grep":
-			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, policy)
 
 		// fs mutate
 		case "fs_edit":
@@ -284,7 +289,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 		// doThings
 		case "exec":
-			T, err = exec.Exec(tcfg.Name, tcfg.Description, func(callID string, index, _ int, status string) {
+			T, err = exec.Exec(tcfg.Name, tcfg.Description, policy, func(callID string, index, _ int, status string) {
 				if sess != nil {
 					sess.Emit(Activity{Stage: StageExec, CallID: callID, Index: index, Status: status})
 				}
@@ -308,7 +313,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 	return ts, nil
 }
 
-func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, c *llmagent.Config) {
+func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, policy *permissions.Policy, c *llmagent.Config) {
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
 		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
@@ -353,6 +358,9 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
 		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+			if result := policy.GuardToolCall(t.Name(), args); result != nil {
+				return result, nil
+			}
 			// Batch tools are bounded generically, so a tool that forgets to
 			// check its own requests array cannot be handed an oversized one.
 			return limits.GuardBatchArgs(t.Name(), args), nil
@@ -368,6 +376,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if err != nil {
 				return nil, err
 			}
+			policy.MergeFilteredResults(t.Name(), args, result)
 			// Bounding the whole result is the last chance to keep oversized
 			// output out of the context, since tools report their own items.
 			return limits.GuardToolResult(ctx.InvocationID(), result), nil
