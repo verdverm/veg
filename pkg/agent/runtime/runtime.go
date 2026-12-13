@@ -144,9 +144,11 @@ func (r *Runtime) GetModelInfos() map[string]map[string]*models.ModelInfo {
 }
 
 // fetchModelInfos fetches /v1/models for each distinct configured upstream
-// base URL, once, in the background. Never fatal.
+// base URL, once, in the background. Models are resolved through the same
+// defaults/providers merge as initModels so the fetch sends the provider's
+// auth headers. Never fatal.
 func (r *Runtime) fetchModelInfos() {
-	var urls []string
+	var upstreams []models.Upstream
 	seen := make(map[string]bool)
 	for _, a := range r.Agentics {
 		if a.Veg.Agentic.Kind != "model" {
@@ -156,18 +158,19 @@ func (r *Runtime) fetchModelInfos() {
 		if err := a.Value.Decode(&m); err != nil {
 			continue
 		}
+		m = agents.ResolveModel(r.Agentic.Defaults, r.Agentic.Providers, m)
 		u := strings.TrimRight(strings.TrimSpace(m.BaseURL), "/")
 		if u == "" || seen[u] {
 			continue
 		}
 		seen[u] = true
-		urls = append(urls, u)
+		upstreams = append(upstreams, models.Upstream{BaseURL: u, Headers: models.NewHeaderConfig(m)})
 	}
-	if len(urls) == 0 {
+	if len(upstreams) == 0 {
 		return
 	}
 	go func() {
-		infos := models.FetchModelInfos(r.Ctx, urls)
+		infos := models.FetchModelInfos(r.Ctx, upstreams)
 		r.mu.Lock()
 		r.ModelInfos = infos
 		r.mu.Unlock()
@@ -191,11 +194,6 @@ func (R *Runtime) init() (err error) {
 	// if err != nil {
 	// 	return fmt.Errorf("while reading config: %w", err)
 	// }
-
-	// rich per-model metadata (context window, pricing, thinking levels)
-	// from the upstreams' /v1/models. Never fatal: the TUI falls back to
-	// placeholder display for anything missing.
-	R.fetchModelInfos()
 
 	err = R.initServices()
 	if err != nil {
@@ -451,6 +449,14 @@ func (r *Runtime) BackfillAgentic() error {
 	if err := r.initModels(); err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
 	}
+
+	// rich per-model metadata (context window, pricing, thinking levels)
+	// from the upstreams' /v1/models. Kicked off after the config is
+	// assembled so the resolved provider auth reaches the fetch. Never
+	// fatal: the TUI falls back to placeholder display for anything
+	// missing.
+	r.fetchModelInfos()
+
 	// TODO, this needs to be per client / session / workspace
 	r.ApiRuntime.Agentic = cfg
 	r.ResumeQueuedPrompts()

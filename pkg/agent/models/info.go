@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -67,21 +66,27 @@ type upstreamModelPricing struct {
 	CacheWritePerMTok  float64 `json:"cache_write_per_mtok"`
 }
 
-var infoClient = &http.Client{Timeout: 10 * time.Second}
+// Upstream is one model-list endpoint to fetch: a base URL and the
+// resolved header config to send with it.
+type Upstream struct {
+	BaseURL string
+	Headers HeaderConfig
+}
 
 // FetchModelInfos fetches /v1/models once per distinct upstream base URL and
 // returns entries keyed by model ID. URLs are deduplicated and trimmed so
-// "http://h/v1" and "http://h/v1/" share one request. A failing upstream is
-// skipped, never fatal: the returned map just lacks its entries.
-func FetchModelInfos(ctx context.Context, baseURLs []string) map[string]map[string]*ModelInfo {
+// "http://h/v1" and "http://h/v1/" share one request; the first upstream for
+// a URL provides its headers. A failing upstream is skipped, never fatal:
+// the returned map just lacks its entries.
+func FetchModelInfos(ctx context.Context, upstreams []Upstream) map[string]map[string]*ModelInfo {
 	seen := make(map[string]bool)
-	var urls []string
-	for _, u := range baseURLs {
-		u = strings.TrimRight(strings.TrimSpace(u), "/")
-		if u == "" || seen[u] {
+	var urls []Upstream
+	for _, u := range upstreams {
+		u.BaseURL = strings.TrimRight(strings.TrimSpace(u.BaseURL), "/")
+		if u.BaseURL == "" || seen[u.BaseURL] {
 			continue
 		}
-		seen[u] = true
+		seen[u.BaseURL] = true
 		urls = append(urls, u)
 	}
 
@@ -92,14 +97,14 @@ func FetchModelInfos(ctx context.Context, baseURLs []string) map[string]map[stri
 	)
 	for _, u := range urls {
 		wg.Add(1)
-		go func(u string) {
+		go func(u Upstream) {
 			defer wg.Done()
 			infos, err := fetchUpstreamModels(ctx, u)
 			if err != nil || len(infos) == 0 {
 				return
 			}
 			mx.Lock()
-			out[u] = infos
+			out[u.BaseURL] = infos
 			mx.Unlock()
 		}(u)
 	}
@@ -108,22 +113,23 @@ func FetchModelInfos(ctx context.Context, baseURLs []string) map[string]map[stri
 }
 
 // fetchUpstreamModels gets one upstream's model list.
-func fetchUpstreamModels(ctx context.Context, baseURL string) (map[string]*ModelInfo, error) {
-	url := strings.TrimRight(baseURL, "/") + "/models"
+func fetchUpstreamModels(ctx context.Context, u Upstream) (map[string]*ModelInfo, error) {
+	url := strings.TrimRight(u.BaseURL, "/") + "/models"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
 	}
-	if key := strings.TrimSpace(getenv("OPENAI_API_KEY")); key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	client := &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: middlewareTransport{config: u.Headers, base: http.DefaultTransport},
 	}
-	resp, err := infoClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("upstream %s: status %s", baseURL, resp.Status)
+		return nil, fmt.Errorf("upstream %s: status %s", u.BaseURL, resp.Status)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<22))
 	if err != nil {
@@ -131,7 +137,7 @@ func fetchUpstreamModels(ctx context.Context, baseURL string) (map[string]*Model
 	}
 	var parsed upstreamModels
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return nil, fmt.Errorf("upstream %s: %w", baseURL, err)
+		return nil, fmt.Errorf("upstream %s: %w", u.BaseURL, err)
 	}
 	infos := make(map[string]*ModelInfo, len(parsed.Data))
 	for _, m := range parsed.Data {
@@ -160,5 +166,3 @@ func (m upstreamModel) modelInfo() *ModelInfo {
 		Reasoning:              meta.Capabilities.Reasoning,
 	}
 }
-
-func getenv(key string) string { return os.Getenv(key) }
