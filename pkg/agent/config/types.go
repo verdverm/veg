@@ -94,8 +94,7 @@ type ToolPermissions struct {
 }
 
 // ShellFeatures controls shell constructs independently of command patterns.
-// Zero values deny potentially surprising features; common redirection,
-// control flow, arithmetic, and variable expansion must be enabled explicitly.
+// CUE resolves unset flags to features.effect before decoding.
 type ShellFeatures struct {
 	AllowHeredocs            bool `json:"allowHeredocs,omitempty"`
 	AllowCommandSubstitution bool `json:"allowCommandSubstitution,omitempty"`
@@ -104,8 +103,13 @@ type ShellFeatures struct {
 	AllowControlFlow         bool `json:"allowControlFlow,omitempty"`
 	AllowFunctions           bool `json:"allowFunctions,omitempty"`
 	AllowBackground          bool `json:"allowBackground,omitempty"`
+	AllowPipelines           bool `json:"allowPipelines,omitempty"`
+	AllowAndOr               bool `json:"allowAndOr,omitempty"`
+	AllowSequences           bool `json:"allowSequences,omitempty"`
 	AllowArithmetic          bool `json:"allowArithmetic,omitempty"`
 	AllowRedirections        bool `json:"allowRedirections,omitempty"`
+	AllowInputRedirects      bool `json:"allowInputRedirects,omitempty"`
+	AllowOutputRedirects     bool `json:"allowOutputRedirects,omitempty"`
 	AllowExpansions          bool `json:"allowExpansions,omitempty"`
 	AllowEvaluation          bool `json:"allowEvaluation,omitempty"`
 }

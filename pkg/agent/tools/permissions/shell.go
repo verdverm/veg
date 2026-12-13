@@ -34,14 +34,29 @@ func execCommands(script string, features config.ShellFeatures) ([]string, error
 		}
 		switch node := node.(type) {
 		case *syntax.Redirect:
-			switch node.Op.String() {
-			case "<<", "<<-":
+			switch node.Op {
+			case syntax.Hdoc, syntax.DashHdoc:
 				if !features.AllowHeredocs {
 					featureErr = fmt.Errorf("heredocs are not allowed")
 				}
+			case syntax.RdrIn, syntax.RdrInOut:
+				if !features.AllowRedirections && !features.AllowInputRedirects {
+					featureErr = fmt.Errorf("input redirections are not allowed")
+				}
 			default:
-				if !features.AllowRedirections {
-					featureErr = fmt.Errorf("redirections are not allowed")
+				if !features.AllowRedirections && !features.AllowOutputRedirects {
+					featureErr = fmt.Errorf("output redirections are not allowed")
+				}
+			}
+		case *syntax.BinaryCmd:
+			switch node.Op {
+			case syntax.Pipe, syntax.PipeAll:
+				if !features.AllowPipelines {
+					featureErr = fmt.Errorf("pipelines are not allowed")
+				}
+			case syntax.AndStmt, syntax.OrStmt:
+				if !features.AllowAndOr {
+					featureErr = fmt.Errorf("AND/OR lists are not allowed")
 				}
 			}
 		case *syntax.CmdSubst:
@@ -121,7 +136,10 @@ func execCommands(script string, features config.ShellFeatures) ([]string, error
 		}
 		return addCommand(stmt.Cmd)
 	}
-	for _, stmt := range file.Stmts {
+	for i, stmt := range file.Stmts {
+		if i > 0 && !features.AllowSequences {
+			return nil, fmt.Errorf("command sequences are not allowed")
+		}
 		if err := addStmt(stmt); err != nil {
 			return nil, err
 		}

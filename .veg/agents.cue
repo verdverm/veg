@@ -34,17 +34,23 @@ agents: [string]~(n,_): {
 				effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
 			}]
 			features?: {
-				allowHeredocs?:            bool
-				allowCommandSubstitution?: bool
-				allowProcessSubstitution?: bool
-				allowSubshells?:           bool
-				allowControlFlow?:         bool
-				allowFunctions?:           bool
-				allowBackground?:          bool
-				allowArithmetic?:          bool
-				allowRedirections?:        bool
-				allowExpansions?:          bool
-				allowEvaluation?:          bool
+				allowDefault: bool | *false
+				allowHeredocs:            bool | *allowDefault
+				allowCommandSubstitution: bool | *allowDefault
+				allowProcessSubstitution: bool | *allowDefault
+				allowSubshells:           bool | *allowDefault
+				allowControlFlow:         bool | *allowDefault
+				allowFunctions:           bool | *allowDefault
+				allowBackground:          bool | *allowDefault
+				allowPipelines:           bool | *allowDefault
+				allowAndOr:               bool | *allowDefault
+				allowSequences:           bool | *allowDefault
+				allowArithmetic:          bool | *allowDefault
+				allowRedirections:        bool | *allowDefault
+				allowInputRedirects:      bool | *allowDefault
+				allowOutputRedirects:     bool | *allowDefault
+				allowExpansions:          bool | *allowDefault
+				allowEvaluation:          bool | *allowDefault
 			}
 		}
 	}

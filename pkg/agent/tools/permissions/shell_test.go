@@ -8,7 +8,7 @@ import (
 )
 
 func TestExecCommands(t *testing.T) {
-	commands, err := execCommands("git status | cat && echo done || echo failed; printf '%s' ok", config.ShellFeatures{})
+	commands, err := execCommands("git status | cat && echo done || echo failed; printf '%s' ok", config.ShellFeatures{AllowPipelines: true, AllowAndOr: true, AllowSequences: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +73,13 @@ func TestShellFeatures(t *testing.T) {
 		{"case", "case x in x) echo x;; esac", func(f *config.ShellFeatures) { f.AllowControlFlow = true }},
 		{"function", "f() { echo x; }", func(f *config.ShellFeatures) { f.AllowFunctions = true }},
 		{"background", "echo x &", func(f *config.ShellFeatures) { f.AllowBackground = true }},
+		{"pipeline", "echo x | cat", func(f *config.ShellFeatures) { f.AllowPipelines = true }},
+		{"and", "true && echo x", func(f *config.ShellFeatures) { f.AllowAndOr = true }},
+		{"or", "false || echo x", func(f *config.ShellFeatures) { f.AllowAndOr = true }},
+		{"sequence", "echo x; echo y", func(f *config.ShellFeatures) { f.AllowSequences = true }},
+		{"input redirect", "cat <in", func(f *config.ShellFeatures) { f.AllowInputRedirects = true }},
+		{"output redirect", "echo x >out", func(f *config.ShellFeatures) { f.AllowOutputRedirects = true }},
+		{"all redirections", "cat <in >out", func(f *config.ShellFeatures) { f.AllowRedirections = true }},
 		{"arithmetic", "echo $((1 + 1))", func(f *config.ShellFeatures) { f.AllowArithmetic = true }},
 		{"redirection", "echo x >out", func(f *config.ShellFeatures) { f.AllowRedirections = true }},
 		{"expansion", "echo ${HOME}", func(f *config.ShellFeatures) { f.AllowExpansions = true }},
@@ -97,11 +104,13 @@ func TestShellFeatures(t *testing.T) {
 
 func TestAuthorizeExecDecomposesScript(t *testing.T) {
 	p, err := Compile(config.Permissions{
-		"exec": {Patterns: []config.PermissionPattern{
-			{Pattern: `^git status$`, Effect: config.PermissionAllow},
-			{Pattern: `^cat$`, Effect: config.PermissionAllow},
-			{Pattern: `^echo`, Effect: config.PermissionAllow},
-		}},
+		"exec": {
+			Features: config.ShellFeatures{AllowPipelines: true, AllowAndOr: true},
+			Patterns: []config.PermissionPattern{
+				{Pattern: `^git status$`, Effect: config.PermissionAllow},
+				{Pattern: `^cat$`, Effect: config.PermissionAllow},
+				{Pattern: `^echo`, Effect: config.PermissionAllow},
+			}},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)

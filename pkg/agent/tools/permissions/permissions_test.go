@@ -98,7 +98,7 @@ func TestCompileUsesProjectDefaults(t *testing.T) {
 }
 
 func TestAuthorize(t *testing.T) {
-	p := mustCompile(t,
+	permissions := testPermissions([]config.PermissionRule{
 		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
 		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny-filter"}},
 		config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: ".env", Effect: "deny"}},
@@ -106,7 +106,15 @@ func TestAuthorize(t *testing.T) {
 		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `^(go test|git diff)`, Effect: "allow"}},
 		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `(?m)^printf`, Effect: "allow"}},
 		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
-	)
+	})
+	permissions["exec"] = config.ToolPermissions{
+		Patterns: permissions["exec"].Patterns,
+		Features: config.ShellFeatures{AllowSequences: true},
+	}
+	p, err := Compile(permissions, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name, tool, path string
 		allow, filter    bool
