@@ -93,6 +93,17 @@ func NormalizePath(resource string) (string, error) {
 	return path.Clean(strings.ReplaceAll(resource, "\\", "/")), nil
 }
 
+func filesystemSpecificity(pattern string) int {
+	components := strings.Split(pattern, "/")
+	specificity := 0
+	for _, component := range components {
+		if component != "**" {
+			specificity++
+		}
+	}
+	return specificity
+}
+
 func (p *Policy) Authorize(toolName, resource string) Decision {
 	d := Decision{Allowed: true, Tool: toolName, Resource: resource}
 	if p == nil || !p.configured || (toolName != "exec" && !filesystemTools[toolName]) {
@@ -123,6 +134,7 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 	}
 	d.Resource = normalized
 	var matchedRule *compiledRule
+	matchedSpecificity := -1
 	for i := range p.rules {
 		rule := &p.rules[i]
 		if rule.Tool != "*" && rule.Tool != toolName && !(rule.Tool == "fs_*" && filesystemTools[toolName]) {
@@ -133,12 +145,21 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 			matched, _ = doublestar.Match(rule.Pattern, d.Resource)
 		}
 		if matched {
-			if rule.effect == config.PermissionDenyStrict {
-				d.Allowed = false
-				d.Rule = rule.PermissionRule
-				return d
+			specificity := filesystemSpecificity(rule.Pattern)
+			if specificity < matchedSpecificity {
+				continue
 			}
-			matchedRule = rule
+			if specificity > matchedSpecificity {
+				matchedRule = nil
+				matchedSpecificity = specificity
+			}
+			if rule.effect == config.PermissionDenyStrict {
+				matchedRule = rule
+				continue
+			}
+			if matchedRule == nil || matchedRule.effect != config.PermissionDenyStrict {
+				matchedRule = rule
+			}
 		}
 	}
 	if matchedRule != nil {

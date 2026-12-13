@@ -31,7 +31,7 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 		{
 			name:     "broad allow then nested deny then final deny",
 			patterns: patterns("docs/**", "allow", "docs/images/**", "deny", "**", "deny"),
-			tool:     "fs_read", resource: "docs/guide.md", matched: "**",
+			tool:     "fs_read", resource: "docs/guide.md", allowed: true, matched: "docs/**",
 		},
 		{
 			name:     "broad deny then directory allow then nested deny",
@@ -39,29 +39,34 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 			tool:     "fs_read", resource: "docs/images/logo.svg", matched: "docs/images/**",
 		},
 		{
-			name:     "terminal fallback deny blocks earlier directory allow",
+			name:     "directory allow overrides broad deny",
 			patterns: patterns("docs/images/**", "deny", "docs/**", "allow", "**", "deny"),
-			tool:     "fs_read", resource: "docs/assets/logo.svg", matched: "**",
+			tool:     "fs_read", resource: "docs/readme.md", allowed: true, matched: "docs/**",
 		},
 		{
-			name:     "broad deny is terminal",
+			name:     "nested directory allow overrides broad deny",
+			patterns: patterns("docs/images/**", "deny", "docs/**", "allow", "**", "deny"),
+			tool:     "fs_read", resource: "docs/assets/logo.svg", allowed: true, matched: "docs/**",
+		},
+		{
+			name:     "deeper allow overrides broad deny",
 			patterns: patterns("**", "deny", "docs/**", "deny", "docs/public/**", "allow"),
-			tool:     "fs_read", resource: "docs/public/index.md", matched: "**",
+			tool:     "fs_read", resource: "docs/public/index.md", allowed: true, matched: "docs/public/**",
 		},
 		{
-			name:     "broad allow overrides narrower allow",
+			name:     "broad allow does not override deeper allow",
 			patterns: patterns("docs/public/**", "allow", "docs/**", "allow"),
-			tool:     "fs_read", resource: "docs/public/index.md", allowed: true, matched: "docs/**",
+			tool:     "fs_read", resource: "docs/public/index.md", allowed: true, matched: "docs/public/**",
 		},
 		{
-			name:     "later broad deny overrides earlier specific allow",
+			name:     "deeper allow overrides broad deny",
 			patterns: patterns("docs/public/**", "allow", "docs/**", "deny"),
-			tool:     "fs_read", resource: "docs/public/index.md", matched: "docs/**",
+			tool:     "fs_read", resource: "docs/public/index.md", allowed: true, matched: "docs/public/**",
 		},
 		{
-			name:     "later broad allow overrides specific deny filter",
+			name:     "broad allow does not override deeper deny filter",
 			patterns: patterns("docs/**", "deny-filter", "**", "allow"),
-			tool:     "fs_read", resource: "docs/private/key.txt", allowed: true, matched: "**",
+			tool:     "fs_read", resource: "docs/private/key.txt", filter: true, matched: "docs/**",
 		},
 		{
 			name:     "normalization reaches denied nested path",
@@ -79,9 +84,9 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 			tool:     "fs_read", resource: "docs/nested/guide.md", matched: "**",
 		},
 		{
-			name:     "double star crosses directory boundary",
+			name:     "deeper allow overrides broad deny",
 			patterns: patterns("**", "deny", "docs/**", "allow"),
-			tool:     "fs_read", resource: "docs/nested/guide.md", matched: "**",
+			tool:     "fs_read", resource: "docs/nested/guide.md", allowed: true, matched: "docs/**",
 		},
 		{
 			name:     "directory name is not a recursive glob",
@@ -160,7 +165,7 @@ func TestFilesystemToolSelectorPrecedence(t *testing.T) {
 
 func TestFilesystemBatchStrictDenyDoesNotMutateRequests(t *testing.T) {
 	p, err := Compile(config.Permissions{
-		"fs_read": {Patterns: patterns("docs/images/**", "deny", "docs/**", "allow", "**", "deny")},
+		"fs_read": {Patterns: patterns("docs/images/**", "deny", "**", "allow")},
 	}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -172,7 +177,7 @@ func TestFilesystemBatchStrictDenyDoesNotMutateRequests(t *testing.T) {
 	}}
 
 	result := p.GuardToolCall("fs_read", args)
-	if result["permission"] != "denied" || result["resource"] != "docs/guide.md" {
+	if result["permission"] != "denied" || result["resource"] != "docs/images/secret.png" {
 		t.Fatalf("result = %#v", result)
 	}
 	requests := args["requests"].([]any)
