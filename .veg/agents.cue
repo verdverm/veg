@@ -26,6 +26,11 @@ agents: [string]~(n,_): {
 	toolsets:  [...{name: string, tools: [...string]}]
 	mcp:       [...string]
 	subagents: [...string]
+	permissions?: [...{
+		tool:    string
+		pattern: string
+		effect:  "allow" | "deny" | "deny-strict" | "deny-filter"
+	}]
 
 	// name of an environ
 	environ?: string

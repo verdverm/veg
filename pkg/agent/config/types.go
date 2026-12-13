@@ -28,6 +28,9 @@ type Config struct {
 	// Limits guards how much tool output may enter the context.
 	Limits ToolLimits `json:"limits"`
 
+	// Permissions contains ordered, project-wide tool permission rules.
+	Permissions []PermissionRule `json:"permissions,omitempty"`
+
 	Providers map[string]Model `json:"providers"`
 
 	Models   map[string]Model   `json:"models"`
@@ -62,6 +65,9 @@ type Agent struct {
 	// Limits overrides the global limits for this agent.
 	Limits ToolLimits `json:"limits"`
 
+	// Permissions are appended to the project rules; the last match wins.
+	Permissions []PermissionRule `json:"permissions,omitempty"`
+
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent
 	AutoLoadWorkdir bool   `json:"autoLoadWorkdir"`   // we need a way to say yay/nay to mounting the local dir, we don't need it for many queries
 	Environ         string `json:"environ,omitempty"` // what is the agent default, none means no container
@@ -69,6 +75,21 @@ type Agent struct {
 	// agent specific extra md files, eventually more?
 	AgentsMD map[string]string `json:"-"`
 	Project  ProjectConfig     `json:"-"`
+}
+
+type PermissionEffect string
+
+const (
+	PermissionAllow      PermissionEffect = "allow"
+	PermissionDeny       PermissionEffect = "deny"
+	PermissionDenyStrict PermissionEffect = "deny-strict"
+	PermissionDenyFilter PermissionEffect = "deny-filter"
+)
+
+type PermissionRule struct {
+	Tool    string           `json:"tool"`
+	Pattern string           `json:"pattern"`
+	Effect  PermissionEffect `json:"effect"`
 }
 
 // ToolLimits bounds how much a model can pull into the context at once.

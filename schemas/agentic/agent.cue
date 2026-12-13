@@ -29,7 +29,18 @@ Agent: {
 	mcp:       [...string]
 	subagents: [...string]
 
+	// Ordered rules appended to the project permission policy.
+	permissions?: [...#PermissionRule]
+
 	// name of an agentic environment
 	environ?: string
 
+}
+
+#PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
+
+#PermissionRule: {
+	tool:    string
+	pattern: string
+	effect:  #PermissionEffect
 }
