@@ -74,6 +74,46 @@ The configured limit families are:
 
 Only some of these require cumulative usage. Batch cardinality and individual output truncation do not.
 
+### 2.2 The important ownership boundaries
+
+The codebase crosses several ownership boundaries during one prompt. The boundaries are not network boundaries; they are changes in which component is expected to hold and interpret state.
+
+```text
+Configuration owner
+  loads CUE and resolves limits
+       |
+       v
+Agent construction owner
+  compiles Policy and installs callbacks
+       |
+       v
+Runtime prompt owner
+  prepares session, constructs runner, consumes events
+       |
+       v
+ADK invocation owner
+  stores session in invocation context and drives callbacks
+       |
+       v
+Session service owner
+  commits events and maintains canonical session memory
+```
+
+The current accounting path crosses these boundaries in the opposite direction during enforcement. A callback asks the session service to resolve and reload state that the runtime and ADK already resolved on the way in.
+
+There are also two kinds of state with different lifetimes:
+
+| State | Lifetime | Mutation source | Natural consumer |
+| --- | --- | --- | --- |
+| Resolved limits | Agent/policy lifetime | Configuration resolution | Pure comparisons |
+| Canonical session | Session service/process lifetime | Load, append, splice, replacement | ADK/runtime/session operations |
+| Invocation identity | One ADK invocation | Runner | Turn selection |
+| Current response | One model/tool callback | Provider/tool execution | Delta computation and result shaping |
+| Invocation tool counters | One invocation, currently stored on `Policy` | `GuardToolCall`/`GuardToolResult` | Turn/tool checks |
+| Cumulative session usage | Session lifetime, currently recomputed | Event history reconstruction | Session/turn checks |
+
+A large part of the complexity comes from putting state with different lifetimes into one object and then reconstructing another lifetime's state at each callback.
+
 ## 3. What the limits code currently computes
 
 Understanding the fetcher requires understanding the accounting it was built to serve.
@@ -159,6 +199,67 @@ AfterTool
 ```
 
 The mutex exists specifically because these mutable counters share an object with otherwise immutable policy configuration. Nothing about resolving or reading limits requires it. The mutex therefore locates an ownership problem in the current implementation rather than demonstrating a synchronization requirement of limit decisions.
+
+### 3.4 Worked accounting example
+
+Consider a session with one completed invocation, `inv-old`, followed by the beginning of `inv-new`. The old invocation has:
+
+1. A user text event.
+2. A model response containing one text part and usage metadata with 8 candidate tokens and 3 thought tokens.
+3. A model response containing one function call and usage metadata with 5 candidate tokens.
+4. A user-authored function response for that call.
+
+The new invocation begins with its user text event already appended. Ignoring partials, the history scan processes the events as follows:
+
+| Event | Session turns | Session steps | Session calls | Session model output | Turn usage for `inv-new` |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Old user text | 1 | 0 | 0 | 0 | Excluded: old invocation and user content |
+| Old model text | 1 | 1 | 0 | 11 | Excluded: old invocation |
+| Old function call | 1 | 1 pending request | 0 | 16 total | Excluded: old invocation |
+| Old function response | 1 | 1 completed pair | 1 | 16 | Excluded: old invocation |
+| New user text | 2 | unchanged | unchanged | 16 | Excluded from turn steps as user content; included in turn count |
+
+The aggregate result is two turns, one completed step/pair, one completed tool call, and sixteen model-output tokens. The function call is not counted as one step and its response as another: the request/response pairing logic collapses them into one accounted pair.
+
+```text
+inv-old user text
+  -> turns = 1
+
+inv-old model text + usage(8 candidates, 3 thoughts)
+  -> steps += 1
+  -> outputTokens += 11
+
+inv-old model function call + usage(5 candidates)
+  -> requests += 1
+  -> outputTokens += 5
+
+inv-old function response
+  -> requests -= 1
+  -> calls += 1
+  -> steps += 1 for the completed pair
+
+inv-new user text
+  -> turns = 2
+  -> current turn usage remains empty until non-user activity
+```
+
+If the next model response in `inv-new` contains text and metadata for four candidate tokens, `GuardModelResponse` does not expect that response in the fetched history. It computes a separate delta of one step and four output tokens, then compares prior totals plus that delta.
+
+This example exposes three different data sources that the current implementation treats as if they belonged to one callback-time history query:
+
+- **Session identity and turn membership:** invocation IDs already attached to events/context.
+- **Prior committed usage:** known from previously accepted events.
+- **Current response delta:** directly present in the `LLMResponse` argument.
+
+It also shows why recomputation is not just redundant I/O. The policy needs semantics for user roles, authors, invocation IDs, part types, partials, unmatched calls, and token metadata on every check. Those semantics belong to an accounting definition, not to a storage retrieval strategy.
+
+### 3.5 Partial and malformed-history behavior
+
+The scan silently ignores nil events and partial events. It identifies user turns by a conjunction of `Author == "user"`, `Content.Role == genai.RoleUser`, and a non-empty text part. State-only user events do not create turns. Function-response content with a user role does not create turns.
+
+Unmatched function calls remain in `requests` until the final step adjustment. Responses without a visible earlier request reduce `requests`, but the value is clamped at zero while the response still contributes a step and completed call.
+
+These details are relevant to any maintained accounting model. Initialization and updates must reproduce intentionally defined behavior, not accidentally inherit whatever an event traversal happens to do.
 
 ## 4. End-to-end execution and persistence timeline
 
@@ -381,6 +482,58 @@ This also means `Get` is not a passive read from the perspective of application 
 
 A failed lookup returns nil from the fetcher. `sessionUsage` treats nil exactly like an empty history. An unreachable or inconsistent store therefore makes cumulative limits silently pass instead of producing an observable accounting failure.
 
+### 6.1 What changes across one ordinary turn
+
+The same sequence is repeated at each history-derived check. For an invocation with one admission check, two model responses, and one tool result, the retrieval timeline is:
+
+```text
+BeforeAgent: CheckSession
+  -> Get + decode all prior/current events + scan
+
+AfterModel response 1: GuardModelResponse
+  -> Get + decode all prior/current events + scan
+  -> response 1 itself is evaluated separately as current
+
+AfterTool result 1: GuardToolResult
+  -> Get + decode all events including response 1 + scan
+  -> tool result itself is evaluated separately
+
+AfterModel response 2: GuardModelResponse
+  -> Get + decode all events including response 1/tool result + scan
+  -> response 2 itself is evaluated separately as current
+```
+
+Each point has a different amount of durable history, but the operation performed by the policy is the same aggregate computation. Meanwhile, the service already updated canonical memory after every successful append. The repeated `Get` is therefore not discovering new kinds of information; it is refreshing and re-deriving state at every decision.
+
+### 6.2 Read, refresh, and replacement are distinct operations
+
+Calling `Get` has three effects that are easy to conflate:
+
+| Effect | What happens | Why it matters |
+| --- | --- | --- |
+| Resolve | Find/create canonical entry for identity | Repeats resolution already done by preparation and runner |
+| Refresh | Query durable rows and decode them | Crosses storage boundary during enforcement |
+| Replace | Assign refreshed state/events/update time to canonical object | Mutates shared application memory during a nominal read |
+
+The policy only wants the resulting usage. It does not need any of those operations to be its responsibility.
+
+### 6.3 Failure is converted into a different semantic state
+
+A session with zero accounted activity and a session whose history could not be loaded both produce zero-valued `usage`:
+
+```text
+valid empty session
+  -> Events() is empty
+  -> usage = zero
+
+failed Get
+  -> fetcher returns nil
+  -> sessionEvents returns nil
+  -> usage = zero
+```
+
+The downstream comparison cannot distinguish those cases. This is not simply an error-handling preference; it destroys the distinction between "known no usage" and "usage unknown." A direct bookkeeping model can preserve that distinction without introducing a second lookup error channel into every check.
+
 ## 7. Direct state and lifecycle facts
 
 Several implementation facts define the actual design space independently of how history is currently fetched.
@@ -466,6 +619,47 @@ The direct inputs available at enforcement are:
 
 None requires a database query during enforcement.
 
+### 8.1 Direct data flow compared with reconstruction
+
+The two flows below operate over the same underlying activity. The difference is when aggregate state is produced.
+
+```text
+Current reconstruction flow
+  event accepted
+    -> persisted and appended to canonical history
+    -> no usage retained
+  later limit decision
+    -> reload all events
+    -> derive all usage again
+    -> add current callback delta
+    -> decide
+
+Direct state flow
+  event accepted
+    -> persisted and appended to canonical history
+    -> accounting owner applies event delta once
+  later limit decision
+    -> read current usage
+    -> add current callback delta
+    -> decide
+```
+
+The direct flow does not introduce another source of truth for the conversation. Durable events remain the conversation record. Usage is derived bookkeeping whose updates follow accepted transitions. The distinction is between deriving at transition time and deriving at every read.
+
+### 8.2 Why identity is not the required input
+
+App name, user ID, and session ID are coordinates for finding a session. They are necessary at initial resolution. Once preparation or the runner has a `session.Session`, the callback's policy question no longer needs those coordinates.
+
+```text
+Initial resolution requires coordinates
+  (app, user, sid) -> canonical session
+
+Subsequent decision requires values
+  (current usage, resolved limits, current payload) -> result
+```
+
+Reintroducing coordinates at every decision turns object access into repository access. Retaining an object or its bookkeeping is not an optimization of that lookup; it removes a lookup that the decision never needed.
+
 ## 9. Accounting should follow state transitions, not audit-log searches
 
 The current policy treats durable events as an audit log from which all counters are repeatedly derived. That conflates two valid but different uses of history:
@@ -510,7 +704,48 @@ These are lifecycle invariants. A snapshot accessor or moving `sessionUsage` to 
 
 The comment above `CheckSession` says deriving from durable events prevents stale aggregate counters after clone/splice. That avoids mutation-aware bookkeeping by paying for full derivation on each check. If bookkeeping becomes authoritative, mutation operations need explicit reconciliation semantics instead. That is an architectural requirement to define, not a reason to retain callback queries.
 
-### 9.2 Committed versus in-flight usage
+### 9.2 Lifecycle transition matrix
+
+The application already has named operations for every important lifecycle change. Maintained accounting needs a defined relationship to each operation rather than a fallback full scan at arbitrary callback points.
+
+| Transition | Existing information at that boundary | Accounting question |
+| --- | --- | --- |
+| Create session | New empty canonical session | Initialize empty usage |
+| Load session | Stored events and state | Initialize or reconstruct usage once |
+| Append user event | Exact event and invocation ID | Does it create/count a turn? |
+| Accept model event | Response content and usage metadata | Apply steps, requests, output usage once |
+| Accept function response | Function-response parts | Complete pending pairs and update calls/steps |
+| Inject context | Exact synthetic call and response | Include or exclude by the same accounting definition |
+| Persist interrupted partial | Accumulated partial event | Define whether partial usage is excluded until finalized |
+| Finalize interrupted call | Synthetic terminal response | Close outstanding pair without duplicating prior call |
+| Splice history | Removed and inserted events | Reconcile/rebuild usage at mutation boundary |
+| Clone session | Copied history under new identity | Initialize cloned bookkeeping consistently |
+| Delete session | Removed canonical identity | End lifecycle; no later policy decision should resolve it |
+
+This matrix is not a demand to hand-write unrelated counter updates everywhere. It identifies the small set of lifecycle operations whose semantics must be centralized. A coherent owner can cover them without exposing storage details to policy checks.
+
+### 9.3 Exactly-once is an ordering property, not a cache property
+
+Suppose a model response is counted in `AfterModel`, and the resulting event is counted again in `AppendEvent`. The same response contributes twice. Conversely, counting only normal runner events misses direct context injection unless that path also updates accounting.
+
+```text
+Incorrect: two independent increments
+  AfterModel(response)       -> usage += response
+  AppendEvent(responseEvent) -> usage += response again
+
+Incorrect: incomplete observation
+  executeAgent(event stream) -> usage += event
+  injectProjectContext       -> appends events outside normal stream observation
+
+Required semantic rule
+  one accepted transition
+    -> one accounting delta
+    -> all observation paths converge on that rule
+```
+
+This is why moving counters alone is insufficient. Ownership and transition definitions determine correctness; a counter location by itself does not.
+
+### 9.4 Committed versus in-flight usage
 
 The current callback order naturally distinguishes two categories:
 
@@ -531,6 +766,20 @@ successful persistence
 ```
 
 `GuardModelResponse` already computes the latter separately. A coherent design needs to state when in-flight usage becomes committed and which checks see which category. Without that statement, naïvely adding counters to both callbacks and `AppendEvent` would double-count. This timing issue deserves more attention than history size.
+
+### 9.5 Worked end-to-end usage progression
+
+Using the earlier `inv-new` example, suppose committed session usage starts at 16 model-output tokens. A new response contributes 4, followed by a tool result charged at 20 locally counted tokens.
+
+| Point | Committed model output | In-flight model delta | Locally charged tool output | Decision input |
+| --- | ---: | ---: | ---: | --- |
+| Before response | 16 | 0 | 0 | Session/turn admission totals |
+| `AfterModel` | 16 | 4 | 0 | 16 + 4 against model-output budget |
+| Model event committed | 20 | 0 | 0 | Next check sees committed 20 |
+| `AfterTool` | 20 | 0 | current result 20 | Tool shaping and any defined aggregate budget |
+| Tool response committed | 20 | 0 | 20 under applicable tool accounting | Next model/invocation check |
+
+The key point is that the current model delta stops being in-flight once its event is committed. A second increment at that point would be double-counting unless the accounting model deliberately transfers rather than duplicates the delta.
 
 ## 10. Enforcement points have different jobs
 
@@ -628,6 +877,58 @@ Resolved limits do not change during these calls. The current accounting belongs
 
 The session service's `mu` and `opMu` are separate persistence concerns. They neither justify `Policy.mu` nor need to participate in a decision that consumes current in-memory accounting.
 
+### 11.1 Read-only configuration versus execution state
+
+The fields on `Policy` can be divided by whether they change after `Compile`:
+
+| Field group | Changes after compilation? | Reason for existence |
+| --- | --- | --- |
+| `config`, `guidance`, `tokens`, `selectors` | No | Resolved policy and its supporting operations |
+| `sessions` | No after construction | Access strategy injected into policy |
+| `invocationID` | Yes, when invocation changes | Tracks ownership of following counters |
+| `toolCalls` | Yes, before each tool | Invocation accounting |
+| `toolOutputTokens` | Yes, after each result | Invocation accounting |
+| `mu` | Actively used | Protects the preceding mutable fields |
+
+The mutex is not guarding a dynamically updated ruleset. It is guarding execution state that happens to share an allocation with the ruleset.
+
+### 11.2 Invocation reset is implicit and distributed
+
+The current invocation lifecycle is not initialized by one explicit accounting call. `beginInvocation` compares IDs in multiple guard paths, while `GuardToolCall` has its own equivalent reset logic under the lock.
+
+```text
+CheckSession
+  -> beginInvocation(current ID)
+
+GuardToolCall
+  -> compare current ID and reset if changed
+  -> increment calls
+
+GuardToolResult
+  -> beginInvocation(current ID)
+  -> later increment output tokens
+```
+
+This distributes lifecycle responsibility across enforcement methods. The policy is not merely deciding; it is detecting invocation boundaries and mutating counters. That role confusion persists independently of whether history is fetched through a service or exposed directly by ADK.
+
+### 11.3 Why removing only the mutex would be incorrect
+
+The current callbacks can share a `Policy` pointer, so deleting `Policy.mu` while leaving the counters in place would remove protection without fixing ownership. The architectural point is not that synchronization can simply be deleted from the existing statements. It is that these statements do not belong in the policy object.
+
+```text
+Not sufficient
+  remove Policy.mu
+  keep shared mutable invocation counters in Policy
+
+Ownership correction
+  remove invocation counters from Policy
+  maintain them in the invocation/session lifecycle
+  supply current values to decisions
+  Policy has no mutable state left to guard
+```
+
+This distinction keeps the conclusion grounded in the implementation rather than treating all concurrency control as unnecessary.
+
 ## 12. Token accounting is not one uniform quantity
 
 `GuardModelResponse` uses provider metadata: candidates plus thoughts. `GuardToolResult` uses a tokenizer over JSON-encoded tool results. Both feed the same remaining turn budget.
@@ -660,6 +961,56 @@ This raises semantic questions independent of the fetcher:
 - Are retained tokens or originally produced tokens charged? Current code charges retained tokens for tool results.
 
 With `provider: "http"`, `countTokens` first asks the remote tokenizer and falls back locally on failure. Thus a per-tool callback can perform network I/O even after the session database read is removed. This is another reason to distinguish local result shaping from cumulative token accounting rather than optimize the fetcher alone.
+
+### 12.1 Two measurement paths in one subtraction
+
+The model and tool paths are not measuring the same object:
+
+| Aspect | Model output | Tool output |
+| --- | --- | --- |
+| Input | Provider response metadata | JSON serialization of result map |
+| Authority | Model/provider usage response | Configured local or HTTP tokenizer |
+| Token fields | Candidates plus thoughts | Count of encoded JSON text |
+| Timing | `AfterModel`, before persistence | `AfterTool`, before function-response persistence |
+| Storage | Current counter in `Policy.toolOutputTokens` | Same remaining turn budget |
+
+The remaining-budget formula assumes these quantities are commensurate. That assumption needs an explicit semantic justification; direct state access does not resolve it.
+
+### 12.2 Local truncation and cumulative charging are different decisions
+
+For one tool result, the code can:
+
+1. Determine a per-event or remaining-turn maximum.
+2. Serialize the result.
+3. Truncate the serialized text.
+4. Return a replacement response map if truncation occurred.
+5. Charge either full or retained tokens to mutable tool accounting.
+
+```text
+tool result
+  -> choose maximum
+  -> serialize
+  -> truncate?
+       |- no  -> charge counted full result -> return nil (keep original result)
+       `- yes -> charge retained prefix   -> return replacement map
+```
+
+Only steps 1 and 5 require cumulative accounting. Serialization and per-result truncation are local. Splitting those responsibilities conceptually makes clear why an overall session history lookup is not a natural prerequisite for returning a bounded tool result.
+
+### 12.3 The HTTP tokenizer adds another external dependency
+
+Even with no session `Get`, the no-truncation branch can make an HTTP count request. The callback path can therefore contain:
+
+```text
+AfterTool
+  -> database reads for session history
+  -> full history scan
+  -> HTTP tokenizer request
+  -> local fallback if request fails
+  -> policy counter update
+```
+
+These are independent external/state dependencies accumulated around one local result. Direct accounting removes the first two; it does not answer whether remote counting belongs in the third.
 
 ## 13. The small ADK patch
 
@@ -700,6 +1051,60 @@ The patch would **not**, by itself, define usage ownership, remove aggregate sca
 
 Its value is narrow and real: it removes an artificial API restriction. It should not be used to justify retaining history-derived accounting.
 
+### 13.1 Why forwarding is coherent with the existing wrappers
+
+The wrappers already forward methods whose implementations consult the invocation session:
+
+```text
+wrapper.AppName()
+  -> commonContext.AppName()
+  -> invocationContext.Session().AppName()
+
+wrapper.UserID()
+  -> commonContext.UserID()
+  -> invocationContext.Session().UserID()
+
+wrapper.SessionID()
+  -> commonContext.SessionID()
+  -> invocationContext.Session().ID()
+
+wrapper.State()
+  -> commonContext.State()
+  -> invocationContext.Session().State()
+```
+
+Thus the current API exposes values derived from the session while hiding the session object itself. Forwarding `Session()` removes that asymmetry; it does not create a new session or introduce a second source of session state.
+
+### 13.2 Scope of the ADK change
+
+| Concern | Affected by forwarding `Session()`? | Reason |
+| --- | --- | --- |
+| Callback access to invocation session | Yes | Existing object becomes reachable |
+| Identity-based fetch in context injection | Can become unnecessary | Append can use the invocation handle |
+| Policy history scan | No | `sessionUsage` would still traverse events if left unchanged |
+| Mutable counters in `Policy` | No | Those fields and lifecycle are veg code |
+| Usage bookkeeping ownership | No | Still requires an application decision |
+| Token semantics | No | Provider and tokenizer measurements are unchanged |
+| Direct/interrupted writes | No | Their paths still need accounting rules |
+
+This narrow scope is useful because it allows ADK API coherence and veg accounting architecture to be evaluated independently.
+
+### 13.3 Direct ADK access is not the only direct path
+
+Even without changing ADK, the application constructs callbacks after `PreparePrompt` has returned the canonical handle to the runtime. The callback closures can capture application-owned state supplied during construction.
+
+```text
+Path through ADK patch
+  invocation context -> wrapper.Session() -> callback
+
+Path through application construction
+  PreparePrompt session handle
+    -> retained runtime session state
+    -> callback closure already capturing that state
+```
+
+The ADK patch is therefore helpful but not a prerequisite for eliminating the service lookup. Conversely, applying it without changing accounting only replaces how raw history reaches the scan.
+
 ## 14. Lookup-centered and state-flow-centered designs
 
 Two different starting points lead to very different implementations. The first starts from the callback's need for history and asks where retrieval should live. The second starts from the session lifecycle and asks how current accounting reaches a decision.
@@ -728,6 +1133,54 @@ state-flow framing
 | Forward ADK `Session()` | Removes wrapper restriction | Accounting ownership is unchanged |
 
 The meaningful distinction is not fetcher versus service versus snapshot. It is whether routine enforcement consumes maintained state or reconstructs state from storage/history.
+
+### 14.1 Why moving the fetch does not move ownership enough
+
+If `AfterTool` stops calling the fetcher but `BeforeModel` performs the same `Get`, the policy still reconstructs usage from durable history. If a service `Snapshot` method returns the in-memory slice, the database query disappears but the identity lookup, event copy, and aggregate scan remain.
+
+```text
+Get moved to another callback
+  same storage dependency, different location
+
+Snapshot returned without DB
+  no database query
+  still identity -> events -> aggregate reconstruction
+
+Current usage supplied directly
+  no identity resolution
+  no event retrieval
+  current values + current delta
+```
+
+These are materially different changes. Grouping them all as "avoid the database" hides the more consequential ownership difference.
+
+### 14.2 A live handle is useful but is not an accounting model
+
+Retaining the canonical session can eliminate redundant resolution and reloads. It can also provide current state for context injection. But a policy that calls `sess.Events().All()` still reconstructs aggregate counters.
+
+```text
+canonical handle retained
+  -> direct session access achieved
+  -> next question remains: raw history or current usage?
+```
+
+The handle is therefore an enabling fact, not the endpoint of the analysis. Current usage bookkeeping and payload deltas are what remove repeated history derivation.
+
+### 14.3 Runtime observation and service observation answer different questions
+
+The runtime stream is useful for observing events after normal persistence. The service append boundary sees every event passed to it, including direct application writes. The model/tool callbacks see pre-persistence deltas.
+
+No one of these is universally "the state":
+
+| Observation point | Best-suited fact | Limitation |
+| --- | --- | --- |
+| `AfterModel` | Current model response and usage metadata | Not committed yet |
+| `AfterTool` | Current tool result | Function response not committed yet |
+| Runtime event stream | Normal event after runner persistence | Additional direct/finalization paths exist |
+| `AppendEvent` | Exact candidate event at application persistence boundary | Must distinguish commit success/failure and avoid duplicate pre-counting |
+| Canonical session | Current stored conversation/state | Raw history, not maintained aggregate usage |
+
+A coherent design can use these facts together without treating every callback as a database query point.
 
 ## 15. Requirements versus compensating mechanisms
 
@@ -769,6 +1222,42 @@ No solution is selected here, but a credible design should be evaluated against 
 - What provider/tokenizer semantics should an aggregate output budget represent?
 
 These questions concern ownership and semantics. Adding fetchers, snapshots, caches, or scan optimizations before answering them preserves the current architectural confusion.
+
+### 17.1 What must remain true regardless of ownership
+
+Whichever component owns accounting, the following behavioral statements need to remain testable:
+
+- A new session starts with zero usage.
+- The first prompt under `maxTurns: 1` is admitted on the ordinary runner path, and the next prompt is rejected.
+- A function call and its response count as one pair rather than unrelated work.
+- The current non-partial model response contributes its provider metadata before persistence.
+- A truncated tool result charges the retained amount under the current tool-output rule.
+- A failed history load is not indistinguishable from valid zero usage.
+- Direct context injection is handled according to the same event accounting definition.
+- Interrupted partials and interrupted calls do not duplicate finalized usage.
+- Splice/clone behavior cannot leave usage belonging to a different history.
+
+These are semantic checks, not implementation prescriptions for a particular struct or interface.
+
+### 17.2 What becomes unnecessary to test at the policy boundary
+
+If decisions receive current accounting directly, the policy package no longer needs tests whose purpose is to prove it can resolve sessions through ADK identity wrappers. Session/context behavior remains testable in the runtime and session service, while policy tests can focus on comparisons and result shaping.
+
+```text
+Policy tests
+  resolved limits + supplied usage + payload
+    -> expected decision
+
+Runtime/session tests
+  lifecycle transition
+    -> expected current usage and canonical state
+
+ADK tests
+  invocation session
+    -> forwarded through callback/tool wrapper
+```
+
+That separation mirrors the ownership boundaries described throughout this analysis.
 
 ## 18. Evidence map
 
