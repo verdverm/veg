@@ -30,6 +30,7 @@ type Config struct {
 
 	// Limits is the project default for agents without their own policy.
 	Limits    Limits          `json:"limits"`
+	Guidance  Guidance        `json:"guidance"`
 	Tokenizer TokenizerConfig `json:"tokenizer,omitempty"`
 
 	// Permissions is the project default for agents without their own rules.
@@ -66,8 +67,9 @@ type Agent struct {
 	Mcp       []string `json:"mcp"`
 	SubAgents []string `json:"subagents"`
 
-	// Limits replaces the project defaults when set for this agent.
-	Limits *Limits `json:"limits,omitempty"`
+	// Agent limits replace project limits; guidance follows the same rule.
+	Limits   *Limits   `json:"limits,omitempty"`
+	Guidance *Guidance `json:"guidance,omitempty"`
 
 	// Permissions replaces the project defaults when set for this agent.
 	Permissions *Permissions `json:"permissions,omitempty"`

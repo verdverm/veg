@@ -8,10 +8,11 @@ import (
 	"google.golang.org/adk/v2/agent"
 
 	"github.com/verdverm/veg/pkg/agent/services/environ"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 )
 
-func execFiltered(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, policy *permissions.Policy, progress func(string, int, int, string), run batchRunner) (ExecResults, error) {
+func execFiltered(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, policy *permissions.Policy, limitPolicy *limits.Policy, progress func(string, int, int, string), run batchRunner) (ExecResults, error) {
 	execCtx, cancel := context.WithTimeout(ctx, batchTimeout(timeoutSeconds))
 	defer cancel()
 	results := ExecResults{Results: make([]ExecResult, len(scripts))}
@@ -44,7 +45,7 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		resp, err := run(execCtx, current, []string{script}, nil)
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			if len(resp.Results) > 0 {
-				item := execResultsFromResponse(ctx, name, resp).Results[0]
+				item := execResultsFromResponse(ctx, limitPolicy, name, resp).Results[0]
 				item.Index = i
 				item.Status = environ.StatusInterrupted
 				results.Results[i] = item
@@ -62,7 +63,7 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 			emit(i, environ.StatusError)
 			return ExecResults{}, fmt.Errorf("exec runner returned %d results for one request", len(resp.Results))
 		}
-		item := execResultsFromResponse(ctx, name, resp).Results[0]
+		item := execResultsFromResponse(ctx, limitPolicy, name, resp).Results[0]
 		item.Index = i
 		denied, _ := policy.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {

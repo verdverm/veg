@@ -1,7 +1,7 @@
 package config
 
 // UnitLimits bound output, batch cardinality, and tool call/response pairs.
-// Nil inherits a default; a pointer to zero explicitly disables that limit.
+// Nil inherits a default; -1 explicitly disables a limit.
 type UnitLimits struct {
 	MaxOutputTokens *int `json:"maxOutputTokens,omitempty"`
 	MaxBatchSize    *int `json:"maxBatchSize,omitempty"`
@@ -9,14 +9,14 @@ type UnitLimits struct {
 }
 
 type SessionLimits struct {
-	UnitLimits
-	MaxTurns *int `json:"maxTurns,omitempty"`
-	MaxSteps *int `json:"maxSteps,omitempty"`
+	UnitLimits `json:",inline"`
+	MaxTurns   *int `json:"maxTurns,omitempty"`
+	MaxSteps   *int `json:"maxSteps,omitempty"`
 }
 
 type TurnLimits struct {
-	UnitLimits
-	MaxSteps *int `json:"maxSteps,omitempty"`
+	UnitLimits `json:",inline"`
+	MaxSteps   *int `json:"maxSteps,omitempty"`
 }
 
 type SessionLimitConfig struct {
@@ -37,9 +37,8 @@ type ToolLimitConfig struct {
 // Limits replaces project defaults when present on an agent. An empty agent
 // policy therefore means "use built-in defaults", not "inherit project".
 type Limits struct {
-	Guidance string             `json:"guidance,omitempty"`
-	Session  SessionLimitConfig `json:"session"`
-	Tools    ToolLimitConfig    `json:"tools"`
+	Session SessionLimitConfig `json:"session"`
+	Tools   ToolLimitConfig    `json:"tools"`
 }
 
 type TokenizerConfig struct {
@@ -71,9 +70,6 @@ func mergeUnit(base, override UnitLimits) UnitLimits {
 
 func MergeLimits(base, override Limits) Limits {
 	out := base
-	if override.Guidance != "" {
-		out.Guidance = override.Guidance
-	}
 	out.Session.Limits.UnitLimits = mergeUnit(base.Session.Limits.UnitLimits, override.Session.Limits.UnitLimits)
 	out.Session.Turn.UnitLimits = mergeUnit(base.Session.Turn.UnitLimits, override.Session.Turn.UnitLimits)
 	out.Session.Event = mergeUnit(base.Session.Event, override.Session.Event)
@@ -116,4 +112,11 @@ func ResolveLimits(project Limits, agent *Limits) Limits {
 		return MergeLimits(DefaultLimits(), *agent)
 	}
 	return MergeLimits(DefaultLimits(), project)
+}
+
+func ResolveGuidance(project Guidance, agent *Guidance) Guidance {
+	if agent != nil {
+		return *agent
+	}
+	return project
 }

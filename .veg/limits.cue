@@ -1,8 +1,10 @@
 package config
 
-// Tool output and session work limits. Zero explicitly disables a limit;
+import "github.com/verdverm/veg/schemas/agentic"
+
+// Tool output and session work limits. -1 explicitly disables a limit;
 // omission inherits defaults. Agent-level limits replace this project policy.
-limits: {
+limits: agentic.#Limits & {
 	@agentic(limits)
 	session: {
 		limits: {}
@@ -22,12 +24,22 @@ limits: {
 		fs_read: limits: maxOutputTokens: 10000
 		exec: limits: maxOutputTokens:    10000
 	}
-	// guidance: "be more targeted"
+	// Exact per-tool/per-limit guidance can be added under guidance below.
+}
+
+guidance: agentic.#Guidance & {
+	@agentic(guidance)
+	session: {
+		limits: {}
+		turn:   {}
+		event:  {}
+	}
+	tools: guidance: {}
 }
 
 // One tokenizer for all agents and models. "http" may be selected with
 // tokenizer.http.model naming a configured model whose endpoint/auth is used.
-tokenizer: {
+tokenizer: agentic.#Tokenizer & {
 	@agentic(tokenizer)
 	provider: "local"
 	local: encoding: "o200k_base"

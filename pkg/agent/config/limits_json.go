@@ -37,9 +37,40 @@ func (t ToolLimitConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(raw)
 }
 
+func (t *ToolGuidanceConfig) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("tool guidance: %w", err)
+	}
+	t.Rules = make(map[string]ToolGuidanceRule)
+	for name, value := range raw {
+		if name == "guidance" {
+			if err := json.Unmarshal(value, &t.Guidance); err != nil {
+				return fmt.Errorf("default tool guidance: %w", err)
+			}
+			continue
+		}
+		var rule ToolGuidanceRule
+		if err := json.Unmarshal(value, &rule); err != nil {
+			return fmt.Errorf("tool guidance selector %q: %w", name, err)
+		}
+		t.Rules[name] = rule
+	}
+	return nil
+}
+
+func (t ToolGuidanceConfig) MarshalJSON() ([]byte, error) {
+	raw := make(map[string]any, len(t.Rules)+1)
+	raw["guidance"] = t.Guidance
+	for name, rule := range t.Rules {
+		raw[name] = rule
+	}
+	return json.Marshal(raw)
+}
+
 // OrderedToolSelectors applies the same precedence as permissions: broad
 // groups first, exact tool names last.
-func OrderedToolSelectors(tool string, rules map[string]ToolLimitRule) []string {
+func OrderedToolSelectors[T any](tool string, rules map[string]T) []string {
 	candidates := []string{"*"}
 	if len(tool) > 3 && tool[:3] == "fs_" {
 		candidates = append(candidates, "fs_*")
@@ -60,6 +91,19 @@ func OrderedToolSelectors(tool string, rules map[string]ToolLimitRule) []string 
 	return ordered
 }
 
+func validateUnit(name string, unit UnitLimits) error {
+	for field, value := range map[string]*int{
+		"maxOutputTokens": unit.MaxOutputTokens,
+		"maxBatchSize":    unit.MaxBatchSize,
+		"maxToolCalls":    unit.MaxToolCalls,
+	} {
+		if value != nil && *value < -1 {
+			return fmt.Errorf("%s.%s must be -1 or greater", name, field)
+		}
+	}
+	return nil
+}
+
 func ValidateLimits(l Limits) error {
 	fields := []struct {
 		name string
@@ -73,23 +117,19 @@ func ValidateLimits(l Limits) error {
 	selectors := make([]string, 0, len(l.Tools.Rules))
 	for selector := range l.Tools.Rules {
 		selectors = append(selectors, selector)
+		if !ValidToolSelector(selector) {
+			return fmt.Errorf("invalid tool limit selector %q", selector)
+		}
 	}
 	sort.Strings(selectors)
 	for _, selector := range selectors {
-		fields = append(fields, struct {
-			name string
-			unit UnitLimits
-		}{"tools." + selector, l.Tools.Rules[selector].Limits})
+		if err := validateUnit("tools."+selector, l.Tools.Rules[selector].Limits); err != nil {
+			return err
+		}
 	}
 	for _, field := range fields {
-		for name, value := range map[string]*int{
-			"maxOutputTokens": field.unit.MaxOutputTokens,
-			"maxBatchSize":    field.unit.MaxBatchSize,
-			"maxToolCalls":    field.unit.MaxToolCalls,
-		} {
-			if value != nil && *value < 0 {
-				return fmt.Errorf("%s.%s must be non-negative", field.name, name)
-			}
+		if err := validateUnit(field.name, field.unit); err != nil {
+			return err
 		}
 	}
 	for name, value := range map[string]*int{
@@ -97,9 +137,28 @@ func ValidateLimits(l Limits) error {
 		"session.limits.maxSteps": l.Session.Limits.MaxSteps,
 		"session.turn.maxSteps":   l.Session.Turn.MaxSteps,
 	} {
-		if value != nil && *value < 0 {
-			return fmt.Errorf("%s must be non-negative", name)
+		if value != nil && *value < -1 {
+			return fmt.Errorf("%s must be -1 or greater", name)
 		}
 	}
 	return nil
+}
+
+func ValidateGuidance(g Guidance) error {
+	for selector := range g.Tools.Rules {
+		if !ValidToolSelector(selector) {
+			return fmt.Errorf("invalid tool guidance selector %q", selector)
+		}
+	}
+	return nil
+}
+
+func ValidToolSelector(selector string) bool {
+	switch selector {
+	case "*", "fs_*", "fs_ro", "fs_rw", "exec",
+		"fs_read", "fs_list", "fs_glob", "fs_grep", "fs_write", "fs_edit", "fs_del":
+		return true
+	default:
+		return false
+	}
 }

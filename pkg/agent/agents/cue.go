@@ -174,7 +174,7 @@ func buildAgentWithPrompt(
 	if err != nil {
 		return nil, fmt.Errorf("while compiling permissions for %q: %w", agt.Name, err)
 	}
-	limitsPolicy, err := limits.Compile(config.ResolveLimits(cfg.Limits, agt.Limits), limits.Tokenizer())
+	limitsPolicy, err := limits.Compile(config.ResolveLimits(cfg.Limits, agt.Limits), config.ResolveGuidance(cfg.Guidance, agt.Guidance), limits.Tokenizer())
 	if err != nil {
 		return nil, fmt.Errorf("while compiling limits for %q: %w", agt.Name, err)
 	}
@@ -190,7 +190,7 @@ func buildAgentWithPrompt(
 		},
 	}
 
-	ts, err := buildTools(cfg, agt, models, environMDs, sess, policy)
+	ts, err := buildTools(cfg, agt, models, environMDs, sess, policy, limitsPolicy)
 	if err != nil {
 		return nil, fmt.Errorf("while building tools for %q: %w", agt.Name, err)
 	}
@@ -243,7 +243,7 @@ func buildMcp(cfg *config.Config, agt config.Agent, models map[string]model.LLM)
 	return ts, nil
 }
 
-func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session, policy *permissions.Policy) ([]tool.Tool, error) {
+func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session, policy *permissions.Policy, limitPolicy *limits.Policy) ([]tool.Tool, error) {
 	var ts []tool.Tool
 	for _, t := range agt.Tools {
 		// fmt.Printf("%s.tool: %q\n", agt.Name, t)
@@ -274,25 +274,25 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 		// fs query
 		case "fs_read":
-			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description, limitPolicy)
 		case "fs_list":
-			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, policy, limitPolicy)
 		case "fs_glob":
-			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, policy, limitPolicy)
 		case "fs_grep":
-			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, policy, limitPolicy)
 
 		// fs mutate
 		case "fs_edit":
-			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description, limitPolicy)
 		case "fs_write":
-			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description, limitPolicy)
 		case "fs_del":
-			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description, limitPolicy)
 
 		// doThings
 		case "exec":
-			T, err = exec.Exec(tcfg.Name, tcfg.Description, policy, func(callID string, index, _ int, status string) {
+			T, err = exec.Exec(tcfg.Name, tcfg.Description, policy, limitPolicy, func(callID string, index, _ int, status string) {
 				if sess != nil {
 					sess.Emit(Activity{Stage: StageExec, CallID: callID, Index: index, Status: status})
 				}
@@ -328,7 +328,6 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeAgentCallbacks = []agent.BeforeAgentCallback{
 		func(ctx agent.Context) (*genai.Content, error) {
-			limitPolicy.BeginInvocation(ctx)
 			if err := limitPolicy.CheckSession(ctx); err != nil {
 				return genai.NewContentFromText(err.Error(), genai.RoleModel), nil
 			}
@@ -340,7 +339,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 		func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
 			// fmt.Printf("\nBMC.%s\n", ctx.AgentName())
 
-			if err := injectProjectContext(ctx, agt, sess, req); err != nil {
+			if err := injectProjectContext(ctx, limitPolicy, agt, sess, req); err != nil {
 				return nil, err
 			}
 
@@ -372,7 +371,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if result := limitPolicy.GuardToolCall(ctx, t.Name()); result != nil {
 				return result, nil
 			}
-			return limitPolicy.GuardBatchArgs(ctx, t.Name(), args), nil
+			return limitPolicy.GuardBatchArgs(t.Name(), args), nil
 		},
 	}
 

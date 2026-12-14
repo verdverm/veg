@@ -429,6 +429,13 @@ func (r *Runtime) BackfillAgentic() error {
 			}
 			cfg.Limits = agentconfig.MergeLimits(cfg.Limits, l)
 
+		case "guidance":
+			var g agentconfig.Guidance
+			if err := a.Value.Decode(&g); err != nil {
+				return err
+			}
+			cfg.Guidance = agentconfig.MergeGuidance(cfg.Guidance, g)
+
 		case "tokenizer":
 			var t agentconfig.TokenizerConfig
 			if err := a.Value.Decode(&t); err != nil {
@@ -460,7 +467,6 @@ func (r *Runtime) BackfillAgentic() error {
 	prepareTemplates(cfg)
 
 	r.Agentic = cfg
-	// limits.Configure(cfg.Limits)
 	if err := r.initModels(); err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
 	}

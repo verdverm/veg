@@ -21,7 +21,7 @@ func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env*", Effect: config.PermissionDenyFilter}}},
 	}, nil)
 	c := &llmagent.Config{}
-	limitPolicy, _ := limits.Compile(config.DefaultLimits(), limits.Tokenizer())
+	limitPolicy, _ := limits.Compile(config.DefaultLimits(), config.Guidance{}, limits.Tokenizer())
 	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, p, limitPolicy, c)
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
 	before, err := c.BeforeToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args)

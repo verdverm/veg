@@ -75,7 +75,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
-func execResultsFromResponse(ctx agent.Context, name string, resp environ.ExecBatchResponse) ExecResults {
+func execResultsFromResponse(ctx agent.Context, policy *limits.Policy, name string, resp environ.ExecBatchResponse) ExecResults {
 	results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 	for i, result := range resp.Results {
 		status := result.Status
@@ -86,7 +86,7 @@ func execResultsFromResponse(ctx agent.Context, name string, resp environ.ExecBa
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
-		limited := limits.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
+		limited := policy.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
 		if limited.Notice != "" {
 			results.Results[i].Stdout = limited.Content
 			results.Results[i].Stderr = ""
@@ -96,17 +96,17 @@ func execResultsFromResponse(ctx agent.Context, name string, resp environ.ExecBa
 	}
 	return results
 }
-func Exec(name, description string, policy *permissions.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
-	return execWithRunner(name, description, policy, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
+func Exec(name, description string, policy *permissions.Policy, limitPolicy *limits.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
+	return execWithRunner(name, description, policy, limitPolicy, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.Client().ExecBatch(ctx, env, scripts, progress)
 	})
 }
 
 type batchRunner func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error)
 
-func execWithRunner(name, description string, policy *permissions.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+func execWithRunner(name, description string, policy *permissions.Policy, limitPolicy *limits.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
+		if err := limitPolicy.CheckBatch(name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -118,7 +118,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 			scripts[i] = r.Script
 		}
 		if policy.HasFilterRules() {
-			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, policy, progress, run)
+			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, policy, limitPolicy, progress, run)
 		}
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
@@ -144,7 +144,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 			for i, d := range denied {
 				paths[i] = d.Resource
 			}
-			results := execResultsFromResponse(ctx, name, resp)
+			results := execResultsFromResponse(ctx, limitPolicy, name, resp)
 			results.Status = environ.StatusError
 			results.Error = permissions.Denial(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))["error"].(string)
 			return results, nil
@@ -152,7 +152,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
 			return ExecResults{}, err
 		}
-		return execResultsFromResponse(ctx, name, resp), nil
+		return execResultsFromResponse(ctx, limitPolicy, name, resp), nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

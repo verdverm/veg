@@ -21,7 +21,7 @@ import (
 
 // injectProjectContext handles file paths touched by the latest tool response.
 // Document contents are returned in tool history, not session key-value state.
-func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, req *model.LLMRequest) error {
+func injectProjectContext(ctx agent.Context, policy *limits.Policy, agt config.Agent, sess *Session, req *model.LLMRequest) error {
 	if sess == nil || sess.Service == nil || req == nil {
 		return nil
 	}
@@ -57,9 +57,8 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	// Injection is a batch of whole-file reads of its own, so it is bounded by
 	// the batch limit and the per-turn output budget. Excess files are simply
 	// not injected; the model never learns of them.
-	policy := limits.PolicyFor(ctx)
-	maxBatch := policy.BatchSize(ctx, "context_injection")
-	if maxBatch > 0 && len(paths) > maxBatch {
+	maxBatch := policy.BatchSize("fs_read", len(paths))
+	if len(paths) > maxBatch {
 		paths = paths[:maxBatch]
 	}
 	if len(paths) == 0 {
@@ -69,14 +68,14 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	for i, name := range paths {
 		requests[i] = filesys.ReadRequest{Path: name}
 	}
-	results := filesys.ReadFilesForContext(ctx, "fs_read", requests)
+	results := filesys.ReadFilesForContext(ctx, policy, "fs_read", requests)
 
 	responseMap, err := toolResponseMap(results)
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
 	}
-	if !policy.ChargeResult(ctx, "fs_read", responseMap) {
-		return nil
+	if limited := policy.GuardToolResult(ctx, "fs_read", responseMap); limited != nil {
+		responseMap = limited
 	}
 
 	callID := uuid.NewString()

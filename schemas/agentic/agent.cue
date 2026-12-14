@@ -36,35 +36,42 @@ Agent: {
 	// Replaces the project defaults when present, including with an empty map.
 	limits?: #Limits
 
+	guidance?: #Guidance
+
 	// name of an agentic environment
 	environ?: string
 
 }
 
 #SessionLimits: {
-	maxTurns?: int // upper limit on session user/assistant pairs
+	maxOutputTokens?: int & >=-1
+	maxBatchSize?:    int & >=-1
+	maxToolCalls?:    int & >=-1
+	maxSteps?:        int & >=-1
+	maxTurns?:        int & >=-1 // upper limit on session user/assistant pairs
 }
 
 #TurnLimits: {
-	maxSteps?: int // message part, thinking part, or tool call/response pair
+	maxOutputTokens?: int & >=-1
+	maxBatchSize?:    int & >=-1
+	maxToolCalls?:    int & >=-1
+	maxSteps?:        int & >=-1 // message part, thinking part, or tool call/response pair
 }
 
 #UnitLimits: {
-	// 0 means no limit
-	maxOutputTokens?: int
-	maxBatchSize?:    int
-	maxToolCalls?:    int // call/resp pairs (counted as one)
+	// -1 means no limit
+	maxOutputTokens?: int & >=-1
+	maxBatchSize?:    int & >=-1
+	maxToolCalls?:    int & >=-1 // call/resp pairs (counted as one)
 }
 
 #Limits: {
-	guidance?: string
-
 	session: {
 		// max session limits
-		limits: #SessionLimits & #TurnLimits & #UnitLimits
+		limits: #SessionLimits
 
 		// per-turn limits
-		turn: #TurnLimits & #UnitLimits
+		turn: #TurnLimits
 
 		// per-event limits (message,thinking,toolcall)
 		event: #UnitLimits
@@ -75,11 +82,72 @@ Agent: {
 		// per-tool limits (default/fallback/set-all)
 		limits: #UnitLimits
 
-		[string]~(tool,_): {
-			// per-tool limits (by matching patterns like permissions)
-			limits: #UnitLimits
-		}
+		"*"?:      #ToolLimitRule
+		"fs_*"?:   #ToolLimitRule
+		fs_ro?:    #ToolLimitRule
+		fs_rw?:    #ToolLimitRule
+		fs_read?:  #ToolLimitRule
+		fs_list?:  #ToolLimitRule
+		fs_glob?:  #ToolLimitRule
+		fs_grep?:  #ToolLimitRule
+		fs_write?: #ToolLimitRule
+		fs_edit?:  #ToolLimitRule
+		fs_del?:   #ToolLimitRule
+		exec?:     #ToolLimitRule
 	}
+}
+
+#ToolLimitRule: {
+	// per-tool limits (by matching patterns like permissions)
+	limits: #UnitLimits
+}
+
+#UnitGuidance: {
+	maxOutputTokens?: string
+	maxBatchSize?:    string
+	maxToolCalls?:    string
+}
+
+#SessionGuidance: {
+	maxOutputTokens?: string
+	maxBatchSize?:    string
+	maxToolCalls?:    string
+	maxTurns?:        string
+	maxSteps?:        string
+}
+
+#TurnGuidance: {
+	maxOutputTokens?: string
+	maxBatchSize?:    string
+	maxToolCalls?:    string
+	maxSteps?:        string
+}
+
+#Guidance: {
+	session: {
+		limits: #SessionGuidance
+		turn:   #TurnGuidance
+		event:  #UnitGuidance
+	}
+	tools: {
+		guidance:  #UnitGuidance
+		"*"?:      #ToolGuidanceRule
+		"fs_*"?:   #ToolGuidanceRule
+		fs_ro?:    #ToolGuidanceRule
+		fs_rw?:    #ToolGuidanceRule
+		fs_read?:  #ToolGuidanceRule
+		fs_list?:  #ToolGuidanceRule
+		fs_glob?:  #ToolGuidanceRule
+		fs_grep?:  #ToolGuidanceRule
+		fs_write?: #ToolGuidanceRule
+		fs_edit?:  #ToolGuidanceRule
+		fs_del?:   #ToolGuidanceRule
+		exec?:     #ToolGuidanceRule
+	}
+}
+
+#ToolGuidanceRule: {
+	guidance: #UnitGuidance
 }
 
 #PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"

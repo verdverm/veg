@@ -13,6 +13,7 @@ Reference: `docs/working/session-and-tool-limits-research-fusion.md` (snapshot `
 - for 6. dead config fields - batches should work by a hierarchy of defaults; the others should be used as I intended
 - guidance is supposed to be per tool / limit
 - perhaps we make it a similarly nested config/types/data, but separate / parallel to limits
+- Add tests for defects so they do not come back later
 
 
 ## Verification performed

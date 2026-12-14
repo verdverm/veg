@@ -78,7 +78,10 @@ type HTTPTokenizer struct {
 func NewHTTPTokenizer(modelName, baseURL string, headers HeaderConfig) *HTTPTokenizer {
 	client := &http.Client{Transport: middlewareTransport{config: headers, base: http.DefaultTransport}}
 	client.Timeout = 30 * time.Second
-	local, _ := NewLocalTokenizer(modelName, "o200k_base")
+	local, err := NewLocalTokenizer(modelName, "o200k_base")
+	if err != nil {
+		local, _ = NewLocalTokenizer("", "o200k_base")
+	}
 	return &HTTPTokenizer{
 		local:   local,
 		model:   modelName,

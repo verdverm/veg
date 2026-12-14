@@ -101,7 +101,7 @@ func TestInjectProjectContextReadsRequestContents(t *testing.T) {
 		toolResponseContent("fs_read", "docs/guide.md"),
 	}}
 
-	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
+	if err := injectProjectContext(ctx, nil, testAgent(), &Session{Service: service}, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
 	if service.got != 1 {
@@ -127,7 +127,7 @@ func TestInjectProjectContextSkipsServiceWithoutSelection(t *testing.T) {
 		toolResponseContent("fs_read", "src/main.go"),
 	}}
 
-	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
+	if err := injectProjectContext(ctx, nil, testAgent(), &Session{Service: service}, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
 	if service.got != 0 {
