@@ -7,8 +7,8 @@ limits: {
 	session: {
 		limits: {}
 		turn: {
-			maxSteps:        100
-			maxOutputTokens: 125000
+			maxSteps:        200
+			maxOutputTokens: 200000
 		}
 		event: {
 			maxToolCalls: 10
@@ -16,11 +16,11 @@ limits: {
 	}
 	tools: {
 		limits: {
-			maxOutputTokens: 25000
+			maxOutputTokens: 5000
 			maxBatchSize:    10
 		}
-		fs_read: limits: maxOutputTokens: 5000
-		exec: limits: maxOutputTokens:    5000
+		fs_read: limits: maxOutputTokens: 10000
+		exec: limits: maxOutputTokens:    10000
 	}
 	// guidance: "be more targeted"
 }

@@ -3,6 +3,18 @@
 Commit reviewed: `bbc4a20` (`feat(agent): add session and token limits`).
 Reference: `docs/working/session-and-tool-limits-research-fusion.md` (snapshot `9432db4`).
 
+## Human Feedback
+
+- The registry is unacceptable, pure over engineering. It broke from the permission patterns and how this information is obtained and used. All necessary information should be local to the call sites, no need for this.
+- We should never tokenize fully processed events or output, that information is already being provided by the LLM model response payloads. Exact data without calculation. We primarily use the limits for truncation, I suspect most of this is on the payload, and the tokenizer may have been a distraction, but I want to keep the tokenizer implementation as is.
+- We need to change unlimited to -1 - if no limits are set, do not enforce anything, bypass like permissions do
+- Double check that this work does not break from patterns in permissions, I expect similar flow and often neighboring code
+- We are not using any subagents yet, that is a distraction and should be ignored as such
+- for 6. dead config fields - batches should work by a hierarchy of defaults; the others should be used as I intended
+- guidance is supposed to be per tool / limit
+- perhaps we make it a similarly nested config/types/data, but separate / parallel to limits
+
+
 ## Verification performed
 
 - `go build ./pkg/agent/...` — clean.
