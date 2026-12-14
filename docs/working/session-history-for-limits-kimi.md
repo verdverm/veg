@@ -1,6 +1,6 @@
 # Session and turn limits: direct state instead of history lookup
 
-Status: architectural analysis only. No implementation decision is made here. This is an alternative account of the problem addressed by `33da611` (`fix(agent): read session history through a fetcher for limit accounting`). It is intended to provide enough system background to evaluate that change without already knowing the agent runtime, ADK callbacks, or the session service.
+Status: architectural analysis only. No implementation decision is made here. This document explains how session and turn limit accounting currently flows through veg and ADK, and how direct application-owned state changes the shape of the problem. It provides the system background needed without prior knowledge of the agent runtime, ADK callbacks, or session service.
 
 ## 1. Executive summary
 
@@ -51,6 +51,18 @@ Veg constructs its own database-backed implementation in `Runtime.initServices` 
 
 `config.ResolveLimits` starts with built-in defaults and merges either the project policy or the selected agent's replacement policy. Agent construction passes the resolved value to `limits.Compile`, which validates it and stores it on `Policy.config`. Guidance and tokenizer selection are handled similarly.
 
+```text
+application configuration
+  -> built-in defaults
+  -> merge project limits, or selected agent replacement limits
+  -> ResolveLimits
+  -> limits.Compile
+       -> validate limits and guidance
+       -> build tool selectors
+       -> store resolved values on Policy
+  -> later callbacks read those resolved fields
+```
+
 Thus the limit values are not session data and do not need to be loaded from the database or looked up through `agent.Context`. At callback time they are already fields in memory. A nil limit or a negative value means unlimited; zero permits none of the measured quantity.
 
 The configured limit families are:
@@ -78,11 +90,40 @@ Understanding the fetcher requires understanding the accounting it was built to 
 
 Turn usage includes events whose `InvocationID` equals `ctx.InvocationID()`, excluding the initial user message. Session usage includes non-user events across the visible history. Partial events are skipped.
 
+```text
+each non-partial event in history
+  -> user text event?
+       -> add unseen InvocationID to session turn count
+  -> same InvocationID as current callback?
+       -> include non-user event in turn usage
+  -> non-user event?
+       -> include event in session usage
+  -> inspect each content part
+       -> FunctionCall: increment unmatched requests
+       -> FunctionResponse: pair with a request and increment completed calls
+       -> other content: increment steps
+  -> UsageMetadata present?
+       -> add candidates + thoughts to output tokens
+  -> after all events: add remaining unmatched requests to steps
+```
+
 These are aggregate facts. None inherently requires re-reading the raw event list at the moment a limit is checked.
 
 ### 3.2 Current model response as a delta
 
 `GuardModelResponse` first derives historical `u := p.sessionUsage(ctx)`. It then runs `eventUsage` over a synthetic event containing the response passed to the callback, producing `current`. Checks generally compare historical usage plus `current` against a limit.
+
+```text
+current callback inputs
+  -> persisted history
+       -> sessionUsage(ctx) = prior u
+  -> not-yet-persisted LLMResponse
+       -> eventUsage(response) = current
+  -> evaluate
+       -> u.session + current against session limits
+       -> u.turn + current against turn limits
+       -> current response parts against event limits
+```
 
 This structure already demonstrates the desired data shape:
 
@@ -99,6 +140,23 @@ Only the first term is obtained by querying and scanning history. The second is 
 - `GuardToolCall` increments `toolCalls` before tool side effects and resets both counters when the invocation ID changes.
 - `GuardToolResult` JSON-encodes the result, tokenizes it, and increments `toolOutputTokens` by either the complete count or the retained count after truncation.
 - These counters do not come from durable history, unlike the similarly named counters in `usage`.
+
+```text
+first callback with a new InvocationID
+  -> reset Policy.invocationID, toolCalls, toolOutputTokens
+
+BeforeTool
+  -> lock Policy.mu
+  -> increment toolCalls
+  -> compare with turn/tool limits
+  -> unlock
+
+AfterTool
+  -> encode and count result
+  -> lock Policy.mu
+  -> add full or retained token count to toolOutputTokens
+  -> unlock
+```
 
 The mutex exists specifically because these mutable counters share an object with otherwise immutable policy configuration. Nothing about resolving or reading limits requires it. The mutex therefore locates an ownership problem in the current implementation rather than demonstrating a synchronization requirement of limit decisions.
 
@@ -137,6 +195,23 @@ On the ordinary runner path, ADK creates an invocation context containing `store
 
 Veg's `BeforeAgent` callback calls `CheckSession`. With the fetcher installed, `CheckSession` calls `Get` again and scans all events. It checks the already-recorded `u.turns` without adding another turn because the current user event is present. The existing regression test for first and second prompts verifies this behavior on this path.
 
+```text
+runner.Run(userMessage)
+  -> getOrCreateSession
+       -> storedSession is already resolved
+  -> create invocation context with storedSession
+  -> appendMessageToSession(userMessage)
+       -> Service.AppendEvent(storedSession, userEvent)
+       -> database commit
+       -> canonical in-memory append
+  -> agent.Run(invocationContext)
+       -> BeforeAgent callback
+            -> CheckSession
+                 -> SessionServiceFetcher.Get (second resolution in this flow)
+                 -> scan all events, including current userEvent
+                 -> check u.turns and cumulative session output
+```
+
 This ordering explains why a pre-invocation admission check already has current session state without a special callback lookup: the runtime and ADK have both loaded the session, and the user-event append has updated it.
 
 ### 4.3 Model request and response
@@ -162,6 +237,30 @@ At the callback point the current response has not yet been appended. This is wh
 
 For a function call, ADK invokes Veg's `BeforeTool` callbacks before the tool runs and `AfterTool` after it returns. `AfterTool` merges permission-filtered results and calls `GuardToolResult`.
 
+```text
+model event containing FunctionCall
+  -> runner persists model event
+  -> ADK prepares tool context
+  -> BeforeTool callback
+       -> permissions.GuardToolCall
+       -> limits.GuardToolCall
+            -> reset/read/increment Policy-owned invocation counters
+       -> GuardBatchArgs
+  -> tool.Run(args)
+       -> result or error
+  -> AfterTool callback (on success)
+       -> permissions.MergeFilteredResults
+       -> limits.GuardToolResult(result)
+            -> SessionServiceFetcher.Get
+            -> scan prior history
+            -> tokenize current result
+            -> update Policy.toolOutputTokens
+            -> return original or truncated result
+  -> ADK constructs FunctionResponse from result
+  -> downstream function-response event
+  -> runner persists non-partial response event
+```
+
 The function-response event is downstream of this callback. Consequently, `GuardToolResult` sees the current tool result directly but not as a persisted event yet. Its current implementation nonetheless reloads all prior history to determine a remaining aggregate output budget.
 
 This is the misplaced dependency: a tool result is local data, while cumulative model/session usage belongs to higher-level accounting. The callback should not become a session-history query point merely because it is a convenient final place to truncate output.
@@ -176,29 +275,66 @@ Not every write is a normal runner-emitted non-partial event:
 - session state APIs append state-delta events.
 - ADK runner compaction has additional reload/append behavior.
 
+```text
+Normal response path
+  model/tool execution
+    -> ADK emits non-partial event
+    -> runner AppendEvent
+    -> executeAgent observes event
+
+Project-context path
+  BeforeModel
+    -> injectProjectContext
+    -> Service.Get
+    -> AppendEvent(synthetic call)
+    -> AppendEvent(synthetic response)
+    -> append both contents to current model request
+
+Interrupted-partial path
+  executeAgent accumulates partial stream deltas
+    -> cancellation
+    -> executePrompt finalization
+    -> Service.Get
+    -> finalizeInterruptedPartials appends accumulated partials
+
+Interrupted-tool path
+  executeAgent records invocation IDs
+    -> cancellation
+    -> executePrompt finalization
+    -> Service.Get and scan history
+    -> finalizeInterruptedCalls appends unanswered-call responses
+
+State/compaction paths
+  session state operation or ADK compaction
+    -> service-specific append/reload sequence
+```
+
 Any accounting architecture must define which of these transitions affect usage and ensure exactly-once updates. This is why merely moving a counter increment into `executeAgent`'s event loop would not be a complete design. It is also why service-level bookkeeping is a plausible ownership boundary to analyze, though this document does not select it.
 
-## 5. What `33da611` changed
+## 5. Current history-access mechanism
 
-Before the fetcher, `sessionUsage` used `ctx.Session()`. Real ADK callback/tool wrappers return nil from that method, so production history-derived usage was zero even though fake contexts in tests exposed sessions.
+Real ADK callback/tool wrappers return nil from `ctx.Session()`. The policy therefore carries a `SessionFetcher`, built over the session service, to obtain history independently of the callback context.
 
-The commit added:
+```text
+callback/tool context
+  -> ctx.Session() returns nil
+  -> SessionFetcher(app, user, sid)
+  -> session.Service.Get
+  -> fetched session events
+  -> sessionUsage reconstructs totals
+  -> cumulative checks evaluate prior totals + current delta
+```
+
+The mechanism consists of:
 
 - `Policy.sessions SessionFetcher`;
 - `SessionServiceFetcher(svc)`, which calls `svc.Get` using `ctx.AppName()`, `ctx.UserID()`, and `ctx.SessionID()`;
-- a fourth argument to `limits.Compile`;
+- a fetcher argument to `limits.Compile`;
 - `Policy.sessionEvents`, preferring the fetcher and otherwise falling back to `ctx.Session()`;
 - production wiring in `agents.compileLimits`;
 - wrapped-context tests and tests pinning lookup-failure degradation.
 
-The change successfully made history visible to cumulative checks. It did not establish that history lookup was the right architecture. Its tests primarily prove that the new indirection works:
-
-- wrapped contexts still return nil from `Session()`;
-- the fetcher can independently return history;
-- service errors become nil;
-- top-level agent construction wires a non-nil fetcher.
-
-Those tests encode the limitation and its workaround. They are not evidence that a service lookup is required by the domain.
+The tests establish that real wrapped contexts hide the session, that a fetcher can independently return history, and that service errors become nil. They describe the behavior of this mechanism; they do not imply that a service lookup is intrinsic to limit accounting.
 
 ## 6. What one fetcher call actually does
 
@@ -216,39 +352,78 @@ Those tests encode the limitation and its workaround. They are not evidence that
 10. `Events()` takes the session `mu` read lock and clones the event-pointer slice.
 11. `sessionUsage` walks the clone and reconstructs all counters.
 
-The original document called this one full database round trip. More precisely, the implementation performs multiple queries. Their exact number matters less than the fact that a policy decision crosses the persistence layer at all.
+```text
+CheckSession / GuardModelResponse / GuardToolResult
+  -> p.sessionUsage(ctx)
+       -> p.sessionEvents(ctx)
+            -> p.sessions(ctx)
+                 -> svc.Get(app, user, sid)
+                      -> canonical(app, user, sid)
+                      -> opMu.Lock
+                      -> SELECT session
+                      -> SELECT all events
+                      -> SELECT app state
+                      -> SELECT user state
+                      -> decode events
+                      -> canonical.replace(state, events, updateTime)
+                      -> return canonical pointer
+                      -> opMu.Unlock
+            -> sess.Events()
+                 -> mu.RLock and clone event-pointer slice
+       -> iterate every event
+       -> return aggregate usage
+  -> compare usage and current payload with configured limits
+```
+
+One fetcher call performs multiple database queries before returning data to the policy. Their exact number matters less than the fact that a policy decision crosses the persistence layer at all.
 
 This also means `Get` is not a passive read from the perspective of application memory. It is a refresh that writes the canonical object. A limit check can therefore serialize with appends and other refreshes and can replace event-pointer slices observed by other holders.
 
 A failed lookup returns nil from the fetcher. `sessionUsage` treats nil exactly like an empty history. An unreachable or inconsistent store therefore makes cumulative limits silently pass instead of producing an observable accounting failure.
 
-## 7. Verification of the existing document
+## 7. Direct state and lifecycle facts
 
-### 7.1 Claims that hold
+Several implementation facts define the actual design space independently of how history is currently fetched.
 
-- `SessionFetcher` was added by `33da611`, and the unfiltered fetcher calls `session.Service.Get` before history-derived checks.
-- `Get` reads the session row, all event rows, and app/user state, then calls `replace` on the canonical `localSession`.
-- The returned unfiltered session is the canonical pointer. `Events()` clones the event-pointer slice under the session mutex.
-- `AppendEvent` commits the database transaction before appending to the canonical in-memory event slice. The service serializes those operations with `opMu`.
-- ADK's callback and tool wrappers return nil from `Session()` while forwarding identity fields. Their underlying common context already implements `Session()` by forwarding to the invocation context.
-- `sessionUsage` walks the visible event list and allocates a `seenTurns` map on every invocation. The fetcher made that scan operational in production; it did not create the scan.
-- A fetch error becomes a nil session and then zero usage.
-- Tool result accounting currently subtracts provider model-output usage and tokenizer-derived tool-result usage from one budget. Under the HTTP tokenizer, counting a non-truncated tool result can issue a `/tokenize` request before local fallback.
-- The existing wrapper tests prove the ADK nil-session behavior and prove that the fetcher bypasses it.
+### 7.1 The callback wrapper restricts one accessor, not access to the object
 
-### 7.2 Framing and claims that need correction
+`ctx.Session()` is unavailable through callback/tool wrappers. `PreparePrompt` nevertheless receives the canonical session before agent construction, and callback construction already captures veg's runtime session. The object can therefore be retained through application-owned construction paths without resolving its identity again.
 
-**The wrapper does not make a fetcher necessary.** It only makes `ctx.Session()` unavailable to callback code. `PreparePrompt` already has the canonical session, and callback construction already captures veg's runtime session. Retaining the direct handle requires no lookup abstraction.
+A service-side in-memory accessor would still require an identity lookup after setup has already resolved that identity to an object. It would also leave history-based aggregate reconstruction unchanged.
 
-**A service-side in-memory accessor is not the missing primitive.** It would preserve identity-based lookup after invocation setup already resolved that identity to an object. It would also leave aggregate reconstruction unchanged.
+### 7.2 Canonical state is live application memory
 
-**The canonical pointer is not merely a snapshot choice.** `Create` and `Get` return the canonical object, `AppendEvent` mutates it after commit, and `Splice` replaces its contents. Retaining it gives direct access to current state; it does not imply copying history or accepting an invocation-start snapshot.
+`Create` and unfiltered `Get` return the canonical object. Successful `AppendEvent` calls commit to storage and then append to that object's in-memory history. `Splice` replaces its contents. A retained canonical reference is therefore different from an invocation-start snapshot: it reflects subsequent mutations to the same canonical object.
 
-**`Policy.mu` protects mutable accounting, not policy configuration.** Its presence follows from storing invocation counters in `Policy`; it should not be cited as evidence that the limits themselves require synchronization.
+```text
+Service.AppendEvent(canonical, event)
+  -> database transaction succeeds
+  -> canonical.appendEvent(event)
+  -> existing canonical observers see the appended event
 
-**Event-stream observation alone is not a complete accounting boundary.** `executeAgent` receives normal non-partial events after persistence, while `AfterModel` receives responses before persistence. Interrupted partials and direct application writes follow additional paths. These facts constrain ownership; they do not justify a `Get` in callbacks.
+Service.Get(identity)
+  -> reread stored rows
+  -> canonical.replace(...)
+  -> return the same canonical identity
+```
 
-**The verified user-event ordering is path-specific.** The cited code establishes it for the ordinary runner path. It should not automatically be generalized to every ADK execution mode.
+This behavior means direct access and history snapshots are separate choices. Retaining the object does not itself choose snapshot semantics.
+
+### 7.3 Policy locking and session locking have different causes
+
+`Policy.mu` protects invocation counters stored in `Policy`; it does not protect the resolved limits. Its presence follows from the policy object's ownership of mutable accounting.
+
+The session service's locks coordinate canonical state and persistence operations. Fetching history through `Get` makes a policy decision enter that persistence coordination, even though the resulting decision only needs usage data.
+
+### 7.4 Observation points are not interchangeable
+
+`executeAgent` observes normal non-partial events after runner persistence. `AfterModel` observes a response before persistence. `AfterTool` observes a result before its function-response event exists. Interrupted partials and direct application writes follow additional paths.
+
+Consequently, no single callback or event-stream observation point describes every accounting transition. These timing facts constrain where bookkeeping can be authoritative; they do not require callbacks to call `Get`.
+
+### 7.5 Runner ordering applies to the path where it was established
+
+On the ordinary runner path, the current user event is appended before `BeforeAgent`, which explains the current `maxTurns` check. Other ADK execution modes should not inherit that assumption without corresponding evidence. The important distinction is between a path-specific ordering fact and a universal callback guarantee.
 
 ## 8. The discard-and-relookup cycle
 
@@ -303,6 +478,22 @@ A direct accounting lifecycle has two moments:
 1. **Establish state:** initial session creation starts with empty usage; loading an existing session initializes its bookkeeping from stored state.
 2. **Apply a delta:** accepting/committing a model response, tool interaction, or other accounted transition updates usage exactly once.
 
+```text
+create or load session
+  -> initialize session usage
+
+begin invocation
+  -> initialize or select turn usage
+
+receive model response / tool result
+  -> derive current delta directly from payload
+  -> evaluate current usage + delta
+
+accept the resulting transition
+  -> update usage exactly once at its accounting boundary
+  -> next decision sees updated usage
+```
+
 Enforcement then reads current usage and evaluates a proposed or newly arrived delta. This is ordinary bookkeeping, not a cache optimization layered over `sessionUsage`.
 
 ### 9.1 Correctness questions that replace fetch freshness questions
@@ -326,6 +517,19 @@ The current callback order naturally distinguishes two categories:
 - **Committed usage:** prior events accepted into the session.
 - **In-flight delta:** the current model response or tool result, which has not yet been persisted.
 
+```text
+prior committed events
+  -> committed session/turn usage
+
+AfterModel or AfterTool payload
+  -> in-flight delta, not yet committed
+  -> decision uses committed usage + in-flight delta
+
+successful persistence
+  -> that delta becomes committed
+  -> it must not also remain as a second in-flight charge
+```
+
 `GuardModelResponse` already computes the latter separately. A coherent design needs to state when in-flight usage becomes committed and which checks see which category. Without that statement, naïvely adding counters to both callbacks and `AppendEvent` would double-count. This timing issue deserves more attention than history size.
 
 ## 10. Enforcement points have different jobs
@@ -334,11 +538,26 @@ The current callback order naturally distinguishes two categories:
 
 Session admission checks such as maximum turns or already-exhausted cumulative budgets belong at the invocation boundary. Preparation already loads the session and configuration. There is no reason for this check to rediscover either through an ADK callback.
 
+```text
+session prepared + current user event accepted
+  -> read current session usage
+  -> compare with maxTurns and session budgets
+  -> allow invocation, or return admission limit result
+```
+
 The current user event is appended before `BeforeAgent` on the ordinary path. Admission semantics must explicitly account for whether the current turn is included, as the existing `maxTurns` regression demonstrates.
 
 ### 10.2 Model response gate
 
 The complete response contains new content parts and, when supplied by the provider, usage metadata. Session and turn checks can be expressed as current totals plus this response delta. History is not an input.
+
+```text
+prior session/turn usage + response payload
+  -> derive steps, calls, and output tokens from response
+  -> check cumulative limits
+  -> shape individual response parts
+  -> emit accepted response for persistence
+```
 
 This callback also drops excess function calls before execution and truncates individual response parts. Those response-shaping responsibilities are conceptually separate from cumulative accounting even if they remain in nearby code.
 
@@ -350,6 +569,17 @@ Tool-local concerns are directly available:
 - batch cardinality before execution;
 - per-result truncation after execution.
 
+```text
+BeforeTool: tool + args + relevant current counts
+  -> authorize call
+  -> check call/batch limits
+  -> execute or reject before side effects
+
+AfterTool: tool + result + applicable output limits
+  -> shape/truncate this result
+  -> return FunctionResponse data
+```
+
 An overall session token limit is not a tool-local concern. Even the current turn-output calculation is not truly local: it combines provider model-output metadata, tokenizer-derived tool-result size, and callback-mutated policy counters. Adding full history access to `AfterTool` deepens that coupling.
 
 This does not prescribe whether an aggregate budget should gate the next model request, be checked at invocation admission, or be enforced at another higher-level point. It establishes that reconstructing overall session usage inside a per-tool callback is the wrong dependency.
@@ -357,6 +587,18 @@ This does not prescribe whether an aggregate budget should gate the next model r
 ### 10.4 Persistence boundary
 
 The application owns `AppendEvent` and has the exact event being committed. That is a natural accounting transition if session bookkeeping is service-owned. Callback and runtime response payloads offer the same deltas before persistence if bookkeeping is runtime-owned.
+
+```text
+candidate event
+  -> persistence/accounting owner receives exact event
+  -> commit succeeds
+  -> committed bookkeeping reflects event once
+  -> later enforcement sees updated totals
+
+commit fails
+  -> committed bookkeeping does not include event
+  -> failure remains observable
+```
 
 Ownership remains open here. Both models can avoid lookups and history scans; both need explicit exactly-once and failure semantics.
 
@@ -390,6 +632,26 @@ The session service's `mu` and `opMu` are separate persistence concerns. They ne
 
 `GuardModelResponse` uses provider metadata: candidates plus thoughts. `GuardToolResult` uses a tokenizer over JSON-encoded tool results. Both feed the same remaining turn budget.
 
+```text
+model response
+  -> provider UsageMetadata
+  -> CandidatesTokenCount + ThoughtsTokenCount
+  -> session/turn model-output usage
+
+tool result
+  -> json.Marshal(result)
+  -> tokenizer.CountTokens(encoded result)
+       -> HTTP provider request when configured
+       -> local tokenizer fallback on provider failure
+  -> truncation if needed
+  -> Policy.toolOutputTokens
+
+GuardToolResult remaining budget
+  = turn.maxOutputTokens
+    - sessionUsage().turn.outputTokens
+    - Policy.toolOutputTokens
+```
+
 This raises semantic questions independent of the fetcher:
 
 - Is the budget provider-reported model output only, or all content sent back into a model?
@@ -410,6 +672,22 @@ In:
 
 `Session()` currently logs and returns nil. Each wrapper's underlying `Context` already exposes `Session()`, and `commonContext.Session()` forwards to its invocation context. Forwarding this one method, as the wrappers already do for `AppName`, `UserID`, `SessionID`, `State`, and `ReadonlyState`, would expose the session already carried by the invocation through the public callback API.
 
+```text
+current behavior
+  invocationContext.Session = storedSession
+    -> commonContext.Session() forwards storedSession
+    -> callback/tool wrapper.Session()
+         -> log "not supported"
+         -> return nil
+    -> veg falls back to identity-based Service.Get
+
+with two forwarding methods
+  invocationContext.Session = storedSession
+    -> commonContext.Session() forwards storedSession
+    -> callback/tool wrapper.Session() forwards to underlying context
+    -> callback receives storedSession directly
+```
+
 Conceptually, the entire production change is two forwarding method bodies, plus updating tests that currently assert nil.
 
 Useful effects:
@@ -422,25 +700,38 @@ The patch would **not**, by itself, define usage ownership, remove aggregate sca
 
 Its value is narrow and real: it removes an artificial API restriction. It should not be used to justify retaining history-derived accounting.
 
-## 14. Why the previously listed alternatives mostly preserve the problem
+## 14. Lookup-centered and state-flow-centered designs
 
-The earlier document's options centered on who performs a lookup and whether it returns a snapshot or live handle. That framing accepts the current dependencies as fixed.
+Two different starting points lead to very different implementations. The first starts from the callback's need for history and asks where retrieval should live. The second starts from the session lifecycle and asks how current accounting reaches a decision.
 
-| Idea | What it improves | What it leaves intact |
+```text
+lookup-centered framing
+  callback needs history
+    -> choose fetcher / service / snapshot / accessor owner
+    -> reconstruct usage
+    -> decide
+
+state-flow framing
+  session/invocation lifecycle maintains usage
+    -> callback supplies current usage + current payload
+    -> decide
+```
+
+| Mechanism | Direct effect | Remaining data flow |
 | --- | --- | --- |
-| Keep `SessionFetcher` | Makes hidden history visible | Service lookup, failure degradation, scans, policy/session coupling |
-| Put `session.Service` directly in policy | Removes a function type | The same `Get` and storage dependency |
-| Fetch in callback and pass events | Moves lookup out of `limits` | Repeated retrieval and history-derived accounting |
-| Fetch once and snapshot | Reduces reads | Snapshot freshness semantics and scans; still discards direct bookkeeping |
+| `SessionFetcher` | Makes hidden history visible | Service lookup, failure degradation, scans, policy/session coupling |
+| `session.Service` directly in policy | Removes a function type | The same `Get` and storage dependency |
+| Fetch in callback and pass events | Moves retrieval out of `limits` | Repeated retrieval and history-derived accounting |
+| Fetch once and snapshot | Reduces reads | Snapshot freshness semantics and scans |
 | Add service `Events`/`Snapshot` method | Avoids DB query | Identity lookup, event copying, scans, wrong-layer dependency |
-| Count from runtime event stream only | Uses direct deltas | Misses callback timing, direct writes, and interruption paths unless separately designed |
-| Forward ADK `Session()` | Removes wrapper restriction | Does not itself establish accounting ownership |
+| Count from runtime event stream only | Uses direct deltas | Callback timing, direct writes, and interruption paths still need definitions |
+| Forward ADK `Session()` | Removes wrapper restriction | Accounting ownership is unchanged |
 
 The meaningful distinction is not fetcher versus service versus snapshot. It is whether routine enforcement consumes maintained state or reconstructs state from storage/history.
 
-## 15. What should be removed from the problem statement
+## 15. Requirements versus compensating mechanisms
 
-The following are compensating mechanisms, not requirements:
+The required inputs to a decision are resolved limits, current session/turn accounting, and the current payload. Several mechanisms in the current path exist only to compensate for how those inputs are represented and accessed:
 
 - `SessionFetcher` as a policy dependency.
 - Fetching app/user/session state during a limit check.
@@ -450,7 +741,7 @@ The following are compensating mechanisms, not requirements:
 - Overall session/turn accounting inside a per-tool result callback.
 - Treating snapshot freshness as the central design choice.
 
-Session size, scan complexity, and snapshot algorithms are secondary. The primary defect is that enforcement is separated from state the application already owns, then reconnected through storage and history traversal.
+Session size, scan complexity, and snapshot algorithms are secondary. The primary issue is that enforcement is separated from state the application already owns, then reconnected through storage and history traversal.
 
 ## 16. Constraints for any subsequent design
 
