@@ -43,11 +43,9 @@ type testAgentContext struct {
 	agent.ContextMock
 	id      string
 	session *testSession
-	ended   bool
 }
 
 func (c *testAgentContext) InvocationID() string { return c.id }
-func (c *testAgentContext) EndInvocation()       { c.ended = true }
 func (c *testAgentContext) Session() session.Session {
 	if c.session == nil {
 		return nil
@@ -207,7 +205,7 @@ func TestSessionUsageUsesModelTokenMetadata(t *testing.T) {
 		t.Fatalf("output tokens = %d, want exact metadata total 11", got)
 	}
 	resp := &model.LLMResponse{Content: genai.NewContentFromText("next", genai.RoleModel), UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 1}}
-	if limited := p.GuardModelResponse(ctx, resp); limited == nil || !ctx.ended {
+	if limited := p.GuardModelResponse(ctx, resp); limited == nil || !limited.TurnComplete {
 		t.Fatal("provider-reported output token budget was not enforced")
 	}
 }
@@ -226,6 +224,34 @@ func TestTurnToolCallsIncludeCurrentEvent(t *testing.T) {
 		if part.FunctionCall != nil {
 			t.Fatal("second call in turn was not dropped")
 		}
+	}
+}
+
+func TestAggregateTurnOutputLimit(t *testing.T) {
+	max := 12
+	p := testPolicy(t, config.Limits{Session: config.SessionLimitConfig{Turn: config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &max}}}})
+	ctx := testContext("aggregate-output")
+	if got := p.GuardToolResult(ctx, "exec", map[string]any{"content": "one two three four"}); got != nil {
+		t.Fatalf("first result unexpectedly limited: %#v", got)
+	}
+	got := p.GuardToolResult(ctx, "exec", map[string]any{"content": "five six seven eight nine ten eleven twelve"})
+	if got == nil || got["truncated"] != true || got["note"] == "" {
+		t.Fatalf("aggregate result was not limited: %#v", got)
+	}
+}
+
+func TestZeroOutputTokensRetainsNothing(t *testing.T) {
+	zero := 0
+	p := testPolicy(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &zero}}})
+	got := p.LimitItemOutput(testContext("zero"), "exec", "some output")
+	if got.Content != "" || got.Kept != 0 || got.Notice == "" {
+		t.Fatalf("zero-limit result = %+v", got)
+	}
+}
+
+func TestLimitResponseCompletesTurn(t *testing.T) {
+	if got := limitResponse("stop"); !got.TurnComplete {
+		t.Fatal("limit response must complete the ADK turn without relying on unsupported EndInvocation callbacks")
 	}
 }
 

@@ -59,7 +59,7 @@ func (t *LocalTokenizer) Truncate(_ context.Context, text string, max int) (stri
 		return "", 0, 0, err
 	}
 	original := len(ids)
-	if max <= 0 || original <= max {
+	if max < 0 || original <= max {
 		return text, original, original, nil
 	}
 	truncated, err := t.Codec.Decode(ids[:max])

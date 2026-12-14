@@ -53,12 +53,10 @@ type Policy struct {
 	tokens    Truncator
 	selectors map[string]*selector
 
-	mu       sync.Mutex
-	counters map[string]*invocationState
-}
-
-type invocationState struct {
-	toolCalls int
+	mu               sync.Mutex
+	invocationID     string
+	toolCalls        int
+	toolOutputTokens int
 }
 
 func Compile(l config.Limits, guidance config.Guidance, tokens Truncator) (*Policy, error) {
@@ -68,7 +66,7 @@ func Compile(l config.Limits, guidance config.Guidance, tokens Truncator) (*Poli
 	if err := config.ValidateGuidance(guidance); err != nil {
 		return nil, err
 	}
-	p := &Policy{config: l, guidance: guidance, tokens: tokens, selectors: make(map[string]*selector), counters: make(map[string]*invocationState)}
+	p := &Policy{config: l, guidance: guidance, tokens: tokens, selectors: make(map[string]*selector)}
 	names := make(map[string]struct{}, len(l.Tools.Rules)+len(guidance.Tools.Rules))
 	for name := range l.Tools.Rules {
 		names[name] = struct{}{}
@@ -205,7 +203,7 @@ func (p *Policy) LimitItemOutput(ctx agent.Context, tool, output string) OutputR
 }
 
 func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *int, kind string) OutputResult {
-	if p == nil || p.tokens == nil || max == nil || *max <= 0 {
+	if p == nil || max == nil || *max < 0 {
 		return OutputResult{Content: output}
 	}
 	kept, count, original, err := p.tokens.Truncate(ctx, output, *max)
@@ -217,17 +215,6 @@ func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *
 		result.Notice = p.notice(scope, "maxOutputTokens", tool, fmt.Sprintf("%s %s output kept %d of %d tokens", tool, kind, count, original))
 	}
 	return result
-}
-
-func (p *Policy) state(id string) *invocationState {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	s := p.counters[id]
-	if s == nil {
-		s = &invocationState{}
-		p.counters[id] = s
-	}
-	return s
 }
 
 func (p *Policy) GuardBatchArgs(tool string, args map[string]any) map[string]any {
@@ -246,27 +233,67 @@ func (p *Policy) GuardToolCall(ctx agent.Context, tool string) map[string]any {
 	if p == nil {
 		return nil
 	}
-	s := p.state(ctx.InvocationID())
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s.toolCalls++
+	if p.invocationID != ctx.InvocationID() {
+		p.invocationID = ctx.InvocationID()
+		p.toolCalls = 0
+		p.toolOutputTokens = 0
+	}
+	p.toolCalls++
 	turnMax := p.config.Session.Turn.MaxToolCalls
 	toolMax := p.toolLimits(tool).MaxToolCalls
-	if !allowed(s.toolCalls, turnMax) || !allowed(s.toolCalls, toolMax) {
+	if !allowed(p.toolCalls, turnMax) || !allowed(p.toolCalls, toolMax) {
 		max := turnMax
 		if toolMax != nil && *toolMax >= 0 && (max == nil || *max < 0 || *toolMax < *max) {
 			max = toolMax
 		}
-		return map[string]any{"status": "error", "error": p.notice("turn", "maxToolCalls", tool, fmt.Sprintf("%s call/response pair %d exceeds the %d per-turn limit", tool, s.toolCalls, *max))}
+		return map[string]any{"status": "error", "error": p.notice("turn", "maxToolCalls", tool, fmt.Sprintf("%s call/response pair %d exceeds the %d per-turn limit", tool, p.toolCalls, *max))}
 	}
 	return nil
 }
 
 func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[string]any) map[string]any {
-	if p == nil || result == nil {
+	if p == nil {
 		return nil
 	}
-	return nil
+	p.beginInvocation(ctx.InvocationID())
+	if result == nil {
+		return nil
+	}
+	encoded, err := json.Marshal(result)
+	if err != nil {
+		return map[string]any{"status": "error", "error": fmt.Sprintf("while sizing tool result: %v", err)}
+	}
+	p.mu.Lock()
+	remaining := p.config.Session.Turn.MaxOutputTokens
+	if remaining != nil && *remaining >= 0 {
+		budget := *remaining - p.sessionUsage(ctx).turn.outputTokens - p.toolOutputTokens
+		if budget < 0 {
+			budget = 0
+		}
+		remaining = &budget
+	}
+	p.mu.Unlock()
+	max := remaining
+	if eventMax := p.config.Session.Event.MaxOutputTokens; eventMax != nil && *eventMax >= 0 && (max == nil || *max < 0 || *eventMax < *max) {
+		max = eventMax
+	}
+	limited := p.truncate(ctx, "turn", tool, string(encoded), max, "tool result")
+	if limited.Notice == "" {
+		_, counted, _, err := p.tokens.Truncate(ctx, string(encoded), -1)
+		if err != nil {
+			return map[string]any{"status": "error", "error": fmt.Sprintf("while counting tool result tokens: %v", err)}
+		}
+		p.mu.Lock()
+		p.toolOutputTokens += counted
+		p.mu.Unlock()
+		return nil
+	}
+	p.mu.Lock()
+	p.toolOutputTokens += limited.Original
+	p.mu.Unlock()
+	return map[string]any{"content": limited.Content, "truncated": true, "note": limited.Notice}
 }
 
 // usage reads counts and exact provider token metadata; it never tokenizes
@@ -347,23 +374,18 @@ func (p *Policy) GuardModelResponse(ctx agent.Context, resp *model.LLMResponse) 
 	current := p.eventUsage(&session.Event{LLMResponse: *resp}, eventUsage{})
 	current.steps += current.requests
 	if !allowed(u.session.steps+current.steps, p.config.Session.Limits.MaxSteps) {
-		ctx.EndInvocation()
 		return limitResponse(p.notice("session", "maxSteps", "", fmt.Sprintf("session reached its %d step budget", *p.config.Session.Limits.MaxSteps)))
 	}
 	if !allowed(u.turn.steps+current.steps, p.config.Session.Turn.MaxSteps) {
-		ctx.EndInvocation()
 		return limitResponse(p.notice("turn", "maxSteps", "", fmt.Sprintf("invocation reached %d steps, max is %d", u.turn.steps+current.steps, *p.config.Session.Turn.MaxSteps)))
 	}
 	if !allowed(u.session.outputTokens+current.outputTokens, p.config.Session.Limits.MaxOutputTokens) {
-		ctx.EndInvocation()
 		return limitResponse(p.notice("session", "maxOutputTokens", "", fmt.Sprintf("session output exceeds %d tokens", *p.config.Session.Limits.MaxOutputTokens)))
 	}
 	if !allowed(u.turn.outputTokens+current.outputTokens, p.config.Session.Turn.MaxOutputTokens) {
-		ctx.EndInvocation()
 		return limitResponse(p.notice("turn", "maxOutputTokens", "", fmt.Sprintf("turn output exceeds %d tokens", *p.config.Session.Turn.MaxOutputTokens)))
 	}
 	if !allowed(u.session.calls+1, p.config.Session.Limits.MaxToolCalls) && current.requests > 0 {
-		ctx.EndInvocation()
 		return limitResponse(p.notice("session", "maxToolCalls", "", fmt.Sprintf("session reached its %d tool call/response pair budget", *p.config.Session.Limits.MaxToolCalls)))
 	}
 
@@ -407,7 +429,7 @@ func (p *Policy) callWithinTurn(calls int) bool {
 }
 
 func limitResponse(text string) *model.LLMResponse {
-	return &model.LLMResponse{Content: genai.NewContentFromText(text, genai.RoleModel)}
+	return &model.LLMResponse{Content: genai.NewContentFromText(text, genai.RoleModel), TurnComplete: true}
 }
 
 func mustJSON(value any) string {
@@ -424,6 +446,7 @@ func (p *Policy) CheckSession(ctx agent.Context) error {
 	if p == nil {
 		return nil
 	}
+	p.beginInvocation(ctx.InvocationID())
 	u := p.sessionUsage(ctx)
 	if !allowed(u.turns+1, p.config.Session.Limits.MaxTurns) {
 		return fmt.Errorf("%s", p.notice("session", "maxTurns", "", fmt.Sprintf("session already has %d user/assistant turns, max is %d", u.turns, *p.config.Session.Limits.MaxTurns)))
@@ -432,6 +455,16 @@ func (p *Policy) CheckSession(ctx agent.Context) error {
 		return fmt.Errorf("%s", p.notice("session", "maxOutputTokens", "", fmt.Sprintf("session already used %d output tokens, max is %d", u.session.outputTokens, *p.config.Session.Limits.MaxOutputTokens)))
 	}
 	return nil
+}
+
+func (p *Policy) beginInvocation(id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.invocationID != id {
+		p.invocationID = id
+		p.toolCalls = 0
+		p.toolOutputTokens = 0
+	}
 }
 
 func contentParts(content *genai.Content) []*genai.Part {

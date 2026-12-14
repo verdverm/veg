@@ -69,7 +69,7 @@ Simple arithmetic tools for demonstration/testing.
 Shared guardrail used by the tools and the agent callbacks.
 
 - **Implementation**: `limits/limits.go`
-- Resolves nested `config.Limits` per agent and stores immutable policies per invocation.
+- Resolves nested `config.Limits` into immutable per-agent policies passed directly to tools and callbacks.
 - `CheckBatch` / `LimitItemOutput` bound request arrays and return token-limited output prefixes with truncation metadata and composed guidance.
 - Event, turn, and session callbacks enforce message/tool-call/work budgets; durable events provide session-wide usage accounting.
 - `GuardToolCall` rejects excess calls before side effects; `GuardBatchArgs` / `GuardToolResult` cover built-in and external tools.
