@@ -72,6 +72,7 @@ Shared guardrail used by the tools and the agent callbacks.
 - Resolves nested `config.Limits` into immutable per-agent policies passed directly to tools and callbacks.
 - `CheckBatch` / `LimitItemOutput` bound request arrays and return token-limited output prefixes with truncation metadata and composed guidance.
 - Event, turn, and session callbacks enforce message/tool-call/work budgets; durable events provide session-wide usage accounting. `maxTurns` counts the current invocation's user event, which the runner appends before `BeforeAgent` runs.
+- ADK's callback and tool contexts return nil from `Session()`, so the policy takes a `SessionFetcher` (built with `limits.SessionServiceFetcher` over the session service) and reads the fetched event list. A nil fetcher falls back to the context's own session; a failing lookup degrades to no history.
 - `GuardToolCall` rejects excess calls before side effects; `GuardBatchArgs` / `GuardToolResult` cover built-in and external tools.
 - The per-turn tool output budget charges the tokens retained after truncation, so one oversized result does not empty the rest of the turn.
 - Token counts come from `CountTokens`; the `provider: "http"` tokenizer counts at the model's `/tokenize` endpoint and falls back to the embedded local codec when the call fails. A codec that fails to load degrades to a byte-based tokenizer instead of a nil codec.

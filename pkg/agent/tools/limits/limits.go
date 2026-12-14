@@ -51,6 +51,7 @@ type Policy struct {
 	config    config.Limits
 	guidance  config.Guidance
 	tokens    Truncator
+	sessions  SessionFetcher
 	selectors map[string]*selector
 
 	mu               sync.Mutex
@@ -59,14 +60,39 @@ type Policy struct {
 	toolOutputTokens int
 }
 
-func Compile(l config.Limits, guidance config.Guidance, tokens Truncator) (*Policy, error) {
+// SessionFetcher resolves the session for limit accounting. ADK's callback and
+// tool context wrappers deliberately return nil from Session(), so the policy
+// asks the session service instead, the same way project-context injection
+// does. A nil fetcher falls back to the context's own Session().
+type SessionFetcher func(ctx agent.Context) session.Session
+
+// SessionServiceFetcher builds a SessionFetcher over a session service. Fetch
+// failures degrade to "no session", so a limit check never fails a tool call.
+func SessionServiceFetcher(svc session.Service) SessionFetcher {
+	if svc == nil {
+		return nil
+	}
+	return func(ctx agent.Context) session.Session {
+		resp, err := svc.Get(ctx, &session.GetRequest{
+			AppName:   ctx.AppName(),
+			UserID:    ctx.UserID(),
+			SessionID: ctx.SessionID(),
+		})
+		if err != nil || resp == nil {
+			return nil
+		}
+		return resp.Session
+	}
+}
+
+func Compile(l config.Limits, guidance config.Guidance, tokens Truncator, sessions SessionFetcher) (*Policy, error) {
 	if err := config.ValidateLimits(l); err != nil {
 		return nil, err
 	}
 	if err := config.ValidateGuidance(guidance); err != nil {
 		return nil, err
 	}
-	p := &Policy{config: l, guidance: guidance, tokens: tokens, selectors: make(map[string]*selector)}
+	p := &Policy{config: l, guidance: guidance, tokens: tokens, sessions: sessions, selectors: make(map[string]*selector)}
 	names := make(map[string]struct{}, len(l.Tools.Rules)+len(guidance.Tools.Rules))
 	for name := range l.Tools.Rules {
 		names[name] = struct{}{}
@@ -319,11 +345,12 @@ func (p *Policy) countTokens(ctx context.Context, text string) (int, error) {
 // already processed events or tool results.
 func (p *Policy) sessionUsage(ctx agent.Context) usage {
 	var out usage
-	if ctx.Session() == nil {
+	events := p.sessionEvents(ctx)
+	if events == nil {
 		return out
 	}
 	seenTurns := make(map[string]struct{})
-	for event := range ctx.Session().Events().All() {
+	for event := range events.All() {
 		if event == nil || event.Partial {
 			continue
 		}
@@ -348,6 +375,21 @@ func (p *Policy) sessionUsage(ctx agent.Context) usage {
 	out.session.steps += out.session.requests
 	out.turn.steps += out.turn.requests
 	return out
+}
+
+// sessionEvents resolves the durable event list for a context. The fetcher is
+// preferred because callback and tool contexts hide the session from Session().
+func (p *Policy) sessionEvents(ctx agent.Context) session.Events {
+	if p.sessions != nil {
+		if sess := p.sessions(ctx); sess != nil {
+			return sess.Events()
+		}
+		return nil
+	}
+	if sess := ctx.Session(); sess != nil {
+		return sess.Events()
+	}
+	return nil
 }
 
 type eventUsage struct {

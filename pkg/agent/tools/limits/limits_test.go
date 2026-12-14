@@ -1,6 +1,7 @@
 package limits
 
 import (
+	"context"
 	"fmt"
 	"iter"
 	"net/http"
@@ -69,7 +70,7 @@ func testPolicy(t *testing.T, cfg config.Limits) *Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := Compile(config.ResolveLimits(config.Limits{}, &cfg), config.Guidance{}, tokens)
+	p, err := Compile(config.ResolveLimits(config.Limits{}, &cfg), config.Guidance{}, tokens, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +124,7 @@ func TestPerToolGuidance(t *testing.T) {
 	p, err := Compile(config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &max}}}, config.Guidance{Tools: config.ToolGuidanceConfig{
 		Guidance: config.UnitGuidance{MaxOutputTokens: "generic"},
 		Rules:    map[string]config.ToolGuidanceRule{"exec": {Guidance: config.UnitGuidance{MaxOutputTokens: "exec-specific"}}},
-	}}, Tokenizer())
+	}}, Tokenizer(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +288,7 @@ func TestAggregateTurnOutputLimit(t *testing.T) {
 
 func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 	zero := 0
-	p, err := Compile(config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &zero}}}, config.Guidance{}, nil)
+	p, err := Compile(config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &zero}}}, config.Guidance{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +307,7 @@ func TestEventToolResultGuidance(t *testing.T) {
 	p, err := Compile(config.Limits{Session: config.SessionLimitConfig{Event: config.UnitLimits{MaxOutputTokens: &max}}}, config.Guidance{
 		Session: config.SessionGuidanceConfig{Event: config.UnitGuidance{MaxOutputTokens: "event-specific"}},
 		Tools:   config.ToolGuidanceConfig{Guidance: config.UnitGuidance{MaxOutputTokens: "tool-specific"}},
-	}, Tokenizer())
+	}, Tokenizer(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,6 +403,140 @@ type lockProbeContext struct {
 
 func (c *lockProbeContext) Session() session.Session { return c.s }
 
+// wrappedCallbackContext and wrappedToolContext produce the contexts ADK
+// actually hands to callbacks and tools. Both hide the session: their Session()
+// returns nil, so a policy that only asks the context sees no history.
+func wrappedCallbackContext(inv agent.InvocationContext) agent.Context {
+	return agent.NewCallbackContextWithArtifactTracking(inv, nil)
+}
+
+func wrappedToolContext(inv agent.InvocationContext) agent.Context {
+	return agent.NewToolContext(inv, "call-1", nil, nil)
+}
+
+func TestCheckSessionSeesHistoryThroughCallbackWrapper(t *testing.T) {
+	max := 1
+	tokens, err := models.NewLocalTokenizer("", "o200k_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.ResolveLimits(config.Limits{}, &config.Limits{Session: config.SessionLimitConfig{Limits: config.SessionLimits{MaxTurns: &max}}})
+	// The fetcher is the only way the wrapper can see the session.
+	p, err := Compile(cfg, config.Guidance{}, tokens, func(agent.Context) session.Session {
+		return &testSession{events: testEvents{
+			{InvocationID: "previous1", Author: "user", LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("hello", genai.RoleUser)}},
+			{InvocationID: "previous2", Author: "user", LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("again", genai.RoleUser)}},
+		}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := &testAgentContext{id: "next", session: &testSession{}}
+	wrapped := wrappedCallbackContext(inv)
+	if wrapped.Session() != nil {
+		t.Fatal("callback context unexpectedly exposes Session()")
+	}
+	if err := p.CheckSession(wrapped); err == nil {
+		t.Fatal("maxTurns was not enforced through a callback context")
+	}
+	if err := p.CheckSession(wrappedToolContext(inv)); err == nil {
+		t.Fatal("maxTurns was not enforced through a tool context")
+	}
+}
+
+func TestGuardModelResponseSeesHistoryThroughToolWrapper(t *testing.T) {
+	max := 10
+	tokens, err := models.NewLocalTokenizer("", "o200k_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.ResolveLimits(config.Limits{}, &config.Limits{Session: config.SessionLimitConfig{Limits: config.SessionLimits{MaxOutputTokens: &max}}})
+	p, err := Compile(cfg, config.Guidance{}, tokens, func(agent.Context) session.Session {
+		return &testSession{events: testEvents{{
+			InvocationID: "inv",
+			LLMResponse:  model.LLMResponse{UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 8, ThoughtsTokenCount: 3}},
+		}}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := &testAgentContext{id: "inv", session: &testSession{}}
+	wrapped := wrappedToolContext(inv)
+	if wrapped.Session() != nil {
+		t.Fatal("tool context unexpectedly exposes Session()")
+	}
+	resp := &model.LLMResponse{Content: genai.NewContentFromText("next", genai.RoleModel)}
+	if limited := p.GuardModelResponse(wrapped, resp); limited == nil || !limited.TurnComplete {
+		t.Fatal("session output budget was not enforced through a tool context")
+	}
+}
+
+// A failing lookup must degrade to "no session" rather than fail the tool call.
+func TestSessionFetcherFailureDegrades(t *testing.T) {
+	turn := 100
+	tokens, err := models.NewLocalTokenizer("", "o200k_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.ResolveLimits(config.Limits{}, &config.Limits{Session: config.SessionLimitConfig{Turn: config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &turn}}}})
+	p, err := Compile(cfg, config.Guidance{}, tokens, func(agent.Context) session.Session { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := &testAgentContext{id: "inv", session: &testSession{events: testEvents{{
+		InvocationID: "inv",
+		LLMResponse:  model.LLMResponse{UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 500}},
+	}}}}
+	if got := p.GuardToolResult(wrappedToolContext(inv), "exec", map[string]any{"content": "hello"}); got != nil {
+		t.Fatalf("lookup failure should degrade to no history, got %#v", got)
+	}
+}
+
+func TestSessionServiceFetcherUsesServiceAndDegradesOnError(t *testing.T) {
+	ctx := context.Background()
+	svc := session.InMemoryService()
+	created, err := svc.Create(ctx, &session.CreateRequest{AppName: "app", UserID: "user", SessionID: "session"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, inv := range []string{"previous1", "previous2"} {
+		event := session.NewEvent(ctx, inv)
+		event.Author = "user"
+		event.Content = genai.NewContentFromText("hello", genai.RoleUser)
+		if err := svc.AppendEvent(ctx, created.Session, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	max := 1
+	tokens, err := models.NewLocalTokenizer("", "o200k_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.ResolveLimits(config.Limits{}, &config.Limits{Session: config.SessionLimitConfig{Limits: config.SessionLimits{MaxTurns: &max}}})
+	p, err := Compile(cfg, config.Guidance{}, tokens, SessionServiceFetcher(svc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The context's own Session() is empty, so this proves the service path;
+	// the callback wrapper hides it as well.
+	inv := &testAgentContext{id: "next", session: &testSession{}}
+	if err := p.CheckSession(wrappedCallbackContext(inv)); err == nil {
+		t.Fatal("session service history was not consulted")
+	}
+
+	// An unknown session is a lookup error, not a failure of the limit check.
+	missing := SessionServiceFetcher(svc)(&missingSessionAgentContext{testAgentContext: testContext("next")})
+	if missing != nil {
+		t.Fatalf("missing session returned %#v", missing)
+	}
+}
+
+type missingSessionAgentContext struct{ *testAgentContext }
+
+func (c *missingSessionAgentContext) AppName() string   { return "app" }
+func (c *missingSessionAgentContext) UserID() string    { return "user" }
+func (c *missingSessionAgentContext) SessionID() string { return "missing" }
+
 func TestHTTPTokenizerCountsToolResults(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -419,14 +554,14 @@ func TestHTTPTokenizerCountsToolResults(t *testing.T) {
 	cfg := config.Limits{Session: config.SessionLimitConfig{
 		Turn: config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &turn}},
 	}}
-	remote, err := Compile(cfg, config.Guidance{}, httpTokens)
+	remote, err := Compile(cfg, config.Guidance{}, httpTokens, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := remote.GuardToolResult(testContext("http"), "exec", map[string]any{"content": "one two three four five six"}); got != nil {
 		t.Fatalf("first result unexpectedly limited: %#v", got)
 	}
-	localPolicy, err := Compile(cfg, config.Guidance{}, local)
+	localPolicy, err := Compile(cfg, config.Guidance{}, local, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

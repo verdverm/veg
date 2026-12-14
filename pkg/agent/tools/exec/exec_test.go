@@ -253,7 +253,7 @@ func TestExecOutputLimitTruncatesStreams(t *testing.T) {
 	cfg := config.DefaultLimits()
 	max := 1
 	cfg.Tools.Limits.MaxOutputTokens = &max
-	policy, err := limits.Compile(cfg, config.Guidance{}, limits.Tokenizer())
+	policy, err := limits.Compile(cfg, config.Guidance{}, limits.Tokenizer(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

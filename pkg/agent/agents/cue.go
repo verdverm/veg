@@ -174,7 +174,10 @@ func buildAgentWithPrompt(
 	if err != nil {
 		return nil, fmt.Errorf("while compiling permissions for %q: %w", agt.Name, err)
 	}
-	limitsPolicy, err := limits.Compile(config.ResolveLimits(cfg.Limits, agt.Limits), config.ResolveGuidance(cfg.Guidance, agt.Guidance), limits.Tokenizer())
+	// Callback and tool contexts hide the session (their Session() returns
+	// nil), so the limits policy asks the session service the same way
+	// project-context injection does.
+	limitsPolicy, err := compileLimits(cfg, agt, sess)
 	if err != nil {
 		return nil, fmt.Errorf("while compiling limits for %q: %w", agt.Name, err)
 	}
@@ -216,6 +219,19 @@ func buildAgentWithPrompt(
 	}
 
 	return llmagent.New(c)
+}
+
+// compileLimits builds the agent's limit policy. Callback and tool contexts
+// hide the session (their Session() returns nil), so the policy gets a fetcher
+// over the session service instead, the same way project-context injection
+// does. Without a session there is nothing to fetch and the policy sees no
+// history.
+func compileLimits(cfg *config.Config, agt config.Agent, sess *Session) (*limits.Policy, error) {
+	var fetcher limits.SessionFetcher
+	if sess != nil {
+		fetcher = limits.SessionServiceFetcher(sess.Service)
+	}
+	return limits.Compile(config.ResolveLimits(cfg.Limits, agt.Limits), config.ResolveGuidance(cfg.Guidance, agt.Guidance), limits.Tokenizer(), fetcher)
 }
 
 func buildMcp(cfg *config.Config, agt config.Agent, models map[string]model.LLM) ([]tool.Toolset, error) {

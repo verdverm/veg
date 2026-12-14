@@ -9,7 +9,8 @@ This document replaces the earlier `-ds4f` pass. The earlier pass listed short t
 - `da1752d` snapshot: original findings 1–11, as written above.
 - `72a2d67` status: **5** fixed (`GuardToolResult` returns early when `p.tokens == nil`; `TestNilTokenizerBypassesOutputLimits` now calls it), **7** fixed (turn budget charges `limited.Kept`; `TestTruncatedResultChargesKeptTokens`), **8** fixed (new `Policy.countTokens` calls `CountTokens` first and falls back to the local codec; `TestHTTPTokenizerCountsToolResults`), **10** fixed (`sessionUsage` runs before the mutex is taken; `TestGuardToolResultScansSessionOutsidePolicyLock`), **11** fixed (`byteTokenizer` fallback, `models.DefaultTokenizer()`, `newLocalTokenizer` seam; `TestTokenizerDegradesWhenCodecFailsToLoad`).
 - `cb5c90b` status: **3** fixed (`CheckSession` tests `u.turns`; `TestCheckSessionCountsCurrentUserEventOnce`). This was the second round's first item; 5, its partner, had already landed in `72a2d67`.
-- **Still open: 1, 2, 4, 6, 9.** Finding 9 is deliberately skipped — MCP and other external toolsets are not in use yet.
+- Next commit status: **1** fixed (`limits.SessionFetcher` / `limits.SessionServiceFetcher` passed to `limits.Compile`, wired in `agents.compileLimits`; `sessionUsage` reads the fetched event list) and **2** fixed (wrapped-context helpers `wrappedCallbackContext` / `wrappedToolContext` in `limits_test.go`, used by the new session tests; `TestCompileLimitsProvidesSessionFetcher` covers the production wiring).
+- **Still open: 4, 6, 9.** Finding 9 is deliberately skipped — MCP and other external toolsets are not in use yet.
 
 ## How the findings were verified
 
@@ -25,8 +26,8 @@ All probes were run inside the repo on this branch. They were temporary test fil
 
 | # | Severity | Status | One-line description |
 | --- | --- | --- | --- |
-| 1 | High | open | Session, turn and step limits are inert in production: ADK callback and tool contexts return a nil session |
-| 2 | High | open | Every test of session usage uses a fake context that exposes the session, so finding 1 is invisible to the suite |
+| 1 | High | fixed | Session, turn and step limits are inert in production: ADK callback and tool contexts return a nil session |
+| 2 | High | fixed | Every test of session usage uses a fake context that exposes the session, so finding 1 is invisible to the suite |
 | 3 | Medium | fixed `cb5c90b` | `CheckSession` counts the current user event twice (`u.turns+1`) |
 | 4 | Medium | open | Tool guidance leaks into turn, event and model-output notices |
 | 5 | Medium | fixed `72a2d67` | `GuardToolResult` panics on a nil tokenizer; the `e2aa705` fix guarded only one of the two calls |
@@ -39,6 +40,14 @@ All probes were run inside the repo on this branch. They were temporary test fil
 
 
 ## 1. Session and turn limits are inert in production (High)
+
+**Status: fixed.** `limits.SessionFetcher` (built by `limits.SessionServiceFetcher(svc)`) is passed to `limits.Compile` and called from `Policy.sessionEvents`, so `sessionUsage` reads the fetched event list instead of `ctx.Session()`. `agents.compileLimits` wires the service from `*Session.Service`. A nil fetcher falls back to the context's own `Session()` (test setups); a failing lookup degrades to no history so a limit check never fails a tool call. Tests: `TestCheckSessionSeesHistoryThroughCallbackWrapper`, `TestGuardModelResponseSeesHistoryThroughToolWrapper`, `TestSessionFetcherFailureDegrades`, `TestSessionServiceFetcherUsesServiceAndDegradesOnError`, and the production-wiring test `TestCompileLimitsProvidesSessionFetcher`.
+
+**Consequences the fix makes live** (not fully addressed yet):
+
+- The O(history) scan now really runs on every tool result (`GuardToolResult` → `sessionUsage`). Finding 10 removed the mutex cost but not the scan cost.
+- The turn output budget now subtracts provider `UsageMetadata` (model tokens) while tool results are charged via `CountTokens` over the JSON-encoded result — two bases in one subtraction. Under `provider: "http"` that is also one `/tokenize` POST per tool result.
+- The effective turn budget for tool output shrinks in production, since `turnUsed` is no longer always zero.
 
 **Location:** `pkg/agent/tools/limits/limits.go:303-318` (`sessionUsage`), called from `CheckSession` (`limits.go:447`), `GuardModelResponse` (`limits.go:370`), and `GuardToolResult` (`limits.go:271`).
 
@@ -99,6 +108,8 @@ The invocation context behind the wrapper has all the events and the session; th
 **Fix direction:** the session has to be fetched the same way `agents/context.go` already fetches it for project-context injection: `sess.Service.Get(ctx, &session.GetRequest{AppName: ctx.AppName(), UserID: ctx.UserID(), SessionID: ctx.SessionID()})`. `addCallbacks` already receives `*Session` (with `Service`), so it can pass a session fetcher to `limits` at `Compile` time or as an explicit argument. Callback contexts expose `AppName`, `UserID`, `SessionID` (the wrappers forward those; `callback_context_wrapper.go:198, 253, 238`). Once that is done, `sessionUsage` should take the fetched event list instead of `ctx.Session()`. Add a test that uses `agent.NewCallbackContextWithArtifactTracking` over a fake invocation context, not `testAgentContext` directly.
 
 ## 2. The test fakes hide finding 1 (High)
+
+**Status: fixed.** `wrappedCallbackContext` and `wrappedToolContext` in `limits_test.go` build the contexts ADK actually hands to callbacks and tools (`agent.NewCallbackContextWithArtifactTracking`, `agent.NewToolContext`), and each new session test asserts the wrapper's `Session()` is nil before exercising the policy. `testAgentContext` remains for identity fields and for the tests that exercise the `ctx.Session()` fallback. The fake-context tests listed below still pass, but the new wrapper tests are what would fail if the fetcher were dropped.
 
 **Location:** `pkg/agent/tools/limits/limits_test.go:42-56`, and the four tests that rely on it.
 
@@ -377,7 +388,7 @@ Both discard the error. `NewLocalTokenizer` returns `(*LocalTokenizer, error)`; 
 
 | Gap | Finding | Status |
 | --- | --- | --- |
-| No test constructs an ADK callback/tool context; all session tests use `testAgentContext` | 1, 2 | open |
+| No test constructs an ADK callback/tool context; all session tests use `testAgentContext` | 1, 2 | closed — `wrappedCallbackContext` / `wrappedToolContext` used by `TestCheckSessionSeesHistoryThroughCallbackWrapper`, `TestGuardModelResponseSeesHistoryThroughToolWrapper` |
 | No test for `CheckSession` on a session that already contains the current user event | 3 | closed `cb5c90b` — `TestCheckSessionCountsCurrentUserEventOnce` |
 | No test for tool guidance absent from a turn/event notice when no scope guidance is set | 4 | open |
 | `TestNilTokenizerBypassesOutputLimits` does not call `GuardToolResult` | 5 | closed `72a2d67` — the test now calls it |
@@ -390,7 +401,7 @@ Both discard the error. `NewLocalTokenizer` returns `(*LocalTokenizer, error)`; 
 
 ## Priority
 
-1. **Findings 1 and 2** — inject a session fetcher (mirroring `agents/context.go:103`), add the wrapped-context helper and tests. Without this, session/turn limits do nothing. **Open.**
+1. **Findings 1 and 2** — done: `limits.SessionFetcher` + `agents.compileLimits` + wrapped-context tests.
 2. **Finding 3** — done in `cb5c90b`.
 3. **Finding 4** — scope the guidance lookup; extend `TestEventToolResultGuidance`. **Open.**
 4. **Finding 5** — done in `72a2d67`.
