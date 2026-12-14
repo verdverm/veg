@@ -20,7 +20,7 @@ The fetcher does not supply intrinsically missing information. It compensates fo
 
 Making that compensation call `session.Service.Get` adds database queries, replacement of canonical in-memory state, persistence-lock contention, failure handling, and a new abstraction to what should be ordinary access to application state.
 
-The central architectural correction is therefore not "fetch history more efficiently." It is to stop treating history retrieval as an input to routine limit enforcement. Configuration should be available as fields on the policy, current usage as fields in session/invocation bookkeeping, and the current model or tool delta from the payload at hand.
+The central architectural issue is therefore not "fetch history more efficiently." It is that history retrieval and mutable invocation accounting have become inputs to routine limit enforcement. The resolved configuration is immutable, but `Policy` also owns invocation counters, so the object is not immutable as a whole. That mixture is what creates `Policy.mu`; it is not required by the configuration itself. The code already supplies current model/tool deltas in their payloads, and the runtime owns the session lifecycle. Those facts make policy-owned mutable accounting unnecessary.
 
 There are three separate concerns in the current `limits.Policy`, not one "session history" problem:
 
@@ -100,7 +100,7 @@ Only the first term is obtained by querying and scanning history. The second is 
 - `GuardToolResult` JSON-encodes the result, tokenizes it, and increments `toolOutputTokens` by either the complete count or the retained count after truncation.
 - These counters do not come from durable history, unlike the similarly named counters in `usage`.
 
-The policy therefore already acknowledges that some limits are naturally enforced from current in-memory bookkeeping. The architectural inconsistency is that session/turn facts are reconstructed from history while adjacent tool facts are maintained incrementally in a different place.
+The mutex exists specifically because these mutable counters share an object with otherwise immutable policy configuration. Nothing about resolving or reading limits requires it. The mutex therefore locates an ownership problem in the current implementation rather than demonstrating a synchronization requirement of limit decisions.
 
 ## 4. End-to-end execution and persistence timeline
 
@@ -244,7 +244,7 @@ A failed lookup returns nil from the fetcher. `sessionUsage` treats nil exactly 
 
 **The canonical pointer is not merely a snapshot choice.** `Create` and `Get` return the canonical object, `AppendEvent` mutates it after commit, and `Splice` replaces its contents. Retaining it gives direct access to current state; it does not imply copying history or accepting an invocation-start snapshot.
 
-**Lock count alone is not the problem.** Service locks have legitimate persistence and canonical-state responsibilities. The architectural defect is that a policy check enters those critical sections and then also interacts with separate policy counters. Synchronization may still be necessary under a different accounting design, but enforcement should not contend with database reloads.
+**`Policy.mu` protects mutable accounting, not policy configuration.** Its presence follows from storing invocation counters in `Policy`; it should not be cited as evidence that the limits themselves require synchronization.
 
 **Event-stream observation alone is not a complete accounting boundary.** `executeAgent` receives normal non-partial events after persistence, while `AfterModel` receives responses before persistence. Interrupted partials and direct application writes follow additional paths. These facts constrain ownership; they do not justify a `Get` in callbacks.
 
@@ -360,30 +360,31 @@ The application owns `AppendEvent` and has the exact event being committed. That
 
 Ownership remains open here. Both models can avoid lookups and history scans; both need explicit exactly-once and failure semantics.
 
-## 11. Locks: what is justified and what is self-inflicted
+## 11. What `Policy.mu` actually demonstrates
 
-There are three relevant synchronization domains:
+`Policy` contains resolved configuration, guidance, selector data, and a tokenizer reference. Those inputs are established during compilation. It also contains `invocationID`, `toolCalls`, and `toolOutputTokens`, which change during execution. `Policy.mu` exists for the second group, not the first.
 
-1. `databaseService.mu` protects the map from session key to canonical object.
-2. `localSession.opMu` serializes storage operations/refreshes for a session; `localSession.mu` protects its state, events, and update time.
-3. `Policy.mu` protects invocation-local tool counters.
+The distinction matters: a mutex around concurrent counter mutation can be technically necessary for the code as written without being inherent to limit policy. Here it is a consequence of placing invocation accounting in the configuration object.
 
-These locks are not inherently excessive because of their number. The questionable behavior is the path connecting them:
+The current path connects two separate workarounds:
 
 ```text
 policy decision
-  -> canonical map resolution
-  -> storage operation lock
-  -> database queries
-  -> canonical mutation under state lock
-  -> event-slice clone under state lock
-  -> full policy scan
-  -> separate policy-counter lock
+  -> session lookup through persistence locks
+  -> history reconstruction
+  -> invocation-counter mutation inside Policy under Policy.mu
 ```
 
-A local decision has acquired persistence, refresh, and scan dependencies. Removing the scan from `Policy.mu`, as an earlier fix did, reduced one contention problem but did not remove this coupling.
+The data-flow facts already established above support a different boundary without requiring any additional synchronization policy:
 
-A different accounting design should identify actual concurrent writers and readers rather than assuming either "no locks needed" or "more atomic counters needed." The runtime serializes prompt draining for a session, while ADK and application callbacks have their own execution behavior. Those facts should determine synchronization. No policy check should need to wait for a full database refresh merely to read usage.
+```text
+resolved limits + current session/turn accounting + current payload
+  -> decision
+```
+
+Resolved limits do not change during these calls. The current accounting belongs to the session/invocation lifecycle rather than to the policy object. With that ownership separation, `Policy` has no mutable fields and therefore nothing for `Policy.mu` to protect. This conclusion follows from removing policy-owned state; it does not assume that all session implementations or callbacks are single-threaded.
+
+The session service's `mu` and `opMu` are separate persistence concerns. They neither justify `Policy.mu` nor need to participate in a decision that consumes current in-memory accounting.
 
 ## 12. Token accounting is not one uniform quantity
 
@@ -461,7 +462,7 @@ No solution is selected here, but a credible design should be evaluated against 
 4. **One accounting definition.** Model response usage, persisted events, injected interactions, and interruption finalization must not be double-counted or silently omitted.
 5. **No silent fail-open caused by bookkeeping.** Missing or inconsistent accounting is distinguishable from an empty session.
 6. **Local policy remains local.** Tool and event shaping need not depend on aggregate session state.
-7. **Explicit concurrency ownership.** Mutable counters have a clear owner and synchronization based on actual concurrent execution, without entering database operation locks for a read-only decision.
+7. **Keep policy ownership separate from accounting ownership.** The resolved policy does not need mutable invocation fields. With those fields owned by the session/invocation lifecycle, `Policy` has no state requiring `Policy.mu`.
 8. **Mutation-aware lifecycle.** Creation, loading, append, splice, deletion, and replacement have defined effects on bookkeeping.
 9. **Consistent token meaning.** Provider usage metadata and locally tokenized tool output are not implicitly treated as interchangeable measurements.
 10. **ADK context coherence is assessed separately.** Forwarding `Session()` is useful on its own and should not smuggle in an accounting decision.
