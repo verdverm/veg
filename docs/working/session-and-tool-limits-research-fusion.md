@@ -61,6 +61,9 @@ Agent: {
 }
 
 #Limits: {
+    // Appended to generated, context-specific limit notices.
+    guidance?: string
+
     session: {
         // Limits across the whole session.
         limits: #SessionLimits & #TurnLimits & #UnitLimits
@@ -89,6 +92,14 @@ No current implementation exists for:
 - Tool-selector-based limits.
 - Token-based tool-output accounting.
 - Stopping an invocation/session because a limit was reached.
+
+Refinements to the sketch:
+
+- `0` means unlimited for every limit at every scope. Omission/inheritance must remain distinguishable from an explicit zero; do not retain negative-disables semantics.
+- Keep `guidance` in the CUE limits config, but append it to existing context-specific notices rather than replacing details such as the exceeded field, scope, tool, budget, and narrower-retry instructions.
+- Output limits return the output prefix that fits the remaining token budget, with truncation metadata and composed guidance, instead of withholding the whole result. This applies to per-item and aggregate output limits.
+- Do not carry `MaxReadsPerTurn`/`maxReadsPerTurn` or `NoteFullRead` into the new system. Token-bounded partial output replaces the full-file read count.
+- Tokenizer selection is global to `veg`, not per agent/session/model. Default to local `tiktoken-go/tokenizer`; allow users to select the existing HTTP tokenizer.
 
 ### Proposed/current naming and semantic collisions
 
@@ -366,12 +377,14 @@ map[string]any{
 - Counts only whole-file reads (both line bounds zero).
 - Ranged reads do not count.
 - Internal context injection uses `ReadFilesForContext(..., countFullReads=false)` in `pkg/agent/tools/filesys/filesys.go` and `pkg/agent/agents/context.go`.
+- Remove this counter and its configuration from the new limits system; token-bounded partial output supersedes it.
 
 ### Error/retry behavior
 
 - Withheld results use `map[string]any{"status": "error", "error": notice}`.
 - No partial withheld content is returned to the model.
-- `Guidance`/`defaultGuidance` tells the model how to retry narrowly.
+- `Guidance`/`defaultGuidance` tells the model how to retry narrowly. Preserve these generated details when adding CUE-configured guidance; configured text supplements rather than replaces them.
+- Desired output behavior differs from the current error-only response: return the token-bounded output prefix plus truncation metadata and composed guidance.
 - Most existing limits permit the model to continue/retry.
 - Output/count limits are context protections, not execution rollback or sandbox boundaries.
 
@@ -564,6 +577,65 @@ Wiring is absent:
 - No active `limits.SetTokenizer` implementation/consumer exists.
 - Existing tool-output accounting does not tokenize.
 - Token-based enforcement needs explicit latency/failure/fallback semantics; none are defined.
+- Retain this implementation as the user-selectable HTTP option.
+
+### Pure Go tokenizer: `github.com/tiktoken-go/tokenizer`
+
+Upstream research: [repository](https://github.com/tiktoken-go/tokenizer), [README](https://github.com/tiktoken-go/tokenizer/blob/main/README.md), [API source](https://github.com/tiktoken-go/tokenizer/blob/main/tokenizer.go), and [Go module metadata](https://proxy.golang.org/github.com/tiktoken-go/tokenizer/@latest).
+
+- Module: `github.com/tiktoken-go/tokenizer`; latest tagged version at research time: `v0.10.0`; MIT license.
+- Pure Go port of OpenAI `tiktoken`; no runtime vocabulary download or provider HTTP request.
+- Encodings: `o200k_base`, `cl100k_base`, `r50k_base`, `p50k_base`, `p50k_edit`, and `gpt2` in current source.
+- `ForModel` maps supported OpenAI model names/prefixes to codecs; unsupported models return `ErrModelNotSupported`.
+- `Get` selects an encoding directly.
+- `Codec.Count`, `Codec.Encode`, and `Codec.Decode` support local counting and token-prefix truncation.
+- Invalid UTF-8 behavior is selectable through `ErrorModeNone`, `ErrorModeReplace`, `ErrorModeIgnore`, and `ErrorModeStrict`.
+- Embedded vocabularies add approximately 4 MB; special-token handling remains unsupported in the upstream README.
+- Runtime dependency: `github.com/dlclark/regexp2/v2`; module declares Go 1.26, compatible with this repository's Go 1.27.4.
+- Not currently a `go.mod` dependency.
+
+Adapter for the existing interface in `pkg/agent/models/tokenizer.go`:
+
+```go
+import tiktoken "github.com/tiktoken-go/tokenizer"
+
+type LocalTokenizer struct {
+    Codec tiktoken.Codec
+}
+
+func (t *LocalTokenizer) CountTokens(_ context.Context, text string) (int, error) {
+    return t.Codec.Count(text)
+}
+
+// Partial output uses the same codec for encoding and decoding:
+ids, _, err := codec.Encode(output)
+if maxTokens > 0 && len(ids) > maxTokens {
+    output, err = codec.Decode(ids[:maxTokens])
+}
+```
+
+Global selection, schematically:
+
+```cue
+// One veg-wide selection; not configured per agent/session/model.
+tokenizer: {
+    provider: "local" | "http"
+    local: {
+        encoding?: "o200k_base" | "cl100k_base" // explicit fallback
+    }
+    http: {
+        endpoint?: string // otherwise reuse model BaseURL/auth resolution
+    }
+}
+```
+
+Integration notes:
+
+- Initialize and cache the selected implementation/codecs during `veg` runtime initialization.
+- Local mode uses `ForModel` when supported, then the configured/default encoding fallback. HTTP mode retains provider-specific counting through `/tokenize`.
+- Use the same local codec for counting and truncation; non-OpenAI models must not silently imply exact provider token counts.
+- Keep the HTTP implementation and `pkg/agent/models/tokenizer_test.go`.
+- Define invalid UTF-8 behavior and aggregate-budget truncation behavior during implementation.
 
 ### Provider usage metadata
 
@@ -581,17 +653,20 @@ Provider token usage and tool JSON token counts are distinct measures. `genai.Ge
 | --- | --- |
 | Global state | `limits.Configure` is process-wide; concurrent agents and recursive subagent builds overwrite resolved limits. |
 | Replacement | Existing value-typed `Agent.Limits` merges and cannot distinguish omitted from explicit `{}`; proposed replacement requires presence semantics. |
-| Zero/negative | Existing zero inherits and negative disables; sketch says zero disables. |
+| Zero/negative | Existing zero inherits and negative disables; desired semantics are zero-unlimited for all new limits, with separate presence tracking for inheritance and no negative-disables convention. ADK's independent `MaxLLMCalls` retains upstream semantics. |
 | Counting units | Existing `MaxToolCalls`: per model response. ADK `MaxLLMCalls`: model calls per invocation. Proposed `maxToolCalls`: call/response pairs across selectable scopes. |
 | Turn definition | Existing "turn" is one ADK invocation; queued prompts can coalesce. Proposed session turn is user/assistant pair. |
 | Step definition | `Flow.runOneStep` is closest loop unit; message/thought/tool-pair part counting needs precise streaming/final-event semantics. |
 | Session history | Durable events can be cloned/spliced; no aggregate counters exist. |
-| Tokens | Byte length, provider usage metadata, generation max tokens, and HTTP tokenizer results are not interchangeable. |
+| Tokens | Byte length, provider usage metadata, generation max tokens, and tokenizer results are not interchangeable. Use a veg-global tokenizer selection: local `tiktoken-go/tokenizer` normally, with the existing HTTP tokenizer available as a user option. |
 | Tool selectors | Existing limits use exact names; permissions use deterministic groups/exact names and resource patterns. Proposed selector/default precedence is undefined. |
 | Permission ordering | Permission preflight precedes batch limit; permission merge precedes invocation-output accounting. Denial notices can consume budget. |
 | Filtered results | Index restoration and synthesized denied items affect what constitutes one result and its measured output. |
-| Exec side effects | Output withholding does not undo execution or environment changes. |
-| Enforcement outcome | Existing limits withhold/drop/truncate; session/step limits naturally require run/session stopping, which does not exist. |
+| Output behavior | Desired behavior returns a token-bounded prefix plus truncation metadata/guidance for item and aggregate output limits rather than discarding all output. |
+| Read counts | Omit `maxReadsPerTurn`/`NoteFullRead` from the new system; partial token-bounded output replaces this mechanism. |
+| Guidance | CUE-configured guidance supplements generated context-specific retry details. |
+| Exec side effects | Output truncation does not undo execution or environment changes. |
+| Enforcement outcome | Existing limits withhold/drop/truncate; new output limits partially return. Session/step limits naturally require run/session stopping, which does not exist. |
 | Interruption | Limit-triggered termination must use/reconcile cancellation and partial-call finalization. |
 | Streaming | `LimitToolCalls` ignores partial responses; event/token limits need explicit partial/final handling. |
 | MCP/subagents | Generic batch/result guards can touch MCP traffic; permission selectors cover built-ins only. Subagents have separate ADK invocation accounting but shared global limit config. |
@@ -619,7 +694,8 @@ Provider token usage and tool JSON token counts are distinct measures. `genai.Ge
 | `pkg/agent/tools/exec/exec.go` | Exec batch/output checks and environment publication. |
 | `pkg/agent/tools/exec/filtered.go` | Filtered exec behavior. |
 | `pkg/agent/services/environ/dagger_exec.go` | Exec changed-path enumeration. |
-| `pkg/agent/models/tokenizer.go` | HTTP token counting. |
+| `pkg/agent/models/tokenizer.go` | Existing HTTP tokenizer and shared interface; add the local `tiktoken-go/tokenizer` adapter and veg-global selection path. |
+| `go.mod`, `go.sum` | Add `github.com/tiktoken-go/tokenizer` and its runtime dependency during implementation. |
 | `pkg/agent/runtime/prompt_execution.go` | Prompt/invocation lifecycle, runner config, interruption finalization. |
 | `pkg/agent/runtime/handlers/common/chat.go` | Prompt enqueue/preparation. |
 | `pkg/agent/runtime/handlers/common/create.go` | Session initialization/config snapshot. |
