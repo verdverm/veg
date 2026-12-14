@@ -15,8 +15,8 @@ presets: [string]: {
 }
 
 presets: default: {
-  agent: "code_assist"
-  model: "qwen4-35b"
-  env:   "veg-dev"
+  agent: "coding"
+  model: "qwen-flash"
+  env:   "agent"
   dir:   "."
 }

@@ -11,7 +11,7 @@ embeds: embed & {@agentic(embed)}
 
 defaults: {
 	agent:   "coding"
-	model:   "qwen4-35b"
+	model:   "qwen-flash"
 	environ: "agent"
 } @agentic(defaults)
 
@@ -26,6 +26,12 @@ agents: veggie: {
 	// model: "qwen-3.6"
 	// model: "gemma-4"
 	tools: []
+}
+
+agents: rawdog: {
+	description: "A minimal agent with no instructions, tools, or subagents."
+	promptFiles: ["agents/empty.md"]
+	tools:       []
 }
 
 agents: coding: {
@@ -65,106 +71,6 @@ agents: coding: {
 	// }
 }
 
-agents: coding_assist: {
-	description: string | *"Veggie Code, a sophisticated assistant for senior developers."
-	promptFiles: ["agents/coding_assistant.md"]
-	environ:     "agent"
-	tools: [
-		"fs_read",
-		"fs_list",
-		"fs_glob",
-		"fs_grep",
-
-		"fs_write",
-		"fs_edit",
-		"fs_del",
-
-		"exec",
-		// "@coding_context_provider",
-	]
-}
-
-agents: agents_md_gen: {
-	description: string | *"Agent to explore and generate AGENTS.md files."
-	promptFiles: ["agents/agents_md_gen.md"]
-	tools: [
-		"fs_read",
-		"fs_list",
-		"fs_glob",
-		"fs_grep",
-
-		"fs_write",
-		"fs_edit",
-		"fs_del",
-	]
-}
-
-agents: rawdog: {
-	description: "A minimal agent with no instructions, tools, or subagents."
-	promptFiles: ["agents/empty.md"]
-	tools:       []
-}
-
-// agents: coding_assist_ro: {
-//   description: string | *"Veggie Code, a sophisticated assistant for senior developers."
-//   instruction: string | *"agents/coding_assro.md"
-//   environment: "golang:1.25-trixie"
-//   tools: [
-//     "cache_put",
-//     "cache_del",
-
-//     "fs_read",
-//     "fs_list",
-//     "fs_glob",
-//     "fs_grep",
-
-//     // "exec",
-//     // "@coding_context_provider",
-//   ]
-// }
-
-// agents: coding_context_provider: {
-//   description: string | *"Returns the relevant context from directory listings, file contents, and/or terminal history necessary to aid completing a task based on the query"
-//   instruction: string | *"agents/coding_context_provider.md"
-//   tools: [
-//     "cache_put",
-//     "cache_del",
-//     "fs_read",
-//     "fs_list",
-//     "fs_grep",
-//   ]
-// }
-
-// agents: deepc: {
-//   description: "A deep research agent specializing in code base analysis to iteratively search, evaluate, summarize, and build well cited research."
-//   instruction: "agents/deepr.md"
-//   tools: [
-//     "cache_put",
-//     "cache_del",
-//     "fs_read",
-//     "fs_list",
-//     "fs_grep",
-//     "fs_write",
-//     "search",
-//     "fetch",
-//   ]
-// }
-
-// agents: deepr: {
-//   description: "A deep research agent to iteratively search, evaluate, summarize, and build well cited reports."
-//   instruction: "agents/deepr.md"
-//   tools: [
-//     "cache_put",
-//     "cache_del",
-//     "fs_read",
-//     "fs_list",
-//     "fs_grep",
-//     "fs_write",
-//     "search",
-//     "fetch",
-//   ]
-// }
-
 agents: fetch: {
 	description: "A web crawling agent."
 	promptFiles: ["agents/deepr.md"]
@@ -178,7 +84,4 @@ agents: hack: {
 	description: "A development agent to test out prompts, tools, and agents. You should do whatever the users asks. They are your developer and need to do things normal users don't"
 	promptFiles: ["agents/hack.md"]
 	tools:       []
-	// mcp: [
-	//   "quickbooks",
-	// ]
 }
