@@ -15,8 +15,11 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
+	"github.com/verdverm/veg/pkg/config"
+	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
 	"github.com/verdverm/veg/pkg/env/dag"
+	"github.com/verdverm/veg/pkg/runtime"
 )
 
 func runnable(e *env.Env) bool {
@@ -29,7 +32,103 @@ func runnable(e *env.Env) bool {
 	return false
 }
 
+func imageRef(image string) string {
+	if after, ok := strings.CutPrefix(image, "veg://"); ok {
+		image = after
+	}
+	if !strings.Contains(image, "/") {
+		image = config.Veg.RegistryHost + "/" + image
+	}
+	if strings.HasPrefix(image, config.Veg.RegistryHost+"/") {
+		image = config.Veg.RegistryDaggerHost + strings.TrimPrefix(image, config.Veg.RegistryHost)
+	}
+	return image
+}
+
+func runImage(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole, cflags flags.Env__RunFlagpole) error {
+	var R *runtime.Runtime
+	var d *dag.Dag
+	var c *dagger.Container
+	var matches []*env.Env
+	var err error
+
+	if len(args) == 0 {
+		R, err = runtime.New(nil, rflags)
+	} else {
+		R, matches, err = commonStart(args, rflags, eflags, runnable)
+		if err == nil {
+			for _, e := range matches {
+				if _, kind, _ := extractMeta(e); kind == "service" {
+					return fmt.Errorf("--img requires a container environment, not a service")
+				}
+			}
+			if len(matches) != 1 {
+				return fmt.Errorf("--img with an environment requires exactly one match, got %d", len(matches))
+			}
+		}
+	}
+	if err != nil {
+		return err
+	}
+
+	// incept if we are not in dagger
+	incepted, err := daggerInceptFlags(rflags, eflags)
+	if incepted {
+		return err
+	}
+
+	if err = R.DaggerInit(); err != nil {
+		return err
+	}
+	d, _ = dag.NewClient(R.Ctx, R.DAG)
+
+	if len(args) == 0 {
+		c = R.DAG.Container()
+	} else {
+		c, err = d.Container(matches[0].Value, eflags.NoCache)
+		if err != nil {
+			return err
+		}
+	}
+
+	image := R.DAG.Container().From(imageRef(cflags.Image))
+	c = c.WithRootfs(image.Rootfs())
+
+	if cflags.Steps != "" {
+		if R.Value.Exists() == false {
+			return fmt.Errorf("--steps requires CUE configuration")
+		}
+		pkg := R.CueConfig.Package
+		if pkg == "" && len(R.BuildInstances) > 0 {
+			pkg = R.BuildInstances[0].PkgName
+		}
+		steps := cuetils.GetValByEx(cflags.Steps, pkg, R.Value)
+		if !steps.Exists() {
+			return fmt.Errorf("steps path %q not found", cflags.Steps)
+		}
+		c, err = d.ApplySteps(c, steps)
+		if err != nil {
+			return err
+		}
+	}
+
+	var cmd []string
+	if cflags.Command != "" {
+		cmd = strings.Fields(cflags.Command)
+	}
+	_, err = c.Terminal(dagger.ContainerTerminalOpts{
+		Cmd:                           cmd,
+		ExperimentalPrivilegedNesting: eflags.Unsafe,
+		InsecureRootCapabilities:      eflags.Unsafe,
+	}).Sync(R.Ctx)
+	return err
+}
+
 func Run(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpole, cflags flags.Env__RunFlagpole) error {
+	if cflags.Image != "" {
+		return runImage(args, rflags, eflags, cflags)
+	}
+
 	// some quick setup and early filtering
 	R, matches, err := commonStart(args, rflags, eflags, runnable)
 	if err != nil {

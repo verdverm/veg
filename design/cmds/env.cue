@@ -116,6 +116,18 @@ EnvCommand: schema.Command & {
 			Type:    "string"
 			Default: "\"\""
 			Help:    "the command to run, if none by default or to override"
+		}, {
+			Name:    "Image"
+			Long:    "img"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "run an image directly (registry ref, veg:// ref, or uuid:version), bypassing target selection"
+		}, {
+			Name:    "Steps"
+			Long:    "steps"
+			Type:    "string"
+			Default: "\"\""
+			Help:    "CUE path to a reusable list of steps to apply to the image"
 		}]
 	}, {
 		Name:  "up"
