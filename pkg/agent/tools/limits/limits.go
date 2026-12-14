@@ -467,7 +467,10 @@ func (p *Policy) CheckSession(ctx agent.Context) error {
 	}
 	p.beginInvocation(ctx.InvocationID())
 	u := p.sessionUsage(ctx)
-	if !allowed(u.turns+1, p.config.Session.Limits.MaxTurns) {
+	// The runner appends the user message before BeforeAgent runs, so the
+	// current turn's user event is already counted in u.turns. Adding one more
+	// would reject the first prompt of a session whose maxTurns is 1.
+	if !allowed(u.turns, p.config.Session.Limits.MaxTurns) {
 		return fmt.Errorf("%s", p.notice("session", "maxTurns", "", fmt.Sprintf("session already has %d user/assistant turns, max is %d", u.turns, *p.config.Session.Limits.MaxTurns)))
 	}
 	if !allowed(u.session.outputTokens, p.config.Session.Limits.MaxOutputTokens) {

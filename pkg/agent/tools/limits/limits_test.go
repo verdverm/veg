@@ -192,12 +192,49 @@ func TestSessionLimitsWithoutOutputTokenLimit(t *testing.T) {
 	max := 1
 	p := testPolicy(t, config.Limits{Session: config.SessionLimitConfig{Limits: config.SessionLimits{MaxTurns: &max}}})
 	ctx := testContext("next")
-	ctx.session = &testSession{events: testEvents{{
-		InvocationID: "previous", Author: "user",
-		LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("hello", genai.RoleUser)},
-	}}}
+	ctx.session = &testSession{events: testEvents{
+		{
+			InvocationID: "previous1", Author: "user",
+			LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("hello", genai.RoleUser)},
+		},
+		{
+			InvocationID: "previous2", Author: "user",
+			LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("again", genai.RoleUser)},
+		},
+	}}
 	if err := p.CheckSession(ctx); err == nil {
 		t.Fatal("maxTurns was not enforced without maxOutputTokens")
+	}
+}
+
+func TestCheckSessionCountsCurrentUserEventOnce(t *testing.T) {
+	max := 1
+	p := testPolicy(t, config.Limits{Session: config.SessionLimitConfig{Limits: config.SessionLimits{MaxTurns: &max}}})
+	// The runner appends the user message before BeforeAgent runs, so the
+	// session already holds the turn being started and must not be counted
+	// again on top of the stored events.
+	ctx := testContext("first")
+	ctx.session = &testSession{events: testEvents{{
+		InvocationID: "first", Author: "user",
+		LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("hello", genai.RoleUser)},
+	}}}
+	if err := p.CheckSession(ctx); err != nil {
+		t.Fatalf("first prompt of a new session was rejected: %v", err)
+	}
+
+	second := testContext("second")
+	second.session = &testSession{events: testEvents{
+		{
+			InvocationID: "first", Author: "user",
+			LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("hello", genai.RoleUser)},
+		},
+		{
+			InvocationID: "second", Author: "user",
+			LLMResponse: model.LLMResponse{Content: genai.NewContentFromText("again", genai.RoleUser)},
+		},
+	}}
+	if err := p.CheckSession(second); err == nil {
+		t.Fatal("maxTurns was not enforced on the second prompt")
 	}
 }
 
