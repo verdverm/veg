@@ -91,7 +91,7 @@ func runImage(args []string, rflags flags.RootPflagpole, eflags flags.EnvPflagpo
 		}
 	}
 
-	image := R.DAG.Container().From(imageRef(cflags.Image))
+	image := R.DAG.Container().From(imageRef(cflags.Image), dagger.ContainerFromOpts{NoLock: true})
 	c = c.WithRootfs(image.Rootfs())
 
 	if cflags.Steps != "" {
