@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tiktoken "github.com/tiktoken-go/tokenizer"
 )
@@ -49,6 +50,39 @@ func NewLocalTokenizer(modelName, encoding string) (*LocalTokenizer, error) {
 	return &LocalTokenizer{Codec: codec}, nil
 }
 
+// byteTokenizer degrades gracefully when no codec can be loaded: it counts
+// bytes and truncates on a rune boundary instead of dereferencing a nil codec.
+type byteTokenizer struct{}
+
+func (byteTokenizer) CountTokens(_ context.Context, text string) (int, error) {
+	return len(text), nil
+}
+
+func (byteTokenizer) Truncate(_ context.Context, text string, max int) (string, int, int, error) {
+	original := len(text)
+	if max < 0 || original <= max {
+		return text, original, original, nil
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut], cut, original, nil
+}
+
+// newLocalTokenizer is the codec constructor; tests replace it to exercise
+// codec load failures.
+var newLocalTokenizer = NewLocalTokenizer
+
+// DefaultTokenizer returns the embedded local tokenizer, degrading to a
+// byte-based tokenizer when no codec can be loaded.
+func DefaultTokenizer() Truncator {
+	if local, err := newLocalTokenizer("", "o200k_base"); err == nil {
+		return local
+	}
+	return byteTokenizer{}
+}
+
 func (t *LocalTokenizer) CountTokens(_ context.Context, text string) (int, error) {
 	return t.Codec.Count(text)
 }
@@ -69,7 +103,7 @@ func (t *LocalTokenizer) Truncate(_ context.Context, text string, max int) (stri
 // HTTPTokenizer can count remotely. Prefix truncation uses a local codec so
 // tool output handling does not require repeated network round trips.
 type HTTPTokenizer struct {
-	local   *LocalTokenizer
+	local   Truncator
 	model   string
 	baseURL string
 	client  *http.Client
@@ -78,9 +112,13 @@ type HTTPTokenizer struct {
 func NewHTTPTokenizer(modelName, baseURL string, headers HeaderConfig) *HTTPTokenizer {
 	client := &http.Client{Transport: middlewareTransport{config: headers, base: http.DefaultTransport}}
 	client.Timeout = 30 * time.Second
-	local, err := NewLocalTokenizer(modelName, "o200k_base")
-	if err != nil {
-		local, _ = NewLocalTokenizer("", "o200k_base")
+	var local Truncator
+	if t, err := newLocalTokenizer(modelName, "o200k_base"); err == nil {
+		local = t
+	} else if t, err := newLocalTokenizer("", "o200k_base"); err == nil {
+		local = t
+	} else {
+		local = byteTokenizer{}
 	}
 	return &HTTPTokenizer{
 		local:   local,

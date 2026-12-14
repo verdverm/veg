@@ -254,7 +254,7 @@ func (p *Policy) GuardToolCall(ctx agent.Context, tool string) map[string]any {
 }
 
 func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[string]any) map[string]any {
-	if p == nil {
+	if p == nil || p.tokens == nil {
 		return nil
 	}
 	p.beginInvocation(ctx.InvocationID())
@@ -265,16 +265,20 @@ func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[stri
 	if err != nil {
 		return map[string]any{"status": "error", "error": fmt.Sprintf("while sizing tool result: %v", err)}
 	}
-	p.mu.Lock()
+	// The usage scan walks the whole session, so it runs before the lock is
+	// taken rather than holding the policy mutex across O(history) work.
 	remaining := p.config.Session.Turn.MaxOutputTokens
 	if remaining != nil && *remaining >= 0 {
-		budget := *remaining - p.sessionUsage(ctx).turn.outputTokens - p.toolOutputTokens
+		turnUsed := p.sessionUsage(ctx).turn.outputTokens
+		p.mu.Lock()
+		turnToolUsed := p.toolOutputTokens
+		p.mu.Unlock()
+		budget := *remaining - turnUsed - turnToolUsed
 		if budget < 0 {
 			budget = 0
 		}
 		remaining = &budget
 	}
-	p.mu.Unlock()
 	max := remaining
 	scope := "turn"
 	if eventMax := p.config.Session.Event.MaxOutputTokens; eventMax != nil && *eventMax >= 0 && (max == nil || *max < 0 || *eventMax < *max) {
@@ -283,7 +287,7 @@ func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[stri
 	}
 	limited := p.truncate(ctx, scope, tool, string(encoded), max, "tool result")
 	if limited.Notice == "" {
-		_, counted, _, err := p.tokens.Truncate(ctx, string(encoded), -1)
+		counted, err := p.countTokens(ctx, string(encoded))
 		if err != nil {
 			return map[string]any{"status": "error", "error": fmt.Sprintf("while counting tool result tokens: %v", err)}
 		}
@@ -292,10 +296,23 @@ func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[stri
 		p.mu.Unlock()
 		return nil
 	}
+	// Charge the tokens retained (what the model sees), not the original size,
+	// so one oversized result does not consume the rest of the turn budget.
 	p.mu.Lock()
-	p.toolOutputTokens += limited.Original
+	p.toolOutputTokens += limited.Kept
 	p.mu.Unlock()
 	return map[string]any{"content": limited.Content, "truncated": true, "note": limited.Notice}
+}
+
+// countTokens reports the tokens a result would send to the model. A provider
+// backed tokenizer (provider "http") is asked to count; if it fails, the local
+// codec gives the count instead of failing the tool call.
+func (p *Policy) countTokens(ctx context.Context, text string) (int, error) {
+	if count, err := p.tokens.CountTokens(ctx, text); err == nil {
+		return count, nil
+	}
+	_, counted, _, err := p.tokens.Truncate(ctx, text, -1)
+	return counted, err
 }
 
 // usage reads counts and exact provider token metadata; it never tokenizes

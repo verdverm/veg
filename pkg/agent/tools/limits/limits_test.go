@@ -3,6 +3,8 @@ package limits
 import (
 	"fmt"
 	"iter"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +48,12 @@ type testAgentContext struct {
 }
 
 func (c *testAgentContext) InvocationID() string { return c.id }
+
+// ContextMock panics on the context.Context methods; tokenizer calls go through
+// net/http under the HTTP provider, so satisfy them here.
+func (c *testAgentContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *testAgentContext) Done() <-chan struct{}       { return nil }
+func (c *testAgentContext) Err() error                  { return nil }
 func (c *testAgentContext) Session() session.Session {
 	if c.session == nil {
 		return nil
@@ -250,6 +258,10 @@ func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 	if got.Content != "unmodified" || got.Notice != "" {
 		t.Fatalf("nil-tokenizer result = %+v", got)
 	}
+	// GuardToolResult used to count through the tokenizer directly and nil-panic.
+	if got := p.GuardToolResult(testContext("nil-tokenizer"), "exec", map[string]any{"content": "hello"}); got != nil {
+		t.Fatalf("nil-tokenizer GuardToolResult = %#v", got)
+	}
 }
 
 func TestEventToolResultGuidance(t *testing.T) {
@@ -293,5 +305,101 @@ func TestStepCountsIgnoreUserPartsAndPairToolEvents(t *testing.T) {
 	}}
 	if got := p.sessionUsage(ctx).session.steps; got != 1 {
 		t.Fatalf("steps = %d, want one call/response pair", got)
+	}
+}
+
+func TestTruncatedResultChargesKeptTokens(t *testing.T) {
+	turn, event := 40, 8
+	p := testPolicy(t, config.Limits{Session: config.SessionLimitConfig{
+		Turn:  config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &turn}},
+		Event: config.UnitLimits{MaxOutputTokens: &event},
+	}})
+	ctx := testContext("charge-kept")
+	first := p.GuardToolResult(ctx, "exec", map[string]any{"content": strings.Repeat("word ", 60)})
+	if first == nil || first["truncated"] != true {
+		t.Fatalf("first result was not limited: %#v", first)
+	}
+	// The turn budget charges the tokens retained, not the tokens produced, so
+	// a second, small result still goes through.
+	if got := p.GuardToolResult(ctx, "exec", map[string]any{"content": "short result"}); got != nil {
+		t.Fatalf("second result after a truncated one was emptied: %#v", got)
+	}
+}
+
+func TestGuardToolResultScansSessionOutsidePolicyLock(t *testing.T) {
+	turn := 1000
+	p := testPolicy(t, config.Limits{Session: config.SessionLimitConfig{
+		Turn: config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &turn}},
+	}})
+	probe := &lockedSession{policy: p}
+	ctx := &lockProbeContext{testAgentContext: testContext("lock-scope"), s: probe}
+	if got := p.GuardToolResult(ctx, "exec", map[string]any{"content": "hello"}); got != nil {
+		t.Fatalf("unexpected limit: %#v", got)
+	}
+	if probe.lockHeld {
+		t.Fatal("sessionUsage ran while the policy mutex was held")
+	}
+}
+
+// lockedSession reports whether the policy mutex was held while the event scan
+// ran. TryLock from the owning goroutine fails only when the lock is held.
+type lockedSession struct {
+	testSession
+	policy   *Policy
+	lockHeld bool
+}
+
+func (s *lockedSession) Events() session.Events {
+	if !s.policy.mu.TryLock() {
+		s.lockHeld = true
+	} else {
+		s.policy.mu.Unlock()
+	}
+	return s.testSession.Events()
+}
+
+type lockProbeContext struct {
+	*testAgentContext
+	s *lockedSession
+}
+
+func (c *lockProbeContext) Session() session.Session { return c.s }
+
+func TestHTTPTokenizerCountsToolResults(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"count": 5}`)
+	}))
+	defer server.Close()
+	httpTokens := models.NewHTTPTokenizer("qwen", server.URL+"/v1", models.HeaderConfig{})
+	local, err := models.NewLocalTokenizer("", "o200k_base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A result that fits the budget is counted, not truncated, so the provider
+	// count is what drives the accounting when provider is "http".
+	turn := 1000
+	cfg := config.Limits{Session: config.SessionLimitConfig{
+		Turn: config.TurnLimits{UnitLimits: config.UnitLimits{MaxOutputTokens: &turn}},
+	}}
+	remote, err := Compile(cfg, config.Guidance{}, httpTokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := remote.GuardToolResult(testContext("http"), "exec", map[string]any{"content": "one two three four five six"}); got != nil {
+		t.Fatalf("first result unexpectedly limited: %#v", got)
+	}
+	localPolicy, err := Compile(cfg, config.Guidance{}, local)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := localPolicy.GuardToolResult(testContext("http"), "exec", map[string]any{"content": "one two three four five six"}); got != nil {
+		t.Fatalf("first result unexpectedly limited: %#v", got)
+	}
+	if remote.toolOutputTokens != 5 {
+		t.Fatalf("http provider charge = %d, want provider count 5", remote.toolOutputTokens)
+	}
+	if localPolicy.toolOutputTokens == remote.toolOutputTokens {
+		t.Fatal("http provider charge matches the local codec; CountTokens is not used")
 	}
 }

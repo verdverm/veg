@@ -14,8 +14,7 @@ var tokenizerState struct {
 }
 
 func init() {
-	local, _ := models.NewLocalTokenizer("", "o200k_base")
-	tokenizerState.tokens = local
+	tokenizerState.tokens = models.DefaultTokenizer()
 }
 
 func Tokenizer() Truncator {

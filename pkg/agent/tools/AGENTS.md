@@ -73,6 +73,8 @@ Shared guardrail used by the tools and the agent callbacks.
 - `CheckBatch` / `LimitItemOutput` bound request arrays and return token-limited output prefixes with truncation metadata and composed guidance.
 - Event, turn, and session callbacks enforce message/tool-call/work budgets; durable events provide session-wide usage accounting.
 - `GuardToolCall` rejects excess calls before side effects; `GuardBatchArgs` / `GuardToolResult` cover built-in and external tools.
+- The per-turn tool output budget charges the tokens retained after truncation, so one oversized result does not empty the rest of the turn.
+- Token counts come from `CountTokens`; the `provider: "http"` tokenizer counts at the model's `/tokenize` endpoint and falls back to the embedded local codec when the call fails. A codec that fails to load degrades to a byte-based tokenizer instead of a nil codec.
 
 ### Permissions (`permissions/`)
 Permissions use selector maps containing ordered `[pattern, effect]` pairs to authorize `fs_*` and `exec`. Selector precedence is `*`, `fs_*`, `fs_ro`/`fs_rw`, then the exact tool; later rules override earlier rules at the same filesystem specificity, while strict denies win within that tier. Only selectors with patterns for a tool restrict it, so configuring `exec` never touches filesystem tools and `features` alone arms no pattern policy. `fs_ro` covers `fs_read`, `fs_list`, `fs_glob`, and `fs_grep`; `fs_rw` covers `fs_write`, `fs_edit`, and `fs_del`. Effects are `allow`, `deny-strict` (alias `deny`), and `deny-filter`; `ask` is not supported. An empty policy preserves allow-all behavior, while a tool that does have applicable patterns denies unmatched resources.
