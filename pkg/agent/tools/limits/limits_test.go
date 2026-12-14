@@ -240,6 +240,34 @@ func TestAggregateTurnOutputLimit(t *testing.T) {
 	}
 }
 
+func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
+	zero := 0
+	p, err := Compile(config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &zero}}}, config.Guidance{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.LimitItemOutput(testContext("nil-tokenizer"), "exec", "unmodified")
+	if got.Content != "unmodified" || got.Notice != "" {
+		t.Fatalf("nil-tokenizer result = %+v", got)
+	}
+}
+
+func TestEventToolResultGuidance(t *testing.T) {
+	max := 1
+	p, err := Compile(config.Limits{Session: config.SessionLimitConfig{Event: config.UnitLimits{MaxOutputTokens: &max}}}, config.Guidance{
+		Session: config.SessionGuidanceConfig{Event: config.UnitGuidance{MaxOutputTokens: "event-specific"}},
+		Tools:   config.ToolGuidanceConfig{Guidance: config.UnitGuidance{MaxOutputTokens: "tool-specific"}},
+	}, Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := p.GuardToolResult(testContext("event-guidance"), "exec", map[string]any{"content": "one two three four"})
+	note, _ := got["note"].(string)
+	if !strings.Contains(note, "event-specific") || strings.Contains(note, "tool-specific") {
+		t.Fatalf("event guidance = %q", note)
+	}
+}
+
 func TestZeroOutputTokensRetainsNothing(t *testing.T) {
 	zero := 0
 	p := testPolicy(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &zero}}})

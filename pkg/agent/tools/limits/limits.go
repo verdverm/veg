@@ -203,7 +203,7 @@ func (p *Policy) LimitItemOutput(ctx agent.Context, tool, output string) OutputR
 }
 
 func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *int, kind string) OutputResult {
-	if p == nil || max == nil || *max < 0 {
+	if p == nil || p.tokens == nil || max == nil || *max < 0 {
 		return OutputResult{Content: output}
 	}
 	kept, count, original, err := p.tokens.Truncate(ctx, output, *max)
@@ -276,10 +276,12 @@ func (p *Policy) GuardToolResult(ctx agent.Context, tool string, result map[stri
 	}
 	p.mu.Unlock()
 	max := remaining
+	scope := "turn"
 	if eventMax := p.config.Session.Event.MaxOutputTokens; eventMax != nil && *eventMax >= 0 && (max == nil || *max < 0 || *eventMax < *max) {
 		max = eventMax
+		scope = "event"
 	}
-	limited := p.truncate(ctx, "turn", tool, string(encoded), max, "tool result")
+	limited := p.truncate(ctx, scope, tool, string(encoded), max, "tool result")
 	if limited.Notice == "" {
 		_, counted, _, err := p.tokens.Truncate(ctx, string(encoded), -1)
 		if err != nil {
