@@ -33,9 +33,54 @@ Agent: {
 	// Replaces the project defaults when present, including with an empty map.
 	permissions?: #Permissions
 
+	// Replaces the project defaults when present, including with an empty map.
+	limits?: #Limits
+
 	// name of an agentic environment
 	environ?: string
 
+}
+
+#SessionLimits: {
+	maxTurns?: int // upper limit on session user/assistant pairs
+}
+
+#TurnLimits: {
+	maxSteps?: int // upper limit on (message part, thining part, tool call/resp pairs (count as one))
+}
+
+#UnitLimits: {
+	// 0 means no limit
+  maxOutputTokens?: int
+  maxBatchSize?: int
+  maxToolCalls?: int // call/resp pairs (counted as one)
+}
+
+
+// pseudo CUE/idea
+#Limits: {
+
+  session: {
+		// max session limits
+    limits: #SessionLimits & #TurnLimits & #UnitLimits
+
+		// per-turn limits
+		turn: #TurnLimits & #UnitLimits
+
+		// per-event limits (message,thinking,toolcall)
+		event: #UnitLimits
+  }
+
+	// tool limits
+  tools: {
+		// per-tool limits (default/fallback/set-all)
+		limits: #UnitLimits
+
+    [string]~(tool,_): {
+			// per-tool limits (by matching patterns like permissions)
+			limits: #UnitLimits
+    }
+  }
 }
 
 #PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
