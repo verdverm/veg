@@ -1,115 +1,105 @@
-# Review 2: session and tool limits after `ba00708`
+# Review 2 (q38f): session and tool limits — updated through `e2aa705`
 
-Commits reviewed: `ba00708` (`Implemented the review changes`) against `67e6097`/`980a2e0` (the human review of `fbe51cb`). Branch: `session-and-tool-limits`.
+Commits reviewed: `ba00708` (first correction) → `3b38284` (parallel kimi `-review-2`) → `211f6e5`/`e2aa705` (second correction). Branch tip at time of writing includes all of them. Cross-checked against `session-and-tool-limits-review.md` (review 1 + human feedback) and `session-and-tool-limits-review-2-kimi.md`.
+
+Changelog for this document:
+
+- `ba00708` snapshot: original F1–F9 (session path inert via nil `Session()`, test fakes masking it, `GuardToolResult` no-op still wired, drop-at-after-model semantics, batch min-vs-override, `0`-means-unlimited, guidance scope leak, `turns+1` off-by-one, closed selector list).
+- `211f6e5`/`e2aa705` status: F3 (aggregate guard) fixed — kimi #1's fix (with new N1 caveats); kimi #2 fixed (`EndInvocation` calls removed, `TurnComplete: true` on limit responses); kimi #3/F6 fixed — `0` now retains zero tokens + notice in `truncate` and `LocalTokenizer.Truncate` (N2: the fix's counting fallthrough in `GuardToolResult` skips the nil-tokenizer guard); kimi #4/F5 fixed (`AGENTS.md` updated); kimi #5 fixed (counters map → single per-policy state, reset on invocation-ID change). **F1/F2 (nil session) still not fixed.** New findings N1–N5 below.
+- Second pass correction: verified in `base_flow.go` that after-tool callback results flow into the `FunctionResponse` verbatim (no typed re-decode) — N1 downgraded from data-destroying High to shape-contract Medium and re-pointed at the real consumers (`context.go`, TUI).
 
 ## Verification performed
 
-- `go build ./pkg/agent/...` — clean.
-- `go vet` on limits, config, agents — clean. `gofmt -l pkg/agent/` — clean.
-- `go test ./pkg/agent/tools/limits ./pkg/agent/config ./pkg/agent/tools/exec ./pkg/agent/agents` — all pass, including the new regression tests.
-- Probe test: real ADK `agent.NewCallbackContextWithArtifactTracking(&agent.ContextMock{}, nil)` → `cb.Session()` returns **nil** (prints `Session() is not supported for callback context`). Public API, no internal-package access needed — this belongs in the test suite.
-- `.extern/adk` source trace: `agent/agent.go:294` (before/after-agent callbacks), `internal/llminternal/base_flow.go:1321` (after-model callbacks), and `agent.NewToolContext` (tool executions) all hand callbacks `callbackContextWrapper`/`toolContextWrapper`, whose `Session()` returns nil (`agent/callback_context_wrapper.go:125`, `agent/tool_context_wrapper.go:123`). Both wrappers' `EndInvocation()` and `Ended()` are also no-ops that only log.
-- `grep CountTokens pkg/agent --include=*.go` — no runtime call sites remain; only truncation uses the tokenizer.
+- `go build ./pkg/agent/...` — clean. `go vet` limits/config/agents — clean. `gofmt -l pkg/agent` — clean.
+- `go test ./pkg/agent/tools/limits ./pkg/agent/config ./pkg/agent/tools/exec ./pkg/agent/agents` — all pass, including `TestAggregateTurnOutputLimit`.
+- Probe (`ba00708`, unchanged since): public `agent.NewCallbackContextWithArtifactTracking(&agent.ContextMock{}, nil)` → `Session()` returns **nil**. ADK sources: `callbackContextWrapper.Session/EndInvocation/Ended` are nil/no-op/log (`agent/callback_context_wrapper.go:125/78/83`); tool contexts identical (`tool_context_wrapper.go:123`). `commonContext.Session()` — the underlying impl — *does* return the invocation's session; only the callback/tool wrappers hide it.
+- Runner appends the user event (`Author: "user"`, role user) before agent start (`runner.go` `appendMessageToSession`); tool-response events carry `Author = agent name`, role user (`functions.go`, `base_flow.go` finalize).
+- `inheritModelFields` (`base_flow.go:1239`) carries Partial/TurnComplete/UsageMetadata from the original onto after-model replacements when the replacement leaves them unset — so `TurnComplete: true` on limit replacements is deliberate, not inherited by accident.
+- Checked both truncation call sites and both AfterTool return-value consumers (`agents/cue.go`, `agents/context.go`).
 
-## Corrections from the first review and human feedback — status
+## Status: review 1 + human feedback (unchanged assessment)
 
-| # | Original finding / directive | Status |
+All 13 original findings and the human directives remain correctly addressed at the code level: registry removed (policy injected per-agent like `permissions.Policy`), `-1`/nil bypass, `UsageMetadata` instead of tokenizing processed events (tokenizer kept, truncation-only), "kept %d of %d" notices, oversized calls dropped not rewritten, batch hierarchy + turn/session fields wired, per-tool/per-limit nested guidance, CUE `#Limits`/`#Guidance`/`#Tokenizer` validation + selector rejection, regression tests throughout.
+
+## Status: my q38f first pass
+
+| ID | Issue | Status after `211f6e5`/`e2aa705` |
 | --- | --- | --- |
-| 1 | Session enforcement gated on `maxOutputTokens` | Code-level fix (usage per-quantity, no gate) — but see **F1: the whole session/turn path is inert at runtime** |
-| 2 | "truncated from N to N of M" notice | **Fixed.** "kept %d of %d tokens" + `Kept`/`Original` fields, `TestOutputPrefixAndMetadata` pins it |
-| 3 | Truncated call args executed with mangled map | **Fixed.** Over-limit calls are dropped and replaced with a notice part; `TestOversizedFunctionCallIsDropped` — but see **F4** for the consequence of dropping at after-model |
-| 4 | Registry pruning / `defaultPolicy` fallback | **Fixed.** Registry deleted entirely; `limits.Policy` compiled per agent and injected into tool constructors and callbacks, mirroring `permissions.Policy` |
-| 5 | O(history²) tokenization, HTTP calls per callback | **Tokenization fixed.** Session/turn token usage now comes exclusively from `event.UsageMetadata` (`CandidatesTokenCount + ThoughtsTokenCount`); the openai adapter maps provider usage incl. reasoning tokens. Moot until F1 is fixed |
-| 6 | Dead config fields | **Fixed in code.** `maxBatchSize` wired at all four scopes via `BatchSize` hierarchy; turn/session `maxToolCalls` in `GuardToolCall` + `GuardModelResponse`; session/turn `maxSteps` wired. Session-scope reads are inert per F1; turn-call guard works only via event arithmetic |
-| 7 | Subagent closure vs registry divergence | **Fixed.** No registry; each agent's tools close over its own policy |
-| 8 | Step counting counted user parts, pairs as two | **Fixed in code.** User-content events excluded from steps; call/response pair = 1 (`TestStepCountsIgnoreUserPartsAndPairToolEvents`). Inert at runtime per F1 |
-| 10 | Dead `// limits.Configure` comment | **Removed** |
-| 11 | `Error`-vs-`Note` metadata drift | **Mostly fixed.** Truncation now lands in `Note` + `Truncated bool` consistently (filesys + exec). Permission-filter notes still ride in `Error` with `status: "ok"` — pre-existing convention, out of scope |
-| 12 | Truncated context injection discarded | **Fixed.** `ChargeResult` gone; injection proceeds with per-item bounded reads |
-| 13 | No CUE validation, typo selectors inert | **Fixed.** `.veg/limits.cue` imports `agentic.#Limits`/`#Guidance`/`#Tokenizer`; `ValidateLimits` rejects selectors outside `ValidToolSelector`; `TestLimitsRejectUnknownSelector` covers it |
-| H | Registry is over-engineering; local to call sites | Done — see #4 |
-| H | Never tokenize processed events; use model payload usage | Done — see #5 |
-| H | `-1` = unlimited, bypass like permissions | Done — `allowed(n, max)` treats nil and `<0` as unlimited; validation rejects `< -1` |
-| H | Follow permissions patterns/flow | Done — inject-into-tool-constructors, `Compile`/`Resolve*`, `OrderedToolSelectors` shared with the same precedence shape |
-| H | Subagents are a distraction | Treated as such; no registry, each agent simply compiles its own policy |
-| H | Batch hierarchy of defaults | Done — but semantics are min-of-defined, see **F5** |
-| H | Guidance per tool / per limit, nested and parallel to limits | Done — `config/guidance.go`, `#Guidance` schema, `unitGuidance` per-limit, most-specific selector wins, `TestPerToolGuidance` |
-| H | Tests for the defects | Added — but all session-path tests use a fake context that *does* expose a session, which is exactly what masks **F1** |
+| F1 | `sessionUsage` returns zero on every callback/tool context (`Session()` → nil); all session/turn-scoped checks inert | **Open.** `if ctx.Session() == nil { return out }` unchanged; no session fetcher injected. `e2aa705` *deepens* the dependency: `GuardToolResult` now calls `p.sessionUsage(ctx)` for the turn budget, which can only ever return zero — see N3 |
+| F2 | Test fakes expose a session; production never does | **Open.** Same fakes; no real-ADK-context test added. `TestAggregateTurnOutputLimit` exercises a production path (`GuardToolResult` needs only invocation ID + local tokens) and passes with zero session reads — it doesn't prove F1 fixed or broken |
+| F3 | Aggregate `GuardToolResult` removed but still wired | **Fixed.** Restored with per-invocation `toolOutputTokens` accumulation, turn-remaining + event-min bounding, truncated shape `{content, truncated: true, note}`; `TestAggregateTurnOutputLimit` covers the multi-small-results-over-turn case kimi asked for |
+| F4 | Dropped calls at after-model become the user-facing final answer | **Open (confirmed design gap).** Worse: `limitResponse` now sets `TurnComplete: true`, making final-answer termination explicit while the notice text still reads like retryable guidance ("narrow your patterns…"). Also see N1 |
+| F5 | Batch min-of-defined vs selector override-wins | **Fixed** — `tools/AGENTS.md` now documents the resolution order |
+| F6 | `0` vs `-1` for output fields | **Fixed, but see N2** — `truncate`/`LocalTokenizer.Truncate` now bypass only on `< 0`; `0` retains zero tokens + notice, consistent with `allowed` |
+| F7 | Tool guidance leaking into session/turn/event notices | **Open** — unchanged |
+| F8 | `turns+1` double-counts the just-appended user event | **Open** — unchanged (latent until F1) |
+| F9 | Closed hardcoded selector set in 3 places | **Open** — unchanged |
 
-## New findings
+kimi review 2 status: #1 aggregate output → fixed; #2 `EndInvocation` no-op → fixed (removed; termination now rides on a text-only `TurnComplete` response); #3 zero semantics → fixed (with N2 caveat); #4 stale docs → fixed; #5 unbounded counters → fixed (single reset-on-invocation state).
+
+## New findings on `e2aa705`
 
 | # | Severity | Location | Issue |
 | --- | --- | --- | --- |
-| F1 | **High** | `limits.go` `sessionUsage` / `CheckSession` / `GuardModelResponse` | Every session- and turn-scoped check is inert at runtime: callback contexts return nil from `Session()`, so `sessionUsage` always returns zero. |
-| F2 | High | `limits_test.go` test fakes | `testAgentContext.Session()` returns the fixture — the entire suite passes while production cannot exercise a single session/turn limit. Needs a real-ADK-context regression test. |
-| F3 | Medium | `limits.go` `GuardToolResult` | Now a no-op, yet still wired in `AfterTool` callbacks and `context.go` injection; aggregate result bounding is gone and MCP / agent-as-tool output is bounded by nothing. |
-| F4 | Medium | `GuardModelResponse` dropped calls | Dropping FunctionCalls at after-model turns the notice text into the invocation's *final answer* (a response without calls ends the flow loop); the model never sees a tool error and cannot retry smaller. |
-| F5 | Low | `BatchSize` vs `toolLimits` | Two different composition semantics: scopes combine as min-of-defined, tool selectors as override-wins. Confirm this is the intended "hierarchy of defaults". |
-| F6 | Low | `truncate`, `#UnitLimits` | `maxOutputTokens: 0` behaves as unlimited (`*max <= 0` bypass), same as `-1`. Schema allows both; document or normalize. |
-| F7 | Low | `customGuidance` | When a session/turn/event-scope guidance is unset, the per-tool `maxOutputTokens` guidance leaks into the session-scoped notice. |
-| F8 | Low | `CheckSession` | `u.turns+1` double-counts: the runner already appended the current invocation's user event before `BeforeAgent`, so `maxTurns: N` trips at N−1 completed turns. |
-| F9 | Low | `ValidToolSelector` | Closed hardcoded set; new tools (browser, search, veg/flow — all planned per `buildTools` comments) need manual edits to limits *and* guidance validation. |
+| N1 | **Medium** | `GuardToolResult` + `cue.go` AfterTool | Aggregate truncation replaces the response with a flat `{content, truncated, note}` map — a shape that no longer matches any tool's declared response schema, cuts JSON mid-structure, and breaks veg's own typed-decode consumers (`context.go` path extraction, TUI tool rendering). Model-visible, not model-destroyed. |
+| N2 | Low (latent) | `GuardToolResult` count path | `truncate` keeps its `p.tokens == nil` bypass, but the no-truncation count `p.tokens.Truncate(ctx, encoded, -1)` is a direct call with no nil check — a nil-tokenizer policy passes `truncate` unharmed and panics one line later. Unreachable via `Compile`, but the permissions idiom of a zero-value policy in tests lands exactly there. |
+| N3 | Medium | `GuardToolResult` turn-budget line | `p.sessionUsage(ctx).turn.outputTokens` is dead *and* misleading under F1: with a turn budget set and the nil-session path taken, the turn's model output is counted as 0 and the entire budget is handed to tool results. Deliberately counting only tool output would be fine; reading a function that structurally cannot return anything is not. |
+| N4 | Low | `truncate` call sites (per-item vs aggregate) | Per-item truncation passes literal scope `"tool"` (`LimitItemOutput`) or `"event"` (model response parts), so guidance lookup and the notice's scope label for per-item output misreport — `tools.exec.guidance.maxOutputTokens` never applies to `LimitItemOutput` notices, and aggregate notices say "turn" even when the event ceiling caused them. |
+| N5 | Low | `GuardToolResult` counting | Each tool result is encoded and counted twice per call (once via `truncate` when bounded, once via `Truncate(-1)` when not). Fine for local codecs (CPU only), but under the `http` tokenizer selection this doubles per-tool-call work against a 30s-timeout provider endpoint for no counting benefit — `CountTokens`/encode-length is the cheaper exact path. |
 
-## Detailed findings
+## Detailed new findings
 
-### F1. Session and turn enforcement cannot fire in production (High)
+### N1. Truncation replacement response breaks shape contracts (Medium)
 
-`sessionUsage` starts with:
+`GuardToolResult`'s truncated return is:
 
 ```go
-if ctx.Session() == nil {
-    return out
-}
+return map[string]any{"content": limited.Content, "truncated": true, "note": limited.Notice}
 ```
 
-Every consumer passes an ADK callback or tool context, and **both context wrappers hard-return nil for `Session()`** — by design, with a log line (`Session() is not supported for callback context`). Verified against `.extern/adk` (`callback_context_wrapper.go:125`, `tool_context_wrapper.go:123`) and with a runtime probe using the public `agent.NewCallbackContextWithArtifactTracking` constructor.
+Verified in the flow (`base_flow.go` `invokeAfterToolCallbacks` → `FunctionResponse{Response: result}`): a non-nil after-tool return becomes the response map **as-is** — the flow never re-decodes it through the tool's type, so the model receives this map verbatim as the function response JSON. The truncated prefix and notice survive. What breaks is everything that expects the tool's *declared* response shape:
 
-Consequences — all silently dead in the built binary:
+- The response no longer matches the tool's declared response schema (`{results: [...]}` → `{content: string}`); strict providers or schema-validating clients can reject it.
+- The prefix is of the **serialized whole-results JSON** — a 10-item batch truncated at the aggregate ceiling ends mid-JSON, delivering a dangling `"results":[{...` fragment as an opaque string.
+- veg's own consumers decode responses by type: `context.go` `decodeToolResponse` on a replaced `fs_read` response yields zero-valued `ReadResults` → touched-path extraction silently sees nothing; the TUI's `tool_component.go` decodes the same way and renders an empty tool result for a call that actually ran and returned data.
+- Same shape story for the `{"status": "error", ...}` returns from `GuardToolCall`/`GuardBatchArgs` (before-tool short-circuit → response verbatim): as *responses* they're fine for the model (permissions' `Denial` uses the identical convention), but they hit the same veg-decoder blind spot.
 
-- `CheckSession`: `maxTurns` and session `maxOutputTokens` never trip → the `BeforeAgent` block never engages (the block *mechanism* — returning content — works fine; it's the counting that's dead).
-- `GuardModelResponse`: session/turn `maxSteps`, turn `maxOutputTokens` (`UsageMetadata` budget), session `maxToolCalls` — compared against zero, never fire.
-- `callWithinTurn(u.turn.calls+seen)` reduces to the event-only count; `TestTurnToolCallsIncludeCurrentEvent` passes only because its fake exposes the session.
-- Side effect: the "not supported" log line prints once per model response.
+Fix direction: truncate **per-item within the typed map** (walk `results[i]` content/output/stdout fields — the per-item `Note`/`Truncated` convention already exists) so the replacement keeps the declared shape; reserve the flat form for external/MCP tools whose responses have no schema. Add a callback-level test asserting a truncated response still decodes into `ReadResults`/`ExecResults` with non-empty items.
 
-What still works at runtime (no session needed): event-scope `maxToolCalls` per response, event/args/output token truncation, per-invocation call budget via `p.counters` (`GuardToolCall`), batch checks, per-item tool output limits. That's most of the user-facing truncation story — the *session/turn budget* story is the part that's dead.
+### N2. `GuardToolResult`'s count path bypasses its own nil guard (Low, latent)
 
-The fix pattern already exists one file over: `agents/context.go` notes "A callback context carries no session, so fetch a fresh one" and calls `sess.Service.Get(ctx, ...)`. Give the `Policy` the same escape hatch — a session-fetcher closure (service + app/user/session IDs) supplied at `Compile` from the runtime `Session`, or a `SetSessionFunc` — instead of relying on `ctx.Session()`. One service `Get` per callback is acceptable; the old O(n) tokenization worry that motivated avoiding this is gone now that usage comes from metadata. Cache by event count if the DB read shows up in profiles.
+`truncate` keeps its `p.tokens == nil` bypass at the tip — but the counting call in `GuardToolResult` is direct, with no guard of its own:
 
-Related: `ctx.EndInvocation()` inside `GuardModelResponse` is also a wrapper no-op. It happens to not matter — a replacement response without FunctionCalls ends the flow loop naturally — but the call gives a false impression of control. Either drop it or leave a comment pointing at the real termination mechanism.
+```go
+limited := p.truncate(ctx, scope, tool, string(encoded), max, "tool result")
+if limited.Notice == "" {
+    _, counted, _, err := p.tokens.Truncate(ctx, string(encoded), -1) // unguarded
+```
 
-### F2. Test suite cannot catch F1 (High)
+With a nil-tokenizer policy, `p.truncate` silently no-ops (returns full content, no notice) — and control falls into the direct `p.tokens.Truncate` and nil-panics. The guard in one path, missing in its immediate fallthrough, is the pattern bug. Today unreachable (`Compile` is fed the global which `init()` always populates), but the *permissions* idiom of handing tests a zero-value policy (`&permissions.Policy{}` meaning "enforce nothing") makes a `&limits.Policy{}` likely in any future test. Reuse `p.truncate` for the count, or early-return when `p.tokens == nil` at the top of `GuardToolResult`.
 
-`testAgentContext` implements `Session()` to return the fixture, so all session-limit tests run against a context shape production never provides. Add a regression test built from the *real* wrapper — `agent.NewCallbackContextWithArtifactTracking(&agent.ContextMock{}, nil)` — asserting either (a) current graceful no-op behavior, or after the F1 fix, (b) enforcement through the injected session fetcher. This is the "tests for defects" directive applied to the fix itself.
+### N3. `sessionUsage` inside `GuardToolResult` — dead input, real consequence
 
-### F3. Aggregate result bounding removed, wiring left behind (Medium)
+`budget := *remaining - p.sessionUsage(ctx).turn.outputTokens - p.toolOutputTokens`
 
-`GuardToolResult` is now `return nil`, but it's still the return value of the `AfterTool` callback and still called in `injectProjectContext`. The stated model is "tools report their own items" — true for filesys/exec, false for MCP toolsets and `@agent` tools, whose results now enter history with zero bounds. Either restore an aggregate guard (marshal + `LimitItemOutput` on the whole response) or delete the dead wiring and note the gap.
+Under F1 the middle term is always 0, so the "turn output budget" enforces only against accumulated tool output. If F1 is fixed by injecting a session fetcher (review 1's proposed `context.go` pattern — the underlying `commonContext` does expose the session; only the callback/tool wrappers hide it, so an injected `sess.Service.Get` is the only way to get it), be aware this line then *subtracts the same model tokens twice*: `sessionUsage(ctx).turn.outputTokens` is recomputed fresh, while events appended during this invocation may already include model responses counted elsewhere. Decide whether tool-output accounting is a separate sub-budget (current apparent intent, per the reset-on-invocation `toolOutputTokens`) or shares the turn budget with model output, and encode that once.
 
-### F4. Dropped tool calls end the turn as a user-facing message (Medium)
+### N4–N5 (minor)
 
-A replacement model response with text-only parts is, to the flow, a final answer. So one oversized `fs_write` args blob terminates the invocation and the `"...did not run"` notice is delivered to the *user* as the assistant message — the model never receives it as a function response and cannot retry with a smaller payload. The `GuardToolCall` path handles this better: returning an error result from `BeforeTool` produces a proper FunctionResponse the model sees. Consider the same shape for event-limit drops (keep the calls, synthesize error responses via the before-tool path keyed by args size) — or accept turn-termination deliberately and say so in the guidance text ("end of run, resend narrower").
+- **N4**: scope strings are display+guidance keys: `LimitItemOutput` hardcodes scope `"tool"`, which is not one of the `customGuidance` switch cases (`session`/`turn`/`event`) — so per-item notices can only ever pick up tool-rule guidance, never an event-scope override; conversely the aggregate call reports `"turn"`/`"event"` per the min winner, while the per-item reads of the *same* effective event ceiling are labeled `"tool"`. Unify the scope taxonomy (suggest: scope = configured bucket name, `tool` only for `tools.*`).
+- **N5**: the unbounded count `_, counted, _, err := p.tokens.Truncate(ctx, encoded, -1)` fully encodes, then discards, what `truncate` may have already encoded. `CountTokens` (local: codec count; http: the provider endpoint — still one call, currently two per tool result). Minor under local, non-trivial under `provider: "http"`.
 
-### F5–F9. Minor
+## Semantic notes on `e2aa705` (verified correct)
 
-- **F5**: `BatchSize` takes min across `session.limits`/`turn`/`event`/`tools` while `toolLimits` is override-wins across selectors. So `tools.fs_read.maxBatchSize: 20` can never raise a session-level `3`. Plausible reading of "hierarchy of defaults", but it's two semantics in one function — worth a comment in `#Limits` docs.
-- **F6**: validation admits `0`; `truncate` bypasses on `*max <= 0`. A user writing `maxOutputTokens: 0` intending "block everything" gets "unlimited".
-- **F7**: `customGuidance` seeds `out` from the tool rule before the scope switch, so e.g. `tools.exec.guidance.maxOutputTokens` also appears on session-scope output notices when `session.limits.maxOutputTokens` guidance is unset. "Each field customizes only its own notice" is otherwise correctly implemented.
-- **F8**: runner appends the user event (`Author: "user"`, role user — confirmed `runner.go` `appendMessageToSession`) before `BeforeAgent` runs, so `u.turns` already includes the current turn; the `+1` in `allowed(u.turns+1, ...)` off-by-ones it. Only observable at the exact boundary, and only after F1 is fixed.
-- **F9**: `ValidToolSelector`'s closed list is the right call for typo-catching (it fixes #13), but it is a third hardcoded tool list (with `selector.matches` and the CUE `#Limits` key set). One shared list would keep them from drifting.
+- **Single-state counters**: `invocationID`/`toolCalls`/`toolOutputTokens` reset on ID change via `beginInvocation`; the Policy is built fresh per `executeAgent`, so cross-invocation bleed requires two concurrent invocations sharing one agent instance — the runtime serializes prompts per session, and the mutex makes even that a reset race rather than a corruption. Acceptable; a stale-ID write under contention can zero a running invocation's counters, worth a comment if concurrency ever widens.
+- **`TurnComplete: true` on `limitResponse`**: makes the text-only replacement an explicit final answer (flow ends the loop on a response without FunctionCalls regardless; the flag additionally tells clients the turn ended). `inheritModelFields` will not unset it. This is the honest replacement for the removed `EndInvocation` — but it confirms F4's user-visible semantics: limit notices arrive as the assistant's final message, not as tool feedback.
+- **Reset in `beginInvocation` clears `toolOutputTokens`** on each new invocation — per-turn accounting is per-invocation, matching the tool-call counter's prior semantics.
+- **`TestSessionUsageUsesModelTokenMetadata`** now asserts `limited.TurnComplete` instead of the mock's `ended` — the only assertion that maps to production behavior.
 
-## Semantic notes (verified correct)
+## Priority
 
-- **Selector precedence** — `OrderedToolSelectors` (`*` → `fs_*` → `fs_ro`/`fs_rw` → exact) applied in `toolLimits` matches permissions ordering; `TestToolSelectorPrecedence` covers exact-beats-group.
-- **Pair counting** — call event: `requests++`; response event: `steps++`; final `steps += requests` yields 1 per pair regardless of event split. Matches the schema comment.
-- **`resolve` semantics** — agent `limits`/`guidance` presence replaces project wholesale (`ResolveLimits`/`ResolveGuidance`), same as permissions; defaults always merge underneath. Consistent with the schema docs.
-- **`counters` lifetime** — the per-invocation map lives on a `Policy` built fresh per `executeAgent`, so it dies with the run; no leak without the old registry's pruning.
-- **`inheritModelFields`** (base_flow) — the after-model replacement loses nothing: Partial/TurnComplete/UsageMetadata are inherited by the flow when the replacement leaves them unset.
-- **Exec truncation** — applies to the `stdout+stderr` concatenation; on truncation the prefix goes to `Stdout` and `Stderr` is cleared. Boundary-blurring but deliberate and consistent between `exec.go` and `filtered.go`.
-
-## Suggested priority
-
-1. **F1** — inject a session fetcher into `Policy` (the `context.go` pattern); until then no session/turn limit is real.
-2. **F2** — real-callback-context regression test alongside the fix.
-3. **F4** — decide drop-vs-synthesize for oversized calls; it changes agent behavior on the most common limit trip.
-4. **F3** — restore or remove the aggregate guard.
-5. F5–F9 at leisure.
+1. **F1/F2** — unchanged: inject the session fetcher, add the real-ADK-context regression test. Everything session/turn remains decorative without it.
+2. **N1** — truncate per-item inside the typed response shape before the aggregate guard sees real traffic; the flat replacement breaks schema contracts and veg's own response decoders. Add a callback-level test pinning the decoded shape (kimi's "callback-level regression test" ask extends to shape, not just triggering).
+3. **N2** — early-return (or route through `p.truncate`) when `p.tokens == nil` in `GuardToolResult`; make zero-value `Policy` mean enforce-nothing like permissions.
+4. **F4** — reword limit notices as final-answer-appropriate text (or restructure as synthesized function responses so the model can retry) — same decision as kimi #2's residual.
+5. N3–N5, F7–F9 at leisure.
