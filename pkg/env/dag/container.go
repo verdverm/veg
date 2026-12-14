@@ -169,6 +169,14 @@ func (d *Dag) HashContainer(val cue.Value, noCache bool) (*dagger.Container, err
 	return idx.ctr, nil
 }
 
+func (d *Dag) ApplySteps(c *dagger.Container, steps cue.Value) (*dagger.Container, error) {
+	var vals []cue.Value
+	if err := steps.Decode(&vals); err != nil {
+		return nil, fmt.Errorf("steps must be a list: %w", err)
+	}
+	return d.addSteps(c, vals)
+}
+
 func (d *Dag) addSteps(c *dagger.Container, steps []cue.Value) (*dagger.Container, error) {
 	var err error
 	for i, s := range steps {
