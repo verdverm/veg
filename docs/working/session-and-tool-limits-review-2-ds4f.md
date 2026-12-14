@@ -1,8 +1,15 @@
 # Review 2 (ds4f): session and tool limits — rewritten with evidence
 
-Branch `session-and-tool-limits` at `da1752d` (review commit), code at `144b724`. Compared against `origin/main` and against `session-and-tool-limits-review.md` (review 1 + human feedback), `session-and-tool-limits-review-2-kimi.md`, and `session-and-tool-limits-review-2-q38f.md`.
+Branch `session-and-tool-limits`: reviewed at `da1752d` (review commit), code at `144b724`. Compared against `origin/main` and against `session-and-tool-limits-review.md` (review 1 + human feedback), `session-and-tool-limits-review-2-kimi.md`, and `session-and-tool-limits-review-2-q38f.md`.
 
 This document replaces the earlier `-ds4f` pass. The earlier pass listed short table rows (`E1`–`E5`, `M1`–`M3`) with one-line explanations. Each finding here has its own section: the code, the ADK behaviour it depends on, a reproduction, the effect on a user session, and a fix direction.
+
+## Changelog
+
+- `da1752d` snapshot: original findings 1–11, as written above.
+- `72a2d67` status: **5** fixed (`GuardToolResult` returns early when `p.tokens == nil`; `TestNilTokenizerBypassesOutputLimits` now calls it), **7** fixed (turn budget charges `limited.Kept`; `TestTruncatedResultChargesKeptTokens`), **8** fixed (new `Policy.countTokens` calls `CountTokens` first and falls back to the local codec; `TestHTTPTokenizerCountsToolResults`), **10** fixed (`sessionUsage` runs before the mutex is taken; `TestGuardToolResultScansSessionOutsidePolicyLock`), **11** fixed (`byteTokenizer` fallback, `models.DefaultTokenizer()`, `newLocalTokenizer` seam; `TestTokenizerDegradesWhenCodecFailsToLoad`).
+- `cb5c90b` status: **3** fixed (`CheckSession` tests `u.turns`; `TestCheckSessionCountsCurrentUserEventOnce`). This was the second round's first item; 5, its partner, had already landed in `72a2d67`.
+- **Still open: 1, 2, 4, 6, 9.** Finding 9 is deliberately skipped — MCP and other external toolsets are not in use yet.
 
 ## How the findings were verified
 
@@ -16,19 +23,19 @@ All probes were run inside the repo on this branch. They were temporary test fil
 
 ## Summary
 
-| # | Severity | One-line description |
-| --- | --- | --- |
-| 1 | High | Session, turn and step limits are inert in production: ADK callback and tool contexts return a nil session |
-| 2 | High | Every test of session usage uses a fake context that exposes the session, so finding 1 is invisible to the suite |
-| 3 | Medium | `CheckSession` counts the current user event twice (`u.turns+1`) |
-| 4 | Medium | Tool guidance leaks into turn, event and model-output notices |
-| 5 | Medium | `GuardToolResult` panics on a nil tokenizer; the `e2aa705` fix guarded only one of the two calls |
-| 6 | Medium | Truncated tool results replace the tool's declared response shape |
-| 7 | Low | After one truncated result, every later tool result in the same turn is emptied |
-| 8 | Low | The HTTP tokenizer provider has no effect on any limit decision |
-| 9 | Low | Per-tool rules cannot name MCP or other external tools |
-| 10 | Low | `sessionUsage` runs the full event scan while holding the policy mutex |
-| 11 | Low | Ignored tokenizer construction errors can leave a nil codec behind |
+| # | Severity | Status | One-line description |
+| --- | --- | --- | --- |
+| 1 | High | open | Session, turn and step limits are inert in production: ADK callback and tool contexts return a nil session |
+| 2 | High | open | Every test of session usage uses a fake context that exposes the session, so finding 1 is invisible to the suite |
+| 3 | Medium | fixed `cb5c90b` | `CheckSession` counts the current user event twice (`u.turns+1`) |
+| 4 | Medium | open | Tool guidance leaks into turn, event and model-output notices |
+| 5 | Medium | fixed `72a2d67` | `GuardToolResult` panics on a nil tokenizer; the `e2aa705` fix guarded only one of the two calls |
+| 6 | Medium | open | Truncated tool results replace the tool's declared response shape |
+| 7 | Low | fixed `72a2d67` | After one truncated result, every later tool result in the same turn is emptied |
+| 8 | Low | fixed `72a2d67` | The HTTP tokenizer provider has no effect on any limit decision |
+| 9 | Low | open (skipped) | Per-tool rules cannot name MCP or other external tools |
+| 10 | Low | fixed `72a2d67` | `sessionUsage` runs the full event scan while holding the policy mutex |
+| 11 | Low | fixed `72a2d67` | Ignored tokenizer construction errors can leave a nil codec behind |
 
 
 ## 1. Session and turn limits are inert in production (High)
@@ -120,6 +127,8 @@ Each of these passes while the production behavior is that `sessionUsage` return
 
 ## 3. `turns+1` counts the current user event twice (Medium)
 
+**Status: fixed in `cb5c90b`.** `CheckSession` now tests `u.turns` directly, since the current turn's user event is already in the session. `TestCheckSessionCountsCurrentUserEventOnce` pins both directions: the first prompt of a fresh session with `maxTurns: 1` passes, the second prompt is rejected. `TestSessionLimitsWithoutOutputTokenLimit` was extended to carry two prior turns so it still asserts enforcement.
+
 **Location:** `pkg/agent/tools/limits/limits.go:453`.
 
 ```go
@@ -185,6 +194,8 @@ The model text comes from the model, not from `exec`, yet it carries `tools-defa
 
 ## 5. `GuardToolResult` panics on a nil tokenizer (Medium)
 
+**Status: fixed in `72a2d67`.** `GuardToolResult` returns nil early when `p.tokens == nil`, and the no-truncation count goes through `Policy.countTokens`. `TestNilTokenizerBypassesOutputLimits` now calls `GuardToolResult`; it panicked with a nil dereference before the change.
+
 **Location:** `pkg/agent/tools/limits/limits.go:256-260` and `:284-294`.
 
 `e2aa705` added a bypass to `truncate`:
@@ -246,6 +257,8 @@ The prefix is also computed over the serialized map (`json.Marshal(result)`), so
 
 ## 7. One truncated result empties all later results in the turn (Low)
 
+**Status: fixed in `72a2d67`.** The turn budget now charges `limited.Kept` — the tokens actually sent to the model — instead of `limited.Original`, and the rule is written down in `pkg/agent/tools/AGENTS.md`. `TestTruncatedResultChargesKeptTokens` asserts the second, small result still goes through; it failed before the change.
+
 **Location:** `pkg/agent/tools/limits/limits.go:295-297`.
 
 ```go
@@ -268,6 +281,8 @@ The second result's text is replaced by an empty content plus a notice. That is 
 **Fix direction:** decide whether the turn budget charges `Kept` (tokens actually sent) or `Original` (tokens produced). If `Kept`, change the line and add a test asserting the next result still has content. If `Original`, document it in `UnitLimits` and add the test so the behavior is intentional.
 
 ## 8. The HTTP tokenizer provider has no effect (Low)
+
+**Status: fixed in `72a2d67`.** The count-only path goes through the new `Policy.countTokens`, which calls `CountTokens` first and falls back to the local codec when the provider call errors. Under `provider: "http"` the charge for a tool result is the provider's count; the mixed-basis comparison with `UsageMetadata` is documented in `AGENTS.md`. `TestHTTPTokenizerCountsToolResults` serves `/tokenize` and asserts the charge equals the provider count rather than the local codec's.
 
 **Location:** `pkg/agent/tools/limits/tokenizer.go:30-57` (`ConfigureTokenizer`), `pkg/agent/models/tokenizer.go:69-95` (`HTTPTokenizer`), `pkg/agent/tools/limits/limits.go:209,286`.
 
@@ -300,6 +315,8 @@ This is deliberate (`F9` in q38f: "Closed hardcoded selector set in 3 places →
 
 ## 10. `sessionUsage` runs under the policy mutex (Low)
 
+**Status: fixed in `72a2d67`.** The scan runs before `p.mu.Lock()`; the lock now only covers reading and updating `toolOutputTokens`. `TestGuardToolResultScansSessionOutsidePolicyLock` uses `TryLock` from inside the event scan to detect the lock scope, and failed before the change.
+
 **Location:** `pkg/agent/tools/limits/limits.go:268-277`.
 
 ```go
@@ -317,6 +334,8 @@ p.mu.Unlock()
 **Fix direction:** compute the usage before taking the lock, or hold the lock only around reading and updating `toolOutputTokens` (see N3 in q38f: this also avoids reading `sessionUsage` at all if it stays zero).
 
 ## 11. Ignored tokenizer construction errors (Low)
+
+**Status: fixed in `72a2d67`.** `init()` uses the new `models.DefaultTokenizer()`, which degrades to a `byteTokenizer` (counts bytes, truncates on a rune boundary) when no codec loads; `NewHTTPTokenizer` does the same through a `newLocalTokenizer` test seam. `TestTokenizerDegradesWhenCodecFailsToLoad` forces a codec load failure and asserts counting, truncation, and the HTTP tokenizer's local fallback all still work.
 
 **Location:** `pkg/agent/tools/limits/tokenizer.go:15-18`, `pkg/agent/models/tokenizer.go:78-87`.
 
@@ -356,23 +375,25 @@ Both discard the error. `NewLocalTokenizer` returns `(*LocalTokenizer, error)`; 
 
 ## Test gaps (each with the finding it pins)
 
-| Gap | Finding |
-| --- | --- |
-| No test constructs an ADK callback/tool context; all session tests use `testAgentContext` | 1, 2 |
-| No test for `CheckSession` on a session that already contains the current user event | 3 |
-| No test for tool guidance absent from a turn/event notice when no scope guidance is set | 4 |
-| `TestNilTokenizerBypassesOutputLimits` does not call `GuardToolResult` | 5 |
-| No test that a truncated built-in response still decodes into its declared results type | 6 |
-| No test asserting the second tool result after a truncated one | 7 |
-| No test that `provider: "http"` changes any limit decision | 8 |
-| No test naming an MCP tool in a selector | 9 |
+| Gap | Finding | Status |
+| --- | --- | --- |
+| No test constructs an ADK callback/tool context; all session tests use `testAgentContext` | 1, 2 | open |
+| No test for `CheckSession` on a session that already contains the current user event | 3 | closed `cb5c90b` — `TestCheckSessionCountsCurrentUserEventOnce` |
+| No test for tool guidance absent from a turn/event notice when no scope guidance is set | 4 | open |
+| `TestNilTokenizerBypassesOutputLimits` does not call `GuardToolResult` | 5 | closed `72a2d67` — the test now calls it |
+| No test that a truncated built-in response still decodes into its declared results type | 6 | open |
+| No test asserting the second tool result after a truncated one | 7 | closed `72a2d67` — `TestTruncatedResultChargesKeptTokens` |
+| No test that `provider: "http"` changes any limit decision | 8 | closed `72a2d67` — `TestHTTPTokenizerCountsToolResults` |
+| No test naming an MCP tool in a selector | 9 | open (skipped — no MCP yet) |
+| No test that the usage scan stays outside the policy mutex | 10 | closed `72a2d67` — `TestGuardToolResultScansSessionOutsidePolicyLock` |
+| No test for tokenizer construction when codec loading fails | 11 | closed `72a2d67` — `TestTokenizerDegradesWhenCodecFailsToLoad` |
 
 ## Priority
 
-1. **Findings 1 and 2** — inject a session fetcher (mirroring `agents/context.go:103`), add the wrapped-context helper and tests. Without this, session/turn limits do nothing.
-2. **Finding 3** — fix the `turns+1` count in the same change as 1, with a test.
-3. **Finding 4** — scope the guidance lookup; extend `TestEventToolResultGuidance`.
-4. **Finding 5** — guard `GuardToolResult` for nil tokens; extend the nil-tokenizer test.
-5. **Finding 6** — truncate per item inside the declared shape; add a decode test.
-6. **Findings 7 and 8** — decide the charge rule and the HTTP provider's fate.
-7. Findings 9–11 as they fit.
+1. **Findings 1 and 2** — inject a session fetcher (mirroring `agents/context.go:103`), add the wrapped-context helper and tests. Without this, session/turn limits do nothing. **Open.**
+2. **Finding 3** — done in `cb5c90b`.
+3. **Finding 4** — scope the guidance lookup; extend `TestEventToolResultGuidance`. **Open.**
+4. **Finding 5** — done in `72a2d67`.
+5. **Finding 6** — truncate per item inside the declared shape; add a decode test. **Open.**
+6. **Findings 7 and 8** — done in `72a2d67` (charge `Kept`; wire `CountTokens` with a local fallback).
+7. **Findings 10 and 11** — done in `72a2d67`. **Finding 9** skipped: MCP and other external toolsets are not in use yet.
