@@ -46,41 +46,40 @@ Agent: {
 }
 
 #TurnLimits: {
-	maxSteps?: int // upper limit on (message part, thining part, tool call/resp pairs (count as one))
+	maxSteps?: int // message part, thinking part, or tool call/response pair
 }
 
 #UnitLimits: {
 	// 0 means no limit
-  maxOutputTokens?: int
-  maxBatchSize?: int
-  maxToolCalls?: int // call/resp pairs (counted as one)
+	maxOutputTokens?: int
+	maxBatchSize?:    int
+	maxToolCalls?:    int // call/resp pairs (counted as one)
 }
 
-
-// pseudo CUE/idea
 #Limits: {
+	guidance?: string
 
-  session: {
+	session: {
 		// max session limits
-    limits: #SessionLimits & #TurnLimits & #UnitLimits
+		limits: #SessionLimits & #TurnLimits & #UnitLimits
 
 		// per-turn limits
 		turn: #TurnLimits & #UnitLimits
 
 		// per-event limits (message,thinking,toolcall)
 		event: #UnitLimits
-  }
+	}
 
 	// tool limits
-  tools: {
+	tools: {
 		// per-tool limits (default/fallback/set-all)
 		limits: #UnitLimits
 
-    [string]~(tool,_): {
+		[string]~(tool,_): {
 			// per-tool limits (by matching patterns like permissions)
 			limits: #UnitLimits
-    }
-  }
+		}
+	}
 }
 
 #PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"

@@ -20,12 +20,14 @@ type ExecRequest struct {
 	Script string `json:"script"`
 }
 type ExecResult struct {
-	Index    int    `json:"index"`
-	ExitCode int    `json:"exitCode"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	Status   string `json:"status"`
-	Error    string `json:"error,omitempty"`
+	Index     int    `json:"index"`
+	ExitCode  int    `json:"exitCode"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 type ExecArgs struct {
 	Requests       []ExecRequest `json:"requests"`
@@ -73,7 +75,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
-func execResultsFromResponse(name string, resp environ.ExecBatchResponse) ExecResults {
+func execResultsFromResponse(ctx agent.Context, name string, resp environ.ExecBatchResponse) ExecResults {
 	results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 	for i, result := range resp.Results {
 		status := result.Status
@@ -84,11 +86,12 @@ func execResultsFromResponse(name string, resp environ.ExecBatchResponse) ExecRe
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
-		if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
-			results.Results[i].Stdout = ""
+		limited := limits.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
+		if limited.Notice != "" {
+			results.Results[i].Stdout = limited.Content
 			results.Results[i].Stderr = ""
-			results.Results[i].Status = environ.StatusError
-			results.Results[i].Error = err.Error()
+			results.Results[i].Truncated = true
+			results.Results[i].Note = limited.Notice
 		}
 	}
 	return results
@@ -103,7 +106,7 @@ type batchRunner func(context.Context, string, []string, func(int, string)) (env
 
 func execWithRunner(name, description string, policy *permissions.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -141,7 +144,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 			for i, d := range denied {
 				paths[i] = d.Resource
 			}
-			results := execResultsFromResponse(name, resp)
+			results := execResultsFromResponse(ctx, name, resp)
 			results.Status = environ.StatusError
 			results.Error = permissions.Denial(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))["error"].(string)
 			return results, nil
@@ -149,7 +152,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
 			return ExecResults{}, err
 		}
-		return execResultsFromResponse(name, resp), nil
+		return execResultsFromResponse(ctx, name, resp), nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	tiktoken "github.com/tiktoken-go/tokenizer"
 )
 
 // Tokenizer counts text with the tokenizer belonging to the selected model.
@@ -15,7 +18,58 @@ type Tokenizer interface {
 	CountTokens(context.Context, string) (int, error)
 }
 
+type Truncator interface {
+	Tokenizer
+	Truncate(context.Context, string, int) (string, int, int, error)
+}
+
+// LocalTokenizer uses an embedded codec and makes no network requests.
+type LocalTokenizer struct {
+	Codec tiktoken.Codec
+}
+
+func NewLocalTokenizer(modelName, encoding string) (*LocalTokenizer, error) {
+	var codec tiktoken.Codec
+	var err error
+	if modelName != "" {
+		codec, err = tiktoken.ForModel(tiktoken.Model(modelName))
+		if err != nil && !errors.Is(err, tiktoken.ErrModelNotSupported) {
+			return nil, err
+		}
+	}
+	if codec == nil {
+		if encoding == "" {
+			encoding = "o200k_base"
+		}
+		codec, err = tiktoken.Get(tiktoken.Encoding(encoding))
+		if err != nil {
+			return nil, err
+		}
+	}
+	return &LocalTokenizer{Codec: codec}, nil
+}
+
+func (t *LocalTokenizer) CountTokens(_ context.Context, text string) (int, error) {
+	return t.Codec.Count(text)
+}
+
+func (t *LocalTokenizer) Truncate(_ context.Context, text string, max int) (string, int, int, error) {
+	ids, _, err := t.Codec.Encode(text)
+	if err != nil {
+		return "", 0, 0, err
+	}
+	original := len(ids)
+	if max <= 0 || original <= max {
+		return text, original, original, nil
+	}
+	truncated, err := t.Codec.Decode(ids[:max])
+	return truncated, max, original, err
+}
+
+// HTTPTokenizer can count remotely. Prefix truncation uses a local codec so
+// tool output handling does not require repeated network round trips.
 type HTTPTokenizer struct {
+	local   *LocalTokenizer
 	model   string
 	baseURL string
 	client  *http.Client
@@ -24,11 +78,17 @@ type HTTPTokenizer struct {
 func NewHTTPTokenizer(modelName, baseURL string, headers HeaderConfig) *HTTPTokenizer {
 	client := &http.Client{Transport: middlewareTransport{config: headers, base: http.DefaultTransport}}
 	client.Timeout = 30 * time.Second
+	local, _ := NewLocalTokenizer(modelName, "o200k_base")
 	return &HTTPTokenizer{
+		local:   local,
 		model:   modelName,
 		baseURL: strings.TrimSuffix(strings.TrimRight(baseURL, "/"), "/v1"),
 		client:  client,
 	}
+}
+
+func (t *HTTPTokenizer) Truncate(ctx context.Context, text string, max int) (string, int, int, error) {
+	return t.local.Truncate(ctx, text, max)
 }
 
 // CountTokens uses the provider's /tokenize endpoint. Special tokens are disabled for

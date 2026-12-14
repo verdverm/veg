@@ -39,10 +39,17 @@ func (s *testState) All() iter.Seq2[string, any] {
 
 type testCtx struct {
 	*agent.ContextMock
-	state *testState
-	ctx   context.Context
+	state        *testState
+	ctx          context.Context
+	invocationID string
 }
 
+func (c *testCtx) InvocationID() string {
+	if c.invocationID != "" {
+		return c.invocationID
+	}
+	return "test-invocation"
+}
 func (c *testCtx) State() session.State   { return c.state }
 func (c *testCtx) FunctionCallID() string { return "call" }
 func (c *testCtx) Deadline() (time.Time, bool) {
@@ -241,13 +248,19 @@ func TestFilteredExecDefaultTimeout(t *testing.T) {
 	}
 }
 
-func TestExecOutputLimitWithholdsBothStreams(t *testing.T) {
-	previous := limits.Get()
-	limits.Configure(config.ToolLimits{OutputLimits: map[string]int{"exec": 4}})
-	defer limits.Configure(previous)
-	got := execResultsFromResponse("exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "abc", Stderr: "def"}}})
+func TestExecOutputLimitTruncatesStreams(t *testing.T) {
+	ctx := &testCtx{ContextMock: &agent.ContextMock{}, invocationID: "exec-output-test"}
+	cfg := config.DefaultLimits()
+	max := 1
+	cfg.Tools.Limits.MaxOutputTokens = &max
+	policy, err := limits.Compile(cfg, limits.Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy.BeginInvocation(ctx)
+	got := execResultsFromResponse(ctx, "exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "one two three four five six seven eight nine ten", Stderr: "eleven twelve thirteen fourteen fifteen sixteen"}}})
 	item := got.Results[0]
-	if item.Stdout != "" || item.Stderr != "" || item.Status != environ.StatusError || !strings.Contains(item.Error, "limit exceeded") {
+	if item.Stdout == "" || item.Stderr != "" || !item.Truncated || !strings.Contains(item.Note, "limit exceeded") {
 		t.Fatalf("result = %+v", item)
 	}
 }

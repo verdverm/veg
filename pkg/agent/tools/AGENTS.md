@@ -69,10 +69,10 @@ Simple arithmetic tools for demonstration/testing.
 Shared guardrail used by the tools and the agent callbacks.
 
 - **Implementation**: `limits/limits.go`
-- Resolves `config.ToolLimits` (built-in defaults, `.veg/limits.cue`, per-agent `limits`) and tracks per-invocation counters.
-- `CheckBatch` / `CheckItemOutput` bound a tool's own requests array and per-request output; a limit-exceeded result returns no content, only a guidance error.
-- `LimitToolCalls` (after-model callback) drops excess tool calls from a single model message before any of them run.
-- `GuardBatchArgs` / `GuardToolResult` (before/after-tool callbacks) apply the same bounds to tools that do not check themselves.
+- Resolves nested `config.Limits` per agent and stores immutable policies per invocation.
+- `CheckBatch` / `LimitItemOutput` bound request arrays and return token-limited output prefixes with truncation metadata and composed guidance.
+- Event, turn, and session callbacks enforce message/tool-call/work budgets; durable events provide session-wide usage accounting.
+- `GuardToolCall` rejects excess calls before side effects; `GuardBatchArgs` / `GuardToolResult` cover built-in and external tools.
 
 ### Permissions (`permissions/`)
 Permissions use selector maps containing ordered `[pattern, effect]` pairs to authorize `fs_*` and `exec`. Selector precedence is `*`, `fs_*`, `fs_ro`/`fs_rw`, then the exact tool; later rules override earlier rules at the same filesystem specificity, while strict denies win within that tier. Only selectors with patterns for a tool restrict it, so configuring `exec` never touches filesystem tools and `features` alone arms no pattern policy. `fs_ro` covers `fs_read`, `fs_list`, `fs_glob`, and `fs_grep`; `fs_rw` covers `fs_write`, `fs_edit`, and `fs_del`. Effects are `allow`, `deny-strict` (alias `deny`), and `deny-filter`; `ask` is not supported. An empty policy preserves allow-all behavior, while a tool that does have applicable patterns denies unmatched resources.

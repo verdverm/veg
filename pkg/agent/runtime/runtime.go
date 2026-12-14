@@ -24,6 +24,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
@@ -421,12 +422,19 @@ func (r *Runtime) BackfillAgentic() error {
 			cfg.Permissions = p
 
 		case "limits":
-			var l agentconfig.ToolLimits
+			var l agentconfig.Limits
 			err := a.Value.Decode(&l)
 			if err != nil {
 				return err
 			}
-			cfg.Limits = agentconfig.MergeToolLimits(cfg.Limits, l)
+			cfg.Limits = agentconfig.MergeLimits(cfg.Limits, l)
+
+		case "tokenizer":
+			var t agentconfig.TokenizerConfig
+			if err := a.Value.Decode(&t); err != nil {
+				return err
+			}
+			cfg.Tokenizer = t
 
 		case "embed":
 			switch a.Value.IncompleteKind() {
@@ -455,6 +463,13 @@ func (r *Runtime) BackfillAgentic() error {
 	// limits.Configure(cfg.Limits)
 	if err := r.initModels(); err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
+	}
+	resolved := make(map[string]agentconfig.Model, len(cfg.Models))
+	for name, m := range cfg.Models {
+		resolved[name] = agents.ResolveModel(cfg.Defaults, cfg.Providers, m)
+	}
+	if err := limits.ConfigureTokenizer(cfg.Tokenizer, resolved); err != nil {
+		return err
 	}
 
 	// rich per-model metadata (context window, pricing, thinking levels)

@@ -174,7 +174,10 @@ func buildAgentWithPrompt(
 	if err != nil {
 		return nil, fmt.Errorf("while compiling permissions for %q: %w", agt.Name, err)
 	}
-	limits.Configure(config.MergeToolLimits(cfg.Limits, agt.Limits))
+	limitsPolicy, err := limits.Compile(config.ResolveLimits(cfg.Limits, agt.Limits), limits.Tokenizer())
+	if err != nil {
+		return nil, fmt.Errorf("while compiling limits for %q: %w", agt.Name, err)
+	}
 	c := llmagent.Config{
 		Name:        agt.Name,
 		Model:       mdl,
@@ -199,7 +202,7 @@ func buildAgentWithPrompt(
 	}
 	c.Toolsets = append(c.Toolsets, mcp...)
 
-	addCallbacks(cfg, agt, environMDs, sess, policy, &c)
+	addCallbacks(cfg, agt, environMDs, sess, policy, limitsPolicy, &c)
 	for _, sa := range agt.SubAgents {
 		if subagent, found := strings.CutPrefix(sa, "@"); found {
 			A, aerr := BuildAgent(cfg, subagent, "default", models, environMDs)
@@ -313,7 +316,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 	return ts, nil
 }
 
-func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, policy *permissions.Policy, c *llmagent.Config) {
+func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, policy *permissions.Policy, limitPolicy *limits.Policy, c *llmagent.Config) {
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
 		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
@@ -325,7 +328,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeAgentCallbacks = []agent.BeforeAgentCallback{
 		func(ctx agent.Context) (*genai.Content, error) {
-			// fmt.Printf("\nBAC.%s\n", ctx.AgentName())
+			limitPolicy.BeginInvocation(ctx)
+			if err := limitPolicy.CheckSession(ctx); err != nil {
+				return genai.NewContentFromText(err.Error(), genai.RoleModel), nil
+			}
 			return nil, nil
 		},
 	}
@@ -363,7 +369,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			// Batch tools are bounded generically, so a tool that forgets to
 			// check its own requests array cannot be handed an oversized one.
-			return limits.GuardBatchArgs(t.Name(), args), nil
+			if result := limitPolicy.GuardToolCall(ctx, t.Name()); result != nil {
+				return result, nil
+			}
+			return limitPolicy.GuardBatchArgs(ctx, t.Name(), args), nil
 		},
 	}
 
@@ -379,7 +388,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			policy.MergeFilteredResults(t.Name(), args, result)
 			// Bounding the whole result is the last chance to keep oversized
 			// output out of the context, since tools report their own items.
-			return limits.GuardToolResult(ctx.InvocationID(), result), nil
+			return limitPolicy.GuardToolResult(ctx, t.Name(), result), nil
 		},
 	}
 
@@ -390,7 +399,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			// Drop excess tool calls before the flow runs any of them, so they
 			// neither execute nor land in the session history.
-			return limits.LimitToolCalls(res), nil
+			return limitPolicy.GuardModelResponse(ctx, res), nil
 		},
 	}
 

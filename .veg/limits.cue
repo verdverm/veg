@@ -1,39 +1,34 @@
 package config
 
-// Tool output limits for the coding agents. These layer over the built-in
-// defaults in pkg/agent/config.DefaultToolLimits; a negative value disables
-// that limit. Agents may override any of these under agents.<name>.limits.
-//
-// The @agentic tag lets the agentic-node loader pick this up as well as the
-// whole-package decode.
+// Tool output and session work limits. Zero explicitly disables a limit;
+// omission inherits defaults. Agent-level limits replace this project policy.
 limits: {
 	@agentic(limits)
-
-	// tool calls allowed in a single model message; the excess are dropped
-	maxToolCalls: 10
-
-	// requests allowed in one call to any batch tool (fs_*, exec)
-	maxBatchRequests: 10
-
-	// output of a single request, unless overridden in outputLimits
-	maxOutputBytes: 100000 // needs to change to tokens
-
-	// total tool output allowed in one invocation before results are withheld
-	maxTurnOutputBytes: 500000 // needs to change to tokens
-
-	// whole-file reads (no startLine/endLine) allowed in one invocation
-	maxReadsPerTurn: -1
-	// we don't really want to limit read count
-
-	// TODO: calls: { ... }
-
-	// TODO: remove "Limits" suffix
-	outputLimits: { // needs to change to tokens, move dedicated fields here, so all token output limits are nested
-		fs_read: 20000
-		exec:    20000
+	session: {
+		limits: {}
+		turn: {
+			maxSteps:        100
+			maxOutputTokens: 125000
+		}
+		event: {
+			maxToolCalls: 10
+		}
 	}
-
-	// guidance appended to every limit-exceeded notice. Leave unset to use the
-	// built-in message telling the agent to reply with a more targeted request.
+	tools: {
+		limits: {
+			maxOutputTokens: 25000
+			maxBatchSize:    10
+		}
+		fs_read: limits: maxOutputTokens: 5000
+		exec: limits: maxOutputTokens:    5000
+	}
 	// guidance: "be more targeted"
+}
+
+// One tokenizer for all agents and models. "http" may be selected with
+// tokenizer.http.model naming a configured model whose endpoint/auth is used.
+tokenizer: {
+	@agentic(tokenizer)
+	provider: "local"
+	local: encoding: "o200k_base"
 }

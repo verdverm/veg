@@ -57,8 +57,10 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	// Injection is a batch of whole-file reads of its own, so it is bounded by
 	// the batch limit and the per-turn output budget. Excess files are simply
 	// not injected; the model never learns of them.
-	if err := limits.CheckBatch("context_injection", len(paths)); err != nil {
-		paths = paths[:limits.Get().MaxBatchRequests]
+	policy := limits.PolicyFor(ctx)
+	maxBatch := policy.BatchSize(ctx, "context_injection")
+	if maxBatch > 0 && len(paths) > maxBatch {
+		paths = paths[:maxBatch]
 	}
 	if len(paths) == 0 {
 		return nil
@@ -73,11 +75,7 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
 	}
-	size, err := json.Marshal(responseMap)
-	if err != nil {
-		return fmt.Errorf("while sizing project context response: %w", err)
-	}
-	if err := limits.RecordOutput(ctx.InvocationID(), len(size)); err != nil {
+	if !policy.ChargeResult(ctx, "fs_read", responseMap) {
 		return nil
 	}
 

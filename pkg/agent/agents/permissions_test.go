@@ -2,6 +2,7 @@ package agents
 
 import (
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -20,7 +21,8 @@ func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env*", Effect: config.PermissionDenyFilter}}},
 	}, nil)
 	c := &llmagent.Config{}
-	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, p, c)
+	limitPolicy, _ := limits.Compile(config.DefaultLimits(), limits.Tokenizer())
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, p, limitPolicy, c)
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
 	before, err := c.BeforeToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args)
 	if err != nil || before != nil {

@@ -1,0 +1,12 @@
+package filesys
+
+import (
+	"google.golang.org/adk/v2/agent"
+
+	"github.com/verdverm/veg/pkg/agent/tools/limits"
+)
+
+func boundedOutput(ctx agent.Context, tool, output string) (string, bool, string) {
+	limited := limits.LimitItemOutput(ctx, tool, output)
+	return limited.Content, limited.Notice != "", limited.Notice
+}

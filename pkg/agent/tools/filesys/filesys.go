@@ -137,14 +137,13 @@ type EditRequest struct {
 }
 
 type EditResult struct {
-	Index   int    `json:"index"`
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Status  string `json:"status"`
-	Error   string `json:"error,omitempty"`
-	// Note explains why content was omitted when it exceeded the limit. The
-	// edit itself still succeeded, so status stays ok.
-	Note string `json:"note,omitempty"`
+	Index     int    `json:"index"`
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 
 type EditArgs struct {
@@ -203,18 +202,17 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 }
 
 // ReadFiles executes ordered reads against the session's current environment.
-// Whole-file reads (no line range) count against the per-turn read budget.
 func ReadFiles(ctx agent.Context, toolName string, requests []ReadRequest) ReadResults {
-	return readFiles(ctx, toolName, requests, true)
+	return readFiles(ctx, toolName, requests)
 }
 
-// ReadFilesForContext is ReadFiles without the per-turn whole-file-read budget.
-// It is for veg's own context injection, which is not a model mistake.
+// ReadFilesForContext uses the same token-bounded output behavior for veg's
+// internal context injection.
 func ReadFilesForContext(ctx agent.Context, toolName string, requests []ReadRequest) ReadResults {
-	return readFiles(ctx, toolName, requests, false)
+	return readFiles(ctx, toolName, requests)
 }
 
-func readFiles(ctx agent.Context, toolName string, requests []ReadRequest, countFullReads bool) ReadResults {
+func readFiles(ctx agent.Context, toolName string, requests []ReadRequest) ReadResults {
 	results := ReadResults{Results: make([]ReadResult, len(requests))}
 	currUri, err := getAndCheckCurrEnv(ctx)
 	for i, request := range requests {
@@ -224,38 +222,25 @@ func readFiles(ctx agent.Context, toolName string, requests []ReadRequest, count
 			results.Results[i].Error = err.Error()
 			continue
 		}
-		// A read with no line range pulls the whole file. Bounding those, plus
-		// the per-item and per-turn output checks below, is what keeps a glob
-		// followed by reads from flooding the context.
-		if countFullReads && request.StartLine == 0 && request.EndLine == 0 {
-			if err := limits.NoteFullRead(ctx.InvocationID(), request.Path); err != nil {
-				results.Results[i].Status = "error"
-				results.Results[i].Error = err.Error()
-				continue
-			}
-		}
 		content, readErr := environ.Client().ReadFileRange(currUri, request.Path, request.StartLine, request.EndLine)
 		if readErr != nil {
 			results.Results[i].Status = "error"
 			results.Results[i].Error = readErr.Error()
 			continue
 		}
-		if err := limits.CheckItemOutput(toolName, content.Content); err != nil {
-			results.Results[i].Status = "error"
-			results.Results[i].Error = err.Error()
-			continue
-		}
-		results.Results[i].Content = content.Content
+		bounded, truncated, note := boundedOutput(ctx, toolName, content.Content)
+		results.Results[i].Content = bounded
+		results.Results[i].Error = note
 		results.Results[i].StartLine = content.StartLine
 		results.Results[i].EndLine = content.EndLine
-		results.Results[i].Truncated = content.Truncated
+		results.Results[i].Truncated = content.Truncated || truncated
 	}
 	return results
 }
 
 func FilesysRead(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ReadArgs) (ReadResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return ReadResults{}, err
 		}
 		return ReadFiles(ctx, name, input.Requests), nil
@@ -268,7 +253,7 @@ func FilesysRead(name, description string) (tool.Tool, error) {
 
 func FilesysList(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ListArgs) (ListResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return ListResults{}, err
 		}
 		results := ListResults{Results: make([]ListResult, len(input.Requests))}
@@ -306,12 +291,9 @@ func FilesysList(name, description string, policy *permissions.Policy) (tool.Too
 			if len(denied) > 0 {
 				results.Results[i].Error = fmt.Sprintf("permission filtered %d entries", len(denied))
 			}
-			if err := limits.CheckItemOutput(name, output.String()); err != nil {
-				results.Results[i].Status = "error"
-				results.Results[i].Error = err.Error()
-				continue
-			}
-			results.Results[i].Output = output.String()
+			bounded, _, note := boundedOutput(ctx, name, output.String())
+			results.Results[i].Output = bounded
+			results.Results[i].Error = note
 		}
 		return results, nil
 	}
@@ -323,7 +305,7 @@ func FilesysList(name, description string, policy *permissions.Policy) (tool.Too
 
 func FilesysGlob(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GlobArgs) (GlobResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return GlobResults{}, err
 		}
 		results := GlobResults{Results: make([]GlobResult, len(input.Requests))}
@@ -359,12 +341,9 @@ func FilesysGlob(name, description string, policy *permissions.Policy) (tool.Too
 			if len(matches) > 0 {
 				output += "\n"
 			}
-			if err := limits.CheckItemOutput(name, output); err != nil {
-				results.Results[i].Status = "error"
-				results.Results[i].Error = err.Error()
-				continue
-			}
-			results.Results[i].Output = output
+			bounded, _, note := boundedOutput(ctx, name, output)
+			results.Results[i].Output = bounded
+			results.Results[i].Error = note
 		}
 		return results, nil
 	}
@@ -376,7 +355,7 @@ func FilesysGlob(name, description string, policy *permissions.Policy) (tool.Too
 
 func FilesysGrep(name, description string, policy *permissions.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GrepArgs) (GrepResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return GrepResults{}, err
 		}
 		results := GrepResults{Results: make([]GrepResult, len(input.Requests))}
@@ -418,12 +397,9 @@ func FilesysGrep(name, description string, policy *permissions.Policy) (tool.Too
 			if deniedCount > 0 {
 				results.Results[i].Error = fmt.Sprintf("permission filtered %d matches", deniedCount)
 			}
-			if err := limits.CheckItemOutput(name, output.String()); err != nil {
-				results.Results[i].Status = "error"
-				results.Results[i].Error = err.Error()
-				continue
-			}
-			results.Results[i].Output = output.String()
+			bounded, _, note := boundedOutput(ctx, name, output.String())
+			results.Results[i].Output = bounded
+			results.Results[i].Error = note
 		}
 		return results, nil
 	}
@@ -435,7 +411,7 @@ func FilesysGrep(name, description string, policy *permissions.Policy) (tool.Too
 
 func FilesysEdit(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input EditArgs) (EditResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return EditResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -456,10 +432,10 @@ func FilesysEdit(name, description string) (tool.Tool, error) {
 		results := EditResults{Results: make([]EditResult, len(input.Requests))}
 		for i, request := range input.Requests {
 			results.Results[i] = EditResult{Index: i, Path: request.Path, Content: contents[i], Status: "ok"}
-			if err := limits.CheckItemOutput(name, contents[i]); err != nil {
-				results.Results[i].Content = ""
-				results.Results[i].Note = err.Error()
-			}
+			bounded, truncated, note := boundedOutput(ctx, name, contents[i])
+			results.Results[i].Content = bounded
+			results.Results[i].Truncated = truncated
+			results.Results[i].Note = note
 		}
 		return results, nil
 	}
@@ -471,7 +447,7 @@ func FilesysEdit(name, description string) (tool.Tool, error) {
 
 func FilesysWrite(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input WriteArgs) (WriteResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return WriteResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -571,7 +547,7 @@ func FilesysCopy(name, description string) (tool.Tool, error) {
 
 func FilesysDel(name, description string) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input DeleteArgs) (DeleteResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := limits.CheckBatch(ctx, name, len(input.Requests)); err != nil {
 			return DeleteResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
