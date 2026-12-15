@@ -52,21 +52,23 @@ agents: coding: {
 		// "@coding_context_provider",
 	]
 
-	// permissions: {
-	// 	exec: {
-	// 		features: {
-	// 			allowHeredocs: false
-	// 			allowEvaluation: false
-	// 			allowBackground: false
-	// 			allowSubshells: false
-	// 			allowOutputRedirects: false
-	// 			allowCommandSubstitution: false
-	// 			allowProcessSubstitution: false
+	// policy: agentic.#Policy & {
+	// 	permissions: {
+	// 		exec: {
+	// 			features: {
+	// 				allowHeredocs: false
+	// 				allowEvaluation: false
+	// 				allowBackground: false
+	// 				allowSubshells: false
+	// 				allowOutputRedirects: false
+	// 				allowCommandSubstitution: false
+	// 				allowProcessSubstitution: false
+	// 			}
+	// 			// patterns: [
+	// 			// 	"^rg ": "deny"
+	// 			// 	"^sed ": "deny"
+	// 			// ]
 	// 		}
-	// 		// patterns: [
-	// 		// 	"^rg ": "deny"
-	// 		// 	"^sed ": "deny"
-	// 		// ]
 	// 	}
 	// }
 }

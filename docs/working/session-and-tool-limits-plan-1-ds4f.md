@@ -114,7 +114,7 @@ A `-1` limit means unlimited; `nil` inherits a default. Guidance is a free-text 
 
 `event` is the wrong word for this scope: in ADK (and this document), an *event* is a single persisted record — a user message, a model response, a tool result. The scope means one model round trip, which ADK calls a **step** (`Flow.runOneStep`). It is renamed `step` when the schema is reshaped for the consolidation in §5.1. The word "step" is reserved for this meaning throughout: the old `maxSteps` that counted message parts and call/response pairs goes away, and `maxSteps` on `turn`/`session` counts model round trips instead — no overloaded terms.
 
-In CUE, small groups of shared fields are composed by embedding and mixins rather than by funneling everything into one `#UnitLimits`-style definition. Each scope declares the fields that make sense for it and embeds a small reusable group (e.g. an output-size group or a batch group) where fields genuinely repeat.
+Each scope is a closed `#definition` with the fields that make sense for it. Shared field groups cannot be factored into a smaller `#definition` and embedded: in CUE a definition is a closed struct, so anything embedding one becomes closed to concrete values. The scope's fields are therefore written out directly; plain (non-`#`) structs would stay open but would leak regular fields into the package.
 
 ### 2.5 What permissions are
 
@@ -245,7 +245,7 @@ Limits and permissions are consolidated into one package, **`pkg/agent/policy`**
 
 The configuration shape is decided: **Shape A**, one `policy` config block with peer groups for `limits`, `permissions`, `guidance`, and `trim`. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the groups separately authored reflects that difference, while still compiling and checking them together as one policy. Guidance is a peer because it already is one today (`config.Config.Guidance` and the per-agent `guidance?` sit beside `limits` and `permissions` with the same project-default / agent-replace shape). Trim is a peer because it says *how* to cut when a limit is hit, not *how much* is allowed. The tokenizer is **not** in `policy`: it is runtime-wide (top-level `tokenizer` block, one per runtime), not per agent, and is passed into `Compile`.
 
-**Shape A — one policy config, four peer groups.** Two blocks follow: the schema definitions in `schemas/agentic/policy.cue`, and what a user writes in `.veg/policy.cue`. Field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
+**Shape A — one policy config, four peer groups.** Two blocks follow: the schema definitions in `schemas/agentic/policy.cue`, and what a user writes in `.veg/policy.cue`. Field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Each scope spells out the fields that make sense for it; there are no shared `#definition` mixins, because CUE definitions are closed structs and anything embedding one becomes closed to concrete values.
 
 **1) Schema definitions — `schemas/agentic/policy.cue`**
 
@@ -266,39 +266,35 @@ package agentic
 
 // --- limits: per-scope caps; -1 = unlimited, omitted = default ------------
 
-// Mixins: small reusable groups, embedded where fields genuinely repeat.
-#OutputLimit: { maxOutputTokens?: int & >=-1 }
-#BatchLimit:  { maxBatchSize?:    int & >=-1 }
-#CallLimit:   { maxToolCalls?:    int & >=-1 } // call/response pairs, counted as one
-
 #Limits: {
     // session, turn, step, tools - biggest scope to smallest
 
     session: {
-        #OutputLimit
-        #BatchLimit
-        #CallLimit
-        maxSteps?: int & >=-1 // model round trips in the whole session
-        maxTurns?: int & >=-1 // user/assistant pairs
+        maxOutputTokens?: int & >=-1
+        maxBatchSize?:    int & >=-1
+        maxToolCalls?:    int & >=-1 // call/response pairs, counted as one
+        maxSteps?:        int & >=-1 // model round trips in the whole session
+        maxTurns?:        int & >=-1 // user/assistant pairs
     }
 
     turn: {
-        #OutputLimit
-        #BatchLimit
-        #CallLimit
-        maxSteps?: int & >=-1 // model round trips in one invocation
+        maxOutputTokens?: int & >=-1
+        maxBatchSize?:    int & >=-1
+        maxToolCalls?:    int & >=-1
+        maxSteps?:        int & >=-1 // model round trips in one invocation
     }
 
     step: {
         // one model round trip (replaces the old `event` scope)
-        #OutputLimit          // max size of one response part
-        #CallLimit            // tool calls one response may request (parallel calls)
+        maxOutputTokens?: int & >=-1 // max size of one response part
+        maxToolCalls?:    int & >=-1 // tool calls one response may request (parallel calls)
     }
 
     tools: {
-        #OutputLimit          // per tool call / batch element
-        #BatchLimit
-        #CallLimit
+        // per tool call / batch element
+        maxOutputTokens?: int & >=-1
+        maxBatchSize?:    int & >=-1
+        maxToolCalls?:    int & >=-1
 
         "*"?:      #ToolLimitRule
         "fs_*"?:   #ToolLimitRule
@@ -315,7 +311,12 @@ package agentic
     }
 }
 
-#ToolLimitRule: #Limits.tools   // same fields as the tools defaults
+#ToolLimitRule: {
+    // per-tool limits (by matching selectors like permissions)
+    maxOutputTokens?: int & >=-1
+    maxBatchSize?:    int & >=-1
+    maxToolCalls?:    int & >=-1
+}
 
 // --- guidance: same scope tree, free-text per limit ------------------------
 
@@ -390,7 +391,7 @@ package agentic
 }
 ```
 
-This is a partial schema: the `#ShellFeatures` and `#Tokenizer` definitions are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits` and `#SessionLimits`/`#TurnLimits` are replaced by the small mixins above.
+This is a partial schema: the `#ShellFeatures` and `#Tokenizer` definitions are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits`, `#SessionLimits`, and `#TurnLimits` are removed and each scope declares its own fields.
 
 **2) User config — `.veg/policy.cue`**
 
@@ -530,7 +531,7 @@ The cumulative checks become plain comparisons over supplied numbers. Usage is a
 // Usage is a snapshot of accumulated activity, supplied by whoever owns
 // accounting. Checks read it; they never produce or mutate it. The sketch is
 // illustrative: keep per-scope usage groups small and composed rather than one
-// fat struct (the same preference as the CUE mixins in §2.4).
+// fat struct (the same preference as the scoped schema fields in §2.4).
 type Usage struct {
     Turns        int
     Steps        int
@@ -735,7 +736,7 @@ Every question this plan was opened with has been answered. They are recorded he
 - **One pass, CUE first.** The CUE schema reshape happens in this same pass, as the foundation everything else builds on (§7).
 - **The outcome owner is the `AppendEvent` boundary.** It is where decisions about what to keep or discard are made, where persistence happens, and where the canonical truth the client eventually sees is settled (§5.6).
 - **Limit intent is per-scope, not cross-scope budgets.** A limit is a per-* cap whose scope names what is counted together; there is no subtracting one measurement from another. Individual tools are bounded per call and per batch element; turn/message scopes bound the aggregate mass that goes back to the model (§2.4, §5.5).
-- **The config is `policy` with plural groups.** `policy: { limits: {...}, permissions: {...} }` — only the top-level block is singular; `limits` and `permissions` stay plural, matching the existing config keys. In CUE, shared fields are composed by embedding small mixin groups per scope rather than one catch-all `#UnitLimits`-style definition.
+- **The config is `policy` with plural groups.** `policy: { limits: {...}, permissions: {...}, guidance: {...}, trim: {...} }` — only the top-level block is singular; the groups stay plural, matching the existing config keys. Each scope in the schema spells out its own fields; no `#definition` mixins, since CUE definitions are closed and embedding one closes the scope.
 - **The `event` scope is renamed `step`, and "step" means one model round trip throughout.** In ADK and this document, "event" means a single persisted record (a user message, a model response, a tool result); ADK calls the round trip a step (`Flow.runOneStep`). `maxSteps` on `turn` and `session` counts those round trips; the old part-counting meaning of `maxSteps` is dropped, and `step` is never a field of the step scope itself. The full nesting — session → turn → step → tool call → batch element — is in §2.4.
 - **Turn/session caps are forgiving, enforced by the owner.** Each tool result is bounded by its own per-call/element cap. When an aggregate turn or session cap would be exceeded, the owner trims or stops the accepted event at accept time, accepting brief overage. No subtraction into per-result checks. A future "budget alert" system will build on the owner's usage numbers.
 - **Trimming is configured, not inferred, and inherited like a tree.** Keep the first N tokens or N lines, selectable, configured as a peer of guidance; applied at the tool-element, parallel-response, turn, and session levels, with each level falling back to the level above until the session (§5.5). First pass stays minimal: one `unit` + `first` pair.
@@ -745,4 +746,4 @@ Every question this plan was opened with has been answered. They are recorded he
 - **The package is `pkg/agent/policy`.** It is not under `tools`, because the policy is not just about tools: it governs session, turn, and step limits as well as per-tool rules and permissions. Limits and permissions come from `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` into this one agent-level package (§5.1).
 - **`policy` has four peer groups.** `policy: { limits: {...}, permissions: {...}, guidance: {...}, trim: {...} }` — guidance is a peer because it already is one today (top-level `guidance` plus per-agent `guidance?`, same override shape as limits and permissions); trim is a peer because it is about how to cut, not how much is allowed. The tokenizer stays a top-level, runtime-wide `tokenizer` block (it is not per agent) and is passed into `Compile`.
 - **Field order is consistent.** Wherever the scope tree appears — `limits`, `guidance`, `trim`, config types, compiled structs — the order is `session`, `turn`, `step`, `tools`, biggest scope to smallest.
-- **`Usage` is small and composed, not one fat struct.** The sketch in §5.3 is illustrative; the implementation keeps per-scope usage groups small and composes them rather than funneling everything through one struct, mirroring the CUE mixin approach. Checks take only the numbers they need.
+- **`Usage` is small and composed, not one fat struct.** The sketch in §5.3 is illustrative; the implementation keeps per-scope usage groups small and composes them rather than funneling everything through one struct. Checks take only the numbers they need.
