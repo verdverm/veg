@@ -44,7 +44,7 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		resp, err := run(execCtx, current, []string{script}, nil)
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			if len(resp.Results) > 0 {
-				item := execResultsFromResponse(ctx, pol, name, resp).Results[0]
+				item := execResultsFromResponse(resp).Results[0]
 				item.Index = i
 				item.Status = environ.StatusInterrupted
 				results.Results[i] = item
@@ -62,7 +62,7 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 			emit(i, environ.StatusError)
 			return ExecResults{}, fmt.Errorf("exec runner returned %d results for one request", len(resp.Results))
 		}
-		item := execResultsFromResponse(ctx, pol, name, resp).Results[0]
+		item := execResultsFromResponse(resp).Results[0]
 		item.Index = i
 		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {

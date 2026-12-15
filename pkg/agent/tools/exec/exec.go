@@ -74,7 +74,10 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
-func execResultsFromResponse(ctx agent.Context, pol *policy.Policy, name string, resp environ.ExecBatchResponse) ExecResults {
+// execResultsFromResponse reports what ran and what it emitted. It does not
+// trim: deciding what the model sees belongs to the AfterTool hook, which
+// still has the full result shape and the caller's limits.
+func execResultsFromResponse(resp environ.ExecBatchResponse) ExecResults {
 	results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 	for i, result := range resp.Results {
 		status := result.Status
@@ -85,13 +88,6 @@ func execResultsFromResponse(ctx agent.Context, pol *policy.Policy, name string,
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
-		limited := pol.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
-		if limited.Notice != "" {
-			results.Results[i].Stdout = limited.Content
-			results.Results[i].Stderr = ""
-			results.Results[i].Truncated = true
-			results.Results[i].Note = limited.Notice
-		}
 	}
 	return results
 }
@@ -143,7 +139,7 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 			for i, d := range denied {
 				paths[i] = d.Resource
 			}
-			results := execResultsFromResponse(ctx, pol, name, resp)
+			results := execResultsFromResponse(resp)
 			results.Status = environ.StatusError
 			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
@@ -151,7 +147,7 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
 			return ExecResults{}, err
 		}
-		return execResultsFromResponse(ctx, pol, name, resp), nil
+		return execResultsFromResponse(resp), nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

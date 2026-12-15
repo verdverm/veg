@@ -36,9 +36,12 @@ type ReadResult struct {
 	StartLine int    `json:"startLine,omitempty"`
 	EndLine   int    `json:"endLine,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-	Note      string `json:"note,omitempty"`
+	// TruncatedAtLine is the last line included in Content. When Truncated is
+	// set, the next read resumes at TruncatedAtLine+1.
+	TruncatedAtLine int    `json:"truncatedAtLine,omitempty"`
+	Status          string `json:"status"`
+	Error           string `json:"error,omitempty"`
+	Note            string `json:"note,omitempty"`
 }
 
 type ReadArgs struct {
@@ -47,6 +50,24 @@ type ReadArgs struct {
 
 type ReadResults struct {
 	Results []ReadResult `json:"results"`
+}
+
+// readResultFromRange fills a ReadResult from the raw environment read. The
+// original content is kept; callers higher up decide what the model sees.
+func readResultFromRange(index int, name string, content environ.FileRange) ReadResult {
+	result := ReadResult{
+		Index:     index,
+		Path:      name,
+		Content:   content.Content,
+		StartLine: content.StartLine,
+		EndLine:   content.EndLine,
+		Truncated: content.Truncated,
+		Status:    "ok",
+	}
+	if content.Truncated {
+		result.TruncatedAtLine = content.EndLine
+	}
+	return result
 }
 
 type ListRequest struct {
@@ -231,12 +252,7 @@ func readFiles(ctx agent.Context, pol *policy.Policy, toolName string, requests 
 			results.Results[i].Error = readErr.Error()
 			continue
 		}
-		bounded, truncated, note := boundedOutput(ctx, pol, toolName, content.Content)
-		results.Results[i].Content = bounded
-		results.Results[i].Note = note
-		results.Results[i].StartLine = content.StartLine
-		results.Results[i].EndLine = content.EndLine
-		results.Results[i].Truncated = content.Truncated || truncated
+		results.Results[i] = readResultFromRange(i, request.Path, content)
 	}
 	return results
 }
@@ -294,9 +310,7 @@ func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error
 			if len(denied) > 0 {
 				results.Results[i].Error = fmt.Sprintf("permission filtered %d entries", len(denied))
 			}
-			bounded, _, note := boundedOutput(ctx, pol, name, output.String())
-			results.Results[i].Output = bounded
-			results.Results[i].Note = note
+			results.Results[i].Output = output.String()
 		}
 		return results, nil
 	}
@@ -344,9 +358,7 @@ func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error
 			if len(matches) > 0 {
 				output += "\n"
 			}
-			bounded, _, note := boundedOutput(ctx, pol, name, output)
-			results.Results[i].Output = bounded
-			results.Results[i].Note = note
+			results.Results[i].Output = output
 		}
 		return results, nil
 	}
@@ -400,9 +412,7 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 			if deniedCount > 0 {
 				results.Results[i].Error = fmt.Sprintf("permission filtered %d matches", deniedCount)
 			}
-			bounded, _, note := boundedOutput(ctx, pol, name, output.String())
-			results.Results[i].Output = bounded
-			results.Results[i].Note = note
+			results.Results[i].Output = output.String()
 		}
 		return results, nil
 	}
@@ -435,10 +445,6 @@ func FilesysEdit(name, description string, pol *policy.Policy) (tool.Tool, error
 		results := EditResults{Results: make([]EditResult, len(input.Requests))}
 		for i, request := range input.Requests {
 			results.Results[i] = EditResult{Index: i, Path: request.Path, Content: contents[i], Status: "ok"}
-			bounded, truncated, note := boundedOutput(ctx, pol, name, contents[i])
-			results.Results[i].Content = bounded
-			results.Results[i].Truncated = truncated
-			results.Results[i].Note = note
 		}
 		return results, nil
 	}

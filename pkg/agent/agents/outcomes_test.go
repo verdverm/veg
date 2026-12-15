@@ -41,15 +41,21 @@ func TestAfterToolCallbackTrimsOversizedResult(t *testing.T) {
 	if after == nil {
 		t.Fatal("oversized result was not trimmed")
 	}
-	if after["truncated"] != true || after["note"] == "" {
-		t.Fatalf("trim metadata = %#v", after)
+	items, ok := after["results"].([]any)
+	if !ok || len(items) != 1 {
+		t.Fatalf("result shape lost: %#v", after)
+	}
+	item := items[0].(map[string]any)
+	if item["truncated"] != true || item["note"] == "" {
+		t.Fatalf("trim metadata = %#v", item)
 	}
 	// The original result map must not be mutated.
 	if result["truncated"] == true {
 		t.Fatal("caller result was mutated")
 	}
-	if before, _ := result["results"].([]any); len(before) != 1 {
-		t.Fatalf("caller results changed: %#v", result)
+	original := result["results"].([]any)[0].(map[string]any)
+	if original["truncated"] == true || original["content"] != content {
+		t.Fatalf("caller result item was mutated: %#v", original)
 	}
 }
 
@@ -65,6 +71,50 @@ func TestAfterToolCallbackLeavesSmallResultAlone(t *testing.T) {
 	}
 	if after != nil {
 		t.Fatalf("small result was rewritten: %#v", after)
+	}
+}
+
+// The aggregate trim must keep the tool's result shape: a trimmed fs_read
+// response still decodes into {results: [...]} with the same number of items,
+// each carrying its own truncated/note metadata.
+func TestAfterToolTrimKeepsResultShape(t *testing.T) {
+	pol := trimPolicy(t, 2)
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	content := strings.Repeat("word ", 80)
+	result := map[string]any{"results": []any{
+		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "content": content},
+		map[string]any{"index": 1, "path": "b.txt", "status": "ok", "content": "short"},
+	}}
+	args := map[string]any{"requests": []any{map[string]any{"path": "a.txt"}, map[string]any{"path": "b.txt"}}}
+	after, err := c.AfterToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args, result, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after == nil {
+		t.Fatal("oversized result was not trimmed")
+	}
+	results, ok := after["results"].([]any)
+	if !ok || len(results) != 2 {
+		t.Fatalf("result shape lost: %#v", after)
+	}
+	first, ok := results[0].(map[string]any)
+	if !ok {
+		t.Fatalf("item shape lost: %#v", results[0])
+	}
+	if first["path"] != "a.txt" || first["status"] != "ok" {
+		t.Fatalf("item metadata lost: %#v", first)
+	}
+	if first["truncated"] != true || first["note"] == "" {
+		t.Fatalf("item trim metadata = %#v", first)
+	}
+	if trimmed, _ := first["content"].(string); len(trimmed) >= len(content) {
+		t.Fatalf("item content not trimmed: %d of %d bytes", len(trimmed), len(content))
+	}
+	// The small item is left alone.
+	second := results[1].(map[string]any)
+	if second["content"] != "short" || second["truncated"] == true {
+		t.Fatalf("small item changed: %#v", second)
 	}
 }
 

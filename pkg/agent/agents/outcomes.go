@@ -109,11 +109,51 @@ func toolResultText(result map[string]any) (string, bool) {
 	return string(encoded), true
 }
 
-// applyResultTrim rewrites the result to the trimmed text and reports the trim
-// in the result's note, mirroring the shape a tool uses for truncated output.
-// The verdict's Keep/KeepUnit say how much to retain. The original result map
-// is never mutated; a new map is returned.
+// applyResultTrim shortens the string fields of an existing results array in
+// place, copying as it goes, so the tool's declared {results: [...]} shape
+// survives the trim. Each trimmed item is marked truncated with a note and the
+// items are kept in order. Results without a results array (external and MCP
+// tools) fall back to a flat content/truncated/note map. The original result
+// is never mutated.
 func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
+	if items, ok := result["results"].([]any); ok {
+		trimmed := make([]any, len(items))
+		changed := false
+		for i, item := range items {
+			m, ok := item.(map[string]any)
+			if !ok {
+				trimmed[i] = item
+				continue
+			}
+			copy := make(map[string]any, len(m)+2)
+			for k, val := range m {
+				copy[k] = val
+			}
+			for _, field := range []string{"content", "output", "stdout", "stderr"} {
+				text, ok := copy[field].(string)
+				if !ok || text == "" {
+					continue
+				}
+				if verdict := pol.CheckToolResult(ctx, tool, text); verdict.Kind == policy.Trim {
+					copy[field] = pol.TrimUnits(ctx, text, verdict.Keep, verdict.KeepUnit)
+					copy["truncated"] = true
+					copy["note"] = verdict.Notice
+					changed = true
+				}
+			}
+			trimmed[i] = copy
+		}
+		if !changed {
+			// Nothing to shorten: return the original map untouched.
+			return result
+		}
+		out := make(map[string]any, len(result))
+		for k, val := range result {
+			out[k] = val
+		}
+		out["results"] = trimmed
+		return out
+	}
 	trimmed := pol.TrimUnits(ctx, out, v.Keep, v.KeepUnit)
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {

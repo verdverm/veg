@@ -247,18 +247,27 @@ func TestFilteredExecDefaultTimeout(t *testing.T) {
 	}
 }
 
-func TestExecOutputLimitTruncatesStreams(t *testing.T) {
-	ctx := &testCtx{ContextMock: &agent.ContextMock{}, invocationID: "exec-output-test"}
-	max := 1
-	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
-		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &max}},
-	}}), policy.Tokenizer())
-	if err != nil {
-		t.Fatal(err)
+// Tool results are not trimmed here: the AfterTool hook owns the decision.
+// The tool must return the original streams, status, and error so callers
+// higher up can see what there is before limiting it.
+func TestExecResultsKeepOriginalStreams(t *testing.T) {
+	resp := environ.ExecBatchResponse{Results: []environ.ExecResponse{{
+		Status:   "error",
+		ExitCode: 2,
+		Stdout:   "one two three four five six seven eight nine ten",
+		Stderr:   "eleven twelve thirteen fourteen fifteen sixteen",
+	}}}
+	item := execResultsFromResponse(resp).Results[0]
+	if item.Stdout != "one two three four five six seven eight nine ten" {
+		t.Fatalf("stdout changed: %q", item.Stdout)
 	}
-	got := execResultsFromResponse(ctx, pol, "exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "one two three four five six seven eight nine ten", Stderr: "eleven twelve thirteen fourteen fifteen sixteen"}}})
-	item := got.Results[0]
-	if item.Stdout == "" || item.Stderr != "" || !item.Truncated || !strings.Contains(item.Note, "limit exceeded") {
-		t.Fatalf("result = %+v", item)
+	if item.Stderr != "eleven twelve thirteen fourteen fifteen sixteen" {
+		t.Fatalf("stderr dropped or changed: %q", item.Stderr)
+	}
+	if item.Status != "error" || item.ExitCode != 2 {
+		t.Fatalf("status lost: %+v", item)
+	}
+	if item.Truncated || item.Note != "" {
+		t.Fatalf("tool truncated its own output: %+v", item)
 	}
 }
