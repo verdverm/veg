@@ -1,6 +1,18 @@
-# Session and tool limits: stateless checks, separate accounting
+# Session and tool limits: stateless checks, centralized outcomes
 
-Status: proposal. Supersedes the framing in `session-history-for-limits-kimi.md`, which analyzed the problem but left the ownership question open. This document defines the target shape of `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` and the path to get there.
+This document proposes how the agent's limit and permission policies should be structured. It argues that limits and permissions are the same kind of thing — small, pure, idempotent validation checks — and that none of the consequences of a check (accounting, truncation, dropping work, denying or interrupting a call, persistence) belong at the point where the check runs. Those effects belong in one component higher up. The document covers the current state, the problems, the target design, and a migration path; it is written to be readable without prior knowledge of the codebase.
+
+Document structure:
+
+- **1. Summary** — the problems, the goals, and the non-goals in one place.
+- **2. Background** — the agent loop, callbacks, tools, limits, permissions, and accounting, introduced from scratch.
+- **3. What exists today** — the `limits.Policy` object, the `SessionFetcher`, the history scan, the parallel tool counters, the mixed result shapes, and permissions.
+- **4. The core problems** — checks entangled with state and with history; checks doing effects; inconsistent handling of error/interrupt/limit/permission outcomes.
+- **5. The proposed design** — pure checks scoped to their own level; one higher-level component that decides accounting, resolution, and persistence; immutable compiled rules; `Policy` removed; permissions unified with limits.
+- **6. Deletions vs. additions** — what goes away and what replaces it, with an expected net reduction.
+- **7. Migration order** — six independently testable steps.
+- **8. Behavioral invariants** — the semantics that must survive the rewrite.
+- **9. Open questions** — the decisions still to make.
 
 ---
 
@@ -10,16 +22,18 @@ Status: proposal. Supersedes the framing in `session-history-for-limits-kimi.md`
 
 1. **Checks are entangled with accounting.** `limits.Policy` holds mutable invocation counters (`invocationID`, `toolCalls`, `toolOutputTokens`) next to its immutable rule set, and therefore owns a `sync.Mutex`. A check that only needs to compare numbers against a limit mutates state and locks to do it.
 2. **Checks are entangled with persistence.** `Policy` also carries a `SessionFetcher`, whose whole purpose is to call `session.Service.Get` from inside a callback so the policy can reload the entire conversation history and re-derive usage by scanning every event, on every check.
-3. **The policy object is an amalgam.** Resolved configuration, session data access, per-invocation counters, limit enforcement, response shaping, tokenizer invocation, and error formatting all live on one pointer that is passed into tools, callbacks, and context injection.
-4. **Failure modes are inconsistent.** Limit violations are sometimes returned as `error`, sometimes as a `map[string]any{"status":"error"}` replacement result, sometimes as a synthetic `LLMResponse`. A failed history lookup is silently converted to "zero usage", so "nothing has happened" and "we could not tell" are indistinguishable.
-5. **Permissions carry the same shape of baggage.** `permissions.Policy` is closer to stateless, but its API still returns formulaic `map[string]any` results and mutates `args` in place (`GuardToolCall`), which blurs "check" and "effect".
+3. **Checks perform effects.** Limit and permission checks return replacement payloads, mutate argument maps, mutate result maps, and stop model responses all from inside the check function. The check and its consequence are the same code.
+4. **Outcomes are handled inconsistently.** A limit hit or a permission denial can surface as an `error`, a `map[string]any{"status":"error"}`, a replacement `LLMResponse` with notice text, or a truncated result with a `note` — different from how the same runtime handles ordinary tool errors and interruptions, which already have a status vocabulary. A failed history lookup is silently converted to "zero usage".
+5. **The policy object is an amalgam.** Resolved configuration, session data access, per-invocation counters, limit enforcement, response shaping, tokenizer invocation, and error formatting all live on one pointer that is passed into tools, callbacks, and context injection.
+6. **Higher-level limits are checked in lower-level places.** A tool result callback reconstructs the whole session's usage to check a turn-level token budget; a model response check re-verifies tool call budgets that per-tool checks already cover. Each level re-checks what other levels own instead of assuming they do their job.
 
 ### Goals
 
-- **Limits and permissions are checks.** They are pure functions of `(resolved rules, current inputs)`. No mutable fields, no mutexes, no database access, no session handle, no history scans.
-- **Accounting is a separate, explicit concern** with a single owner, updated once per accepted transition, and supplied to checks as plain values.
-- **Limit violations and permission denials are handled like errors and interrupts** — through the existing result/status vocabulary, not through bespoke return shapes invented inside the policy package.
-- **Net deletion.** The result should remove significantly more code than it adds. `sessionUsage`, `eventUsage`, the fetcher, the lock, `beginInvocation`, and the `Policy` mutability all disappear.
+- **Limits and permissions are checks.** Pure, idempotent, isolated functions of `(resolved rules, current inputs)`. No mutable fields, no mutexes, no database access, no session handle, no history scans, no effects. Closer to input validation than to enforcement.
+- **Each level checks only its own scope.** A tool call check verifies tool/event-level limits and stops there. Session and turn checks assume individual calls and results handled themselves. No check re-derives another level's facts.
+- **Outcomes are handled in one place.** Error, interrupt, limit, and permission are the same category of "this operation was refused or cut short". They are produced by the lower level as a decision, and their consequences are applied by one higher-level component that also owns accounting, resolution, and persistence — the session service's `AppendEvent` boundary or its equivalent.
+- **Accounting is a separate concern** with a single owner, updated once per accepted transition, supplied to checks as plain values.
+- **Net deletion.** The result should remove significantly more code than it adds. `sessionUsage`, `eventUsage`, the fetcher, the lock, `beginInvocation`, the `Policy` mutability, and the wrapper of effects around checks all disappear.
 
 ### Non-goals
 
@@ -58,7 +72,7 @@ Each hook receives an `agent.Context` (a wrapper over the invocation context). T
 
 ### 2.3 Tools
 
-Tools are real Go functions with a typed input and output (e.g. `FilesysRead`, `Exec` in `pkg/agent/tools/filesys` and `pkg/agent/tools/exec`). A tool call is where side effects happen: reading files, running scripts, writing files.
+Tools are real Go functions with a typed input and output (e.g. `FilesysRead`, `Exec` in `pkg/agent/tools/filesys` and `pkg/agent/tools/exec`). A tool call is where side effects happen: reading files, running scripts, writing files. Tools already model outcomes with a status vocabulary: `ExecResult.Status` includes `ok`, `error`, `not_run`, `running`, `interrupted`, and handlers return `(Result, error)`.
 
 ### 2.4 What limits are
 
@@ -75,9 +89,9 @@ A `-1` limit means unlimited; `nil` inherits a default. Guidance is a free-text 
 
 ### 2.5 What permissions are
 
-Permissions are a pattern-based policy over tool resources (file paths for `fs_*`, shell commands/features for `exec`). `pkg/agent/tools/permissions` compiles them into per-selector rules with regexes or globs, and answers questions like "may this tool touch this path" and "filter denied entries out of this result".
+Permissions are a pattern-based policy over tool resources (file paths for `fs_*`, shell commands/features for `exec`). `pkg/agent/tools/permissions` compiles them into per-selector rules with regexes or globs, and answers questions like "may this tool touch this path" and "filter denied entries out of this result". They are a policy of exactly the same kind as limits: a configured rule set plus a question about a specific input.
 
-### 2.6 What "accounting" means here
+### 2.6 What accounting means here
 
 To enforce a cumulative limit (e.g. `turn.maxOutputTokens: 62500`), something must know how many tokens have been used so far. That "something" is accounting. It is inherently stateful: usage accumulates as the session progresses. The question this document answers is **where that state lives and who updates it** — and the answer is explicitly *not* the policy object.
 
@@ -91,16 +105,16 @@ To enforce a cumulative limit (e.g. `turn.maxOutputTokens: 62500`), something mu
 
 ```go
 type Policy struct {
-	config    config.Limits        // resolved, immutable
-	guidance  config.Guidance      // resolved, immutable
-	tokens    Truncator            // tokenizer, immutable after Compile
-	sessions  SessionFetcher       // data access injected into a check
-	selectors map[string]*selector // resolved, immutable
+	config    config.Limits         // resolved, immutable
+	guidance  config.Guidance       // resolved, immutable
+	tokens    Truncator             // tokenizer, immutable after Compile
+	sessions  SessionFetcher        // data access injected into a check
+	selectors map[string]*selector  // resolved, immutable
 
-	mu               sync.Mutex   // guards the fields below
-	invocationID     string        // mutable
-	toolCalls        int           // mutable
-	toolOutputTokens int           // mutable
+	mu               sync.Mutex    // guards the fields below
+	invocationID     string         // mutable
+	toolCalls        int            // mutable
+	toolOutputTokens int            // mutable
 }
 ```
 
@@ -145,11 +159,11 @@ So usage is tracked **twice**: once by rescanning history (for model output), on
 - `GuardModelResponse` returns a replacement `*model.LLMResponse`, either a `limitResponse("...")` whose `Content` is the notice text and which stops the turn, or a mutated copy of the response with parts dropped/truncated.
 - `GuardToolCall` / `GuardBatchArgs` / `GuardToolResult` return `map[string]any` blobs like `{"status":"error","error":"..."}` or `{"content":...,"truncated":true,"note":...}` that the caller passes straight back to ADK as the tool result.
 
-Meanwhile, tools already have a typed result vocabulary: `ExecResult.Status` includes `ok`, `error`, `not_run`, `running`, `interrupted`, and tool handlers return `(Result, error)`. Limit violations do not use any of it consistently.
+Meanwhile, tools already have a typed result vocabulary (`ok`, `error`, `not_run`, `interrupted`), and the runtime already distinguishes completed, failed, and interrupted work. Limit violations do not use any of it consistently.
 
 ### 3.6 Permissions
 
-`pkg/agent/tools/permissions/permissions.go`: `Compile` builds `selectors` (patterns + compiled regexes), `features`, `enforceFS`. It has **no mutable state and no lock** — it is already the shape limits should have. Its remaining rough edges:
+`pkg/agent/tools/permissions/permissions.go`: `Compile` builds `selectors` (patterns + compiled regexes), `features`, `enforceFS`. It has **no mutable state and no lock** — it is already the shape limits should have. Its remaining rough edges show the same entanglement:
 
 - `GuardToolCall(toolName, args)` both checks and mutates `args` in place (filters the `requests` array).
 - Its violation return type is `map[string]any` with a `Denial(...)` helper.
@@ -161,9 +175,9 @@ One invocation with an admission check, two model responses and one tool result 
 
 ---
 
-## 4. The core problem in one sentence
+## 4. The core problems
 
-**A check was given an object that owns state and a data source, so it started using both — when a check is a function of (rules, inputs) and nothing else.**
+### 4.1 A check was given state and a data source
 
 Three distinct concerns were collapsed into `limits.Policy`:
 
@@ -172,6 +186,23 @@ Three distinct concerns were collapsed into `limits.Policy`:
 3. **Data access** — loading the session to get events. Belongs to session persistence. A check should never trigger a database read.
 
 The `SessionFetcher` is the symptom of #3; `Policy.mu` and the counters are the symptom of #2; the fact that `Policy` is a pointer passed into tools and callbacks and context injection is the symptom of the amalgamation.
+
+### 4.2 A check was given effects
+
+A pure check would answer one question and return a verdict. Today the guard functions also *do things*: they replace the model response, drop function calls, truncate output, prepend notices, rewrite argument maps, merge filtered results, and bump counters. Because the check performs its own consequence:
+
+- The consequence is implemented per-check, in a different shape each time.
+- The check cannot be idempotent — running it twice changes the outcome.
+- The consequence runs wherever the check runs, so accounting, persistence, and history access leak into it.
+- Error, interruption, limit, and permission are four unrelated code paths and four unrelated result formats, though operationally they are one thing: *this operation was refused or cut short, and here is why*.
+
+### 4.3 Checks re-check other levels
+
+Because there is no ownership boundary per level, each check reaches across levels: `GuardToolResult` loads session history to compute a turn budget; `GuardModelResponse` re-checks session/turn/tool-call budgets using the full scan; `GuardToolCall` counts calls across the invocation in a policy-held counter. Nothing can assume that the layer below or above already did its job, so every layer does everything.
+
+### 4.4 The shape we want
+
+**Checks are validation. Outcomes have one owner.** A check is a small function: rules + this input → verdict. Nothing is mutated, nothing is fetched, nothing is persisted, nothing is shaped. The verdict — error, interrupt, limit, permission denial — travels up to a single component that owns what happens next: accounting, resolution, effect, and persistence.
 
 ---
 
@@ -196,7 +227,7 @@ type Compiled struct {
 func Compile(l config.Limits, guidance config.Guidance, tokens Truncator) (*Compiled, error)
 ```
 
-No `SessionFetcher`, no counters, no mutex, no `beginInvocation`, no `sessionUsage`, no `eventUsage`, no `agent.Context` parameter anywhere in the package. Methods that currently take `ctx agent.Context` take `context.Context` only where a tokenizer call needs it.
+No `SessionFetcher`, no counters, no mutex, no `beginInvocation`, no `sessionUsage`, no `eventUsage`, and no `agent.Context` parameter anywhere in the package. Methods that need a context for a tokenizer call take `context.Context` only.
 
 What stays on `*Compiled` (all pure):
 
@@ -206,13 +237,11 @@ func (c *Compiled) CheckBatch(tool string, n int) error
 func (c *Compiled) LimitItemOutput(ctx context.Context, tool, output string) OutputResult
 ```
 
-These are tool-local: they depend only on the rules and the single call/result at hand. They are used from tools (`filesys`, `exec`) and context injection exactly as they are today, with the same call sites.
+These are tool-local: they depend only on the rules and the single call/result at hand. They are used from tools (`filesys`, `exec`) and context injection exactly as they are today, with the same call sites. `nil`-tolerant receivers can go too; `Compile` always returns a usable value.
 
-Note: `nil`-tolerant receivers can go too. `Compile` always returns a usable value; callers that pass `nil` today (`injectProjectContext(ctx, nil, ...)` in tests) get a zero-value/no-limits `Compiled` or a small guard, and the tests simplify accordingly.
+### 5.2 Checks are pure, idempotent, input validation
 
-### 5.2 Usage is a plain value, computed by its owner, passed to checks
-
-The cumulative facts a check compares against are a small struct:
+The cumulative checks become plain comparisons over supplied numbers. Usage is a small value that the caller already has:
 
 ```go
 // in pkg/agent/tools/limits
@@ -227,89 +256,82 @@ type Usage struct {
 }
 ```
 
-The check functions become pure comparisons:
+The checks become pure functions: rules + supplied usage + this payload → verdict. No session, no events, no context-derived session lookup. Running the same check twice with the same inputs gives the same answer and changes nothing.
 
-```go
-func (c *Compiled) CheckAdmission(sample Sample, session, turn Usage) error
-func (c *Compiled) CheckModelResponse(sample Sample, session, turn Usage, resp *model.LLMResponse) *model.LLMResponse
-func (c *Compiled) CheckToolResult(sample Sample, turn Usage, tool, result ...) OutputResult
-```
+### 5.3 Each check covers only its own level
 
-(Exact signatures are an implementation detail; the invariant is: rules + supplied usage + payload in, decision out. No session, no events, no context-derived session lookup.)
+Only part of a policy needs to be checked at a time. Each check is scoped to the level it runs at and assumes the other levels handle themselves:
 
-Where the usage numbers come from is now an explicit, separately owned concern — see 5.3.
+| Level | Check | Limits in scope | Assumes |
+| --- | --- | --- | --- |
+| invocation admission | `CheckSession` | `session.limits`, `session.turn` | nothing has run yet in this invocation |
+| model response | `CheckModelResponse` | `session.*`, `turn.*`, `event.maxToolCalls`, event output size | each tool call and tool result has already been checked when it ran |
+| tool call | `CheckToolCall` | `tools.*` (selector limits), `event.maxBatchSize` | the model response that requested it was already checked |
+| tool result | `CheckToolResult` | `event.maxOutputTokens`, the tool's own output size | the call was already authorized; higher-level token budgets are handled where usage is applied |
 
-### 5.3 Accounting gets one owner and one update point
+A tool call check does not inspect session or turn limits. A session/turn check does not re-verify individual tool calls. A tool result check does not rebuild a session-wide budget to decide how big this one result may be — the remaining budget arrives as a number, or the decision is made at the level that owns usage.
 
-Usage must be maintained by whoever sees every accepted transition. Two candidate owners, both legitimate:
+### 5.4 One higher-level component owns outcomes, accounting, resolution, and persistence
 
-**Option A — the session service.** The app owns `AppendEvent` (`pkg/agent/services/session/service.go:712`). Every persisted event passes through it: normal runner events, injected project context, interruption finalization, state deltas. The service already maintains the canonical in-memory session (`localSession`), already commits or rejects each event atomically, and already knows the event exactly. It can keep a `Usage` per session (and per invocation via `InvocationID`) and update it once, inside `appendEvent`, only after the commit succeeds.
+Error, interrupt, limit, and permission are the same category of event: a request from the lower level to refuse, stop, or trim an operation. Today they are four paths with four shapes. The target is one path:
 
-**Option B — the runtime.** `executeAgent` (`pkg/agent/runtime/prompt_execution.go:131`) observes every non-partial event after the runner persists it. A small tracker there can fold each event into `Usage`. The catch is that direct writes (`injectProjectContext` appends two events itself; `finalizeInterruptedPartials` and `finalizeInterruptedCalls` append in `executePrompt`) also have to feed the tracker — solvable by routing all appends through a helper, but it means touching every write site.
+- **Lower levels return the verdict, not the result.** A check returns an error, or a typed decision (permit / deny / trim-to-N / stop), and applies nothing. Tool calls return a limit or permission refusal the same way a tool returns an error or an interrupted batch: as an outcome, not as a pre-shaped payload.
+- **One component applies outcomes.** A single owner higher up decides what a refusal means and performs the effect: record it in accounting, resolve/deny/trim, produce the final result or terminal event, and persist it. The natural boundary is the session service's `AppendEvent` (`pkg/agent/services/session/service.go:712`) or a thin outcome handler beside it: every event already passes through it, it already commits or rejects atomically, it already maintains the canonical in-memory session, and it already holds the event exactly.
+- **Accounting lives with that owner.** Usage is initialized at session create/load, updated once per accepted event (only after the commit succeeds), and read back as `Usage`. This automatically covers normal runner events, injected project context, and interruption finalization — no special cases in the checks.
+- **Resolution and persistence are decided there too.** Whether a truncated result replaces the original, whether excess calls are dropped before execution, whether a denial becomes a tool error in the transcript, and when the turn stops are decisions of the outcome owner, not of the validator.
 
-Option A is the smaller change and has the stronger invariant: an event counts toward usage **if and only if** it was committed to the session. It also automatically covers injection and interruption paths without special cases. The recommendation is **Option A**, with the usage struct living in `pkg/agent/services/session` (or a tiny sibling package) and being read via a session-level accessor.
+This gives one consistent lifecycle for everything that is not a normal success: the operation produced an outcome; the owner resolves it, accounts for it, and persists it. As a result:
 
-Details to pin down regardless of owner (they are behavioral contracts, not implementation choices):
+- Checks can be written and tested as table-driven validation: rules + input → verdict.
+- Accounting has one update point and can be reasoned about (exactly-once, committed-or-not).
+- There is no "failed history load == zero usage" case, because checks no longer load history at all.
+
+Behavioral contracts the owner must satisfy:
 
 - A new session starts at zero usage.
 - `AppendEvent` success means the event is counted exactly once; failure means it is not counted.
 - Turn membership is by `InvocationID`; a turn counter resets when a new invocation begins.
 - The user's text event increments `Turns` (deduped per invocation) but not steps/output.
-- A function call increments `Calls` only when its response arrives (the pair counts as one step, one call), preserving today's pairing semantics from `eventUsage`.
+- A function call increments `Calls` only when its response arrives (the pair counts as one step, one call).
 - Partial events are not counted until finalized into a non-partial event.
-- A model response's output tokens come from `UsageMetadata` (candidates + thoughts) — already on the event.
+- Model output tokens come from `UsageMetadata` (candidates + thoughts) on the event.
 
-Then the enforcement points become:
+### 5.5 Limits and permissions are the same kind of policy
 
-- **Admission (`BeforeAgent` / `CheckSession`):** read committed usage from the session (no `Get`, no scan, no fetch); compare `Turns`, `OutputTokens`. The handle is available because `PreparePrompt` already loaded the canonical session.
-- **Model response (`AfterModel`):** read committed session and turn usage plus the supplied `Usage`; add the delta derived from the response (`resp.UsageMetadata`, its parts via the same one function that `AppendEvent` uses); decide. The result then lands in the session and increments usage in the same way any other response does — counted once, on commit, not here.
-- **Tool result (`AfterTool`):** shape the result locally against `event.maxOutputTokens` and a remaining turn budget passed in as a number. No history access. Charging tool-output tokens to the turn budget is the accounting owner's job, not the check's.
+Permissions (`pkg/agent/tools/permissions`) are already stateless after `Compile`. Align them with limits so "policy" means one thing throughout:
 
-### 5.4 `Policy` goes away
+1. **Pure checks, no mutation.** Split `GuardToolCall` into a pure query ("what is the decision for this request?") and an explicit filtering step applied by the outcome owner. No in-place mutation of `args`.
+2. **Return typed decisions.** `Decision` already exists; callers turn a denial into the same outcome vocabulary limits use. Drop `map[string]any` returns and the `Denial` helper that formats them.
+3. **No unconditional effects.** `MergeFilteredResults` is a no-op unless the tool's policy has filter rules; the caller checks `HasFilterRules()` first. It mutates `result` in place today; return filtered data instead.
 
-After 5.1–5.3 there is nothing left to keep in a `Policy`:
+After this, `permissions` and `limits` expose the same shape: `Compile(config) (*Rules, error)` and pure `Check*(input) Verdict` functions, with all consequences applied by the shared outcome owner.
 
-- configuration → `Compiled` (immutable, module-scoped, created once per agent)
-- mutable counters → accounting (owned by the session service)
+### 5.6 `Policy` goes away
+
+After 5.1–5.5 there is nothing left to keep in a `Policy`:
+
+- configuration → `Compiled` (immutable, created once per agent)
+- mutable counters → accounting (owned by the outcome owner)
 - session access → gone (no fetcher, no `ctx.Session()` use)
-- `guard*` methods → pure functions taking `Usage`
+- `guard*` methods → pure checks taking `Usage`
 
 `compileLimits` in `pkg/agent/agents/cue.go` reduces to `limits.Compile(resolvedLimits, resolvedGuidance, limits.Tokenizer())` — no `sess` parameter, no fetcher. `buildTools`, `addCallbacks`, and `injectProjectContext` keep receiving the `*limits.Compiled` where they need rules, but nothing in it changes at runtime.
 
-### 5.5 Permissions get the same treatment
-
-`permissions.Policy` is already the right shape (immutable after `Compile`, no lock, no state). Changes to align it:
-
-1. **Rename/retire the "guard" terminology** — see 5.6.
-2. **Separate checking from mutating `args`.** `GuardToolCall` currently filters the `requests` array in place. Split into a pure query ("what is the decision for this request?") and an explicit filtering step the callback applies to `args`, or return filtered args rather than mutate.
-3. **`MergeFilteredResults`** should not be called unconditionally; it is a no-op unless the tool's policy has filter rules. Have the callback check `HasFilterRules()` first and only then apply.
-4. **Return typed decisions, not maps.** `Decision` already exists; callers (the callbacks, `exec`) turn a denial into whatever the tool result vocabulary wants.
-
-### 5.6 Limit violations and permission denials behave like errors and interrupts
-
-This is the second big simplification. Today a limit hit can be: an `error` (batch check), a `map[string]any{"status":"error"}` (tool call), a replacement `LLMResponse` with notice text (model response), or a truncated result with a `note` (tool result). A permission denial is another map shape with `"permission":"denied"`. Meanwhile the tools already have a status vocabulary (`ExecResult.Status`, `ExecResults.Status`) and the runtime already distinguishes completed, failed, and interrupted.
-
-The target:
-
-- **A check returns a decision/error, not a result payload.** `limits/Compiled` and `permissions` return `error` (or a typed `Decision`). The callback or tool decides how to surface it, in the same way it surfaces any other failure or interruption.
-- **In the tool layer**, a denied/over-limit call produces a normal tool error/result with the existing status fields (`status: "error"` or `"denied"` as appropriate), identical in shape to a runtime failure or an interrupted batch. The model sees the same kind of message it sees when a tool fails for any other reason; the `notice()` string (with guidance) is just the error message.
-- **In the model-response layer**, a limit that should stop the turn returns the existing terminal response shape (`TurnComplete: true` with the notice as text) — a normal way the loop already stops.
-- **No silent degradation.** Because checks no longer load history, the "failed lookup == empty history" bug vanishes. Accounting is in memory; if it is missing, that is a programming/state error visible at the accounting boundary, not a silent zero.
-- **One place formats notices.** `notice()` and `customGuidance()` stay in the limits package, pure, but are used to produce error text, not embedded inside three different return shapes.
+`injectProjectContext`'s own `sess.Service.Get` (`pkg/agent/agents/context.go:103`) is a separate issue: it exists because the callback lacks the canonical session handle. Retaining the canonical handle on `agents.Session` (which `PreparePrompt` already has at `pkg/agent/runtime/handlers/common/chat.go:64`) removes that `Get` too, but it is not required to delete the limits fetcher.
 
 ### 5.7 What the callbacks look like afterwards
 
-`addCallbacks` keeps the same five hooks, but each becomes a short adapter:
+`addCallbacks` keeps the same five hooks, but each becomes a short adapter: check, then hand the verdict to the outcome owner.
 
 ```text
-BeforeAgent:  usage := accounting.SessionUsage(handle); checkAdmission(usage) -> notice or nil
-BeforeModel:  injectProjectContext(...)                               (unchanged; keeps its own Get for appends)
-AfterModel:   usage := accounting.Snapshot(handle); pure check + shape
-BeforeTool:   decision := permissions.Authorize(...) / pure call-count check -> error or nil
-AfterTool:    shape result locally; no accounting mutation here
+BeforeAgent:  usage := owner.SessionUsage(handle); admission check -> verdict
+BeforeModel:  injectProjectContext(...)                       (unchanged; keeps its own Get for appends)
+AfterModel:   check response against supplied usage -> verdict + trim/drop plan
+BeforeTool:   permissions + call-count check -> verdict
+AfterTool:    tool-result size check -> verdict
 ```
 
-`injectProjectContext`'s own `sess.Service.Get` (`pkg/agent/agents/context.go:103`) is a separate issue: it exists because the callback lacks the canonical session handle. Retaining the canonical handle on `agents.Session` (which `PreparePrompt` already has at `pkg/agent/runtime/handlers/common/chat.go:64`) removes that `Get` too, but it is not required to delete the limits fetcher.
+Every hook has the same structure: build the input, call the pure check, hand the verdict (and the payload the owner needs) to the component that resolves, accounts, and persists. No hook mutates state, fetches history, or formats a result.
 
 ---
 
@@ -325,17 +347,17 @@ Expected removals:
 | `sessionUsage`, `eventUsage` scan | `limits.go:346-425` (moves to accounting as a single-event fold) |
 | `beginInvocation`, `callWithinTurn`, `Policy.mu`, `toolCalls`, `toolOutputTokens` gating | `limits.go:57-60, 264, 286, 302, 319-331, 488, 524` |
 | fetcher wiring in `compileLimits` | `pkg/agent/agents/cue.go:229-235` |
-| guard-returns-map plumbing in callbacks | `cue.go:380-417` |
+| guard-returns-map plumbing and in-check shaping in callbacks | `cue.go:380-417` |
 | fetcher/lock/wrapper tests | `limits_test.go` (the fetcher suites, `TestGuardToolResultScansSessionOutsidePolicyLock`, `TestCheckSessionSeesHistoryThroughCallbackWrapper`, etc.) and `permissions_test.go:59` |
 | `permissions` in-place mutation of `args`/`result` | `permissions.go:305, 359` |
 
 Expected additions:
 
-- An accounting struct + one fold function (event → usage delta), owned by the session service (or runtime), ~100-150 lines with tests.
-- Pure check functions on `*limits.Compiled` taking `Usage`.
+- An outcome/accounting component at the session boundary: usage struct, one fold function (event → usage delta), and the resolution of outcomes (deny, trim, drop, stop) — a few hundred lines with tests, replacing the fetcher, scan, lock, and per-check shaping.
+- Pure check functions on `*limits.Compiled` and `permissions` taking supplied values and returning verdicts.
 - A `Usage` accessor on the session.
 
-Tell-tale sign the change succeeded: `pkg/agent/tools/limits` ends up with no `sync` import, no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules and asserts decisions.
+Tell-tale sign the change succeeded: `pkg/agent/tools/limits` ends up with no `sync` import, no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules, supplies numbers, and asserts verdicts.
 
 ---
 
@@ -343,14 +365,14 @@ Tell-tale sign the change succeeded: `pkg/agent/tools/limits` ends up with no `s
 
 Each step is independently testable and reduces code before the next.
 
-1. **Extract accounting from history scanning.** Add the per-event fold function and its usage struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
-2. **Move accounting to the session service.** Initialize usage on session create/load; fold on successful `AppendEvent`; expose a snapshot. Verify via tests that replay the same events as today's scan.
-3. **Convert limit checks to pure functions.** Replace `Policy` methods with `*Compiled` functions taking `Usage`. Delete the fetcher and the scan. Rewrite `limits_test.go` around supplied usage.
-4. **Rewire callbacks and tools.** Callbacks read usage from the session handle and pass it in; `Compiled` replaces `Policy` in `buildTools`, `addCallbacks`, `injectProjectContext`, `filesys`, `exec`. Delete `compileLimits`'s `sess` parameter. Fix `injectProjectContext` to use the retained handle (optional but natural here).
-5. **Normalize result shapes.** Move limit/permission failures onto the tool/error/interrupt vocabulary; drop `map[string]any` guard returns.
-6. **Clean up permissions.** No in-place mutation of `args`; conditional `MergeFilteredResults`; typed decisions out.
+1. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
+2. **Move accounting and outcome handling to the session boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
+3. **Convert limit and permission checks to pure functions.** Replace `Policy` methods with `*Compiled` / `*Rules` functions taking `Usage` and inputs; return verdicts. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
+4. **Rewire callbacks and tools.** Callbacks read usage from the session handle, call pure checks, and hand verdicts to the outcome owner; `Compiled` replaces `Policy` in `buildTools`, `addCallbacks`, `injectProjectContext`, `filesys`, `exec`. Delete `compileLimits`'s `sess` parameter. Fix `injectProjectContext` to use the retained handle (optional but natural here).
+5. **Normalize result shapes.** Move limit and permission refusal onto the same error/interrupt vocabulary the tools and runtime already use; drop `map[string]any` guard returns and ad-hoc notices carrying result payloads.
+6. **Clean up permissions.** No in-place mutation of `args`; conditional `MergeFilteredResults` returning data; typed decisions out.
 
-After step 4 the `SessionFetcher` concept is gone. Steps 5–6 are cleanup that removes the remaining clanker slop.
+After step 4 the `SessionFetcher` concept and the `Policy` object are gone. Steps 5–6 are cleanup that removes the remaining slop.
 
 ---
 
@@ -370,8 +392,8 @@ These are currently encoded in the scan/guard logic and its tests; the new desig
 
 ## 9. Open questions
 
-1. **Accounting owner: session service vs. runtime.** Recommended: session service (Option A). The runtime option costs less in package coupling but requires touching every direct-append site.
-2. **Where does the per-invocation (turn) counter reset live?** It becomes an accounting concern keyed by `InvocationID`; the natural place is the same owner, reset on first event of a new invocation.
-3. **Per-turn tool-output budget semantics.** Today the remaining turn budget subtracts locally tokenized tool output from provider-reported model output. Should those share one budget, or should tool-result shaping be bounded only by `event.maxOutputTokens` with its own turn-scoped counter? The new separation makes either easy; pick one and document it.
+1. **Where exactly the outcome owner lives.** Recommended: at the session service boundary (`AppendEvent` plus a small outcome resolution step), since every event passes through it and it already owns canonical memory and atomic commit. The runtime event stream is the alternative, but it misses direct writes unless every append site is routed through a helper.
+2. **Where the per-invocation (turn) counter reset lives.** It becomes an accounting concern keyed by `InvocationID`; the natural place is the same owner, reset on first event of a new invocation.
+3. **Per-turn tool-output budget semantics.** Today the remaining turn budget subtracts locally tokenized tool output from provider-reported model output. Should those share one budget, or should tool-result sizing be bounded only by `event.maxOutputTokens` with its own turn-scoped counter? The new separation makes either easy; pick one and document it.
 4. **ADK patch.** Forwarding `ctx.Session()` through the callback/tool wrapper (`adk/agent/callback_context_wrapper.go:125`, `tool_context_wrapper.go:123`) removes the need to retain handles manually. Useful, optional, and independent of the accounting ownership decision.
 5. **Canonical session handle on `agents.Session`.** Needed to remove the `Get` in `injectProjectContext` and to let callbacks reach the accounting snapshot. Low-risk addition; decide whether to do it in this pass or separately.
