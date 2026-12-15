@@ -262,9 +262,9 @@ Naming: the parent block is singular `policy`; its nested groups stay plural `li
 // in pkg/agent/policy
 
 type Policy struct {                 // compiled, immutable
-toks     Truncator
-limits   compiledLimits              // resolved limits + selectors + guidance
-perms    compiledPermissions         // selectors with patterns/regexes, features
+truncator        Truncator           // tokenizer / output trimmer
+limits           compiledLimits      // resolved limits + selectors + guidance
+permissions      compiledPermissions // selectors with patterns/regexes, features
 }
 func Compile(c config.Policy) (*Policy, error)
 func (p *Policy) CheckBatch(tool string, n int) error
@@ -285,19 +285,20 @@ The compiled object holds only what `Compile` produces; nothing on it changes at
 type compiledLimits struct {
     limits    config.Limits
     guidance  config.Guidance
-    tokens    Truncator
     selectors map[string]*limitSelector
 }
 ```
 
-Naming: the group is `limits` (it is the limits configuration, plural); the tokenizer field is `tokens` today and `truncator` would read better when it is the only one, but either is fine — the point is it never changes after `Compile`. No `SessionFetcher`, no counters, no mutex, no `beginInvocation`, no `sessionUsage`, no `eventUsage`, no `agent.Context` parameter anywhere in the package. Functions that need a context for a tokenizer call take `context.Context` only.
+The `Truncator` lives on the top-level `Policy` as `truncator` — not `tokens`, and not abbreviated to `toks`. The field implements output truncation and counting (`Truncate`, `CountTokens`), so the name says what it does; `tokens` was the old name and misled. For the same reason the other `Policy` fields use their full names (`truncator`, `limits`, `permissions`), not short forms.
 
-What stays on the compiled object (all pure):
+No `SessionFetcher`, no counters, no mutex, no `beginInvocation`, no `sessionUsage`, no `eventUsage`, no `agent.Context` parameter anywhere in the package. Functions that need a context for a tokenizer call take `context.Context` only.
+
+What stays on `*Policy` (all pure):
 
 ```go
-func (p *Compiled) BatchSize(tool string, n int) int
-func (p *Compiled) CheckBatch(tool string, n int) error
-func (p *Compiled) LimitItemOutput(ctx context.Context, tool, output string) OutputResult
+func (p *Policy) BatchSize(tool string, n int) int
+func (p *Policy) CheckBatch(tool string, n int) error
+func (p *Policy) LimitItemOutput(ctx context.Context, tool, output string) OutputResult
 ```
 
 These are tool-local: they depend only on the rules and the single call/result at hand. They are used from tools (`filesys`, `exec`) and context injection exactly as they are today, with the same call sites. `nil`-tolerant receivers can go; `Compile` always returns a usable value.
