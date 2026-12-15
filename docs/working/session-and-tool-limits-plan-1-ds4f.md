@@ -245,21 +245,159 @@ Limits and permissions are consolidated into one package, **`pkg/agent/policy`**
 
 The configuration shape is decided: **Shape A**, one `policy` config block with peer groups for `limits`, `permissions`, `guidance`, and `trim`. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the groups separately authored reflects that difference, while still compiling and checking them together as one policy. Guidance is a peer because it already is one today (`config.Config.Guidance` and the per-agent `guidance?` sit beside `limits` and `permissions` with the same project-default / agent-replace shape). Trim is a peer because it says *how* to cut when a limit is hit, not *how much* is allowed. The tokenizer is **not** in `policy`: it is runtime-wide (top-level `tokenizer` block, one per runtime), not per agent, and is passed into `Compile`.
 
-**Shape A — one policy config, four peer groups.**
+**Shape A — one policy config, four peer groups.** Partial schema, derived from the current `schemas/agentic/agent.cue`; field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
 
 ```cue
-// schematic, not final CUE
-policy: {
-    limits:      { session: {...}, turn: {...}, step: {...}, tools: { limits: {...}, rules: {...} } }
-    permissions: { "fs_*": {...}, exec: {...}, ... }
-    guidance:    { session: {...}, turn: {...}, step: {...}, tools: { guidance: {...}, rules: {...} } }
-    trim:        { session?: {...}, turn?: {...}, step?: {...}, tools?: {...} }
+package agentic
+
+// --- top level ------------------------------------------------------------
+
+// Project-level policy. An agent-level `policy` replaces it for that agent
+// (the same replace-not-merge semantics limits/permissions have today).
+policy?: #Policy
+
+Agent: {
+    // Replaces the project policy when present, including with an empty map.
+    policy?: #Policy
 }
-// per-agent override: agent.policy replaces the project's for that agent
-// tokenizer: top-level, runtime-wide, not under policy
+
+// Runtime-wide, one per runtime, NOT under policy (not per agent).
+tokenizer?: #Tokenizer
+
+#Policy: {
+    limits:      #Limits
+    permissions: #Permissions
+    guidance:    #Guidance
+    trim:        #Trim
+}
+
+// --- limits: per-scope caps; -1 = unlimited, omitted = default ------------
+
+// Mixins: small reusable groups, embedded where fields genuinely repeat.
+#OutputLimit: { maxOutputTokens?: int & >=-1 }
+#BatchLimit:  { maxBatchSize?:    int & >=-1 }
+#CallLimit:   { maxToolCalls?:    int & >=-1 } // call/response pairs, counted as one
+
+#Limits: {
+    // session, turn, step, tools - biggest scope to smallest
+
+    session: {
+        #OutputLimit
+        #BatchLimit
+        #CallLimit
+        maxSteps?: int & >=-1 // model round trips in the whole session
+        maxTurns?: int & >=-1 // user/assistant pairs
+    }
+
+    turn: {
+        #OutputLimit
+        #BatchLimit
+        #CallLimit
+        maxSteps?: int & >=-1 // model round trips in one invocation
+    }
+
+    step: {
+        // one model round trip (replaces the old `event` scope)
+        #OutputLimit          // max size of one response part
+        #CallLimit            // tool calls one response may request (parallel calls)
+    }
+
+    tools: {
+        #OutputLimit          // per tool call / batch element
+        #BatchLimit
+        #CallLimit
+
+        "*"?:      #ToolLimitRule
+        "fs_*"?:   #ToolLimitRule
+        fs_ro?:    #ToolLimitRule
+        fs_rw?:    #ToolLimitRule
+        fs_read?:  #ToolLimitRule
+        fs_list?:  #ToolLimitRule
+        fs_glob?:  #ToolLimitRule
+        fs_grep?:  #ToolLimitRule
+        fs_write?: #ToolLimitRule
+        fs_edit?:  #ToolLimitRule
+        fs_del?:   #ToolLimitRule
+        exec?:     #ToolLimitRule
+    }
+}
+
+#ToolLimitRule: #Limits.tools   // same fields as the tools defaults
+
+// --- guidance: same scope tree, free-text per limit ------------------------
+
+#Guidance: {
+    session: {
+        maxOutputTokens?: string
+        maxBatchSize?:    string
+        maxToolCalls?:    string
+        maxSteps?:        string
+        maxTurns?:        string
+    }
+    turn: {
+        maxOutputTokens?: string
+        maxBatchSize?:    string
+        maxToolCalls?:    string
+        maxSteps?:        string
+    }
+    step: {
+        maxOutputTokens?: string
+        maxToolCalls?:    string
+    }
+    tools: {
+        maxOutputTokens?: string
+        maxBatchSize?:    string
+        maxToolCalls?:    string
+        "*"?:      #ToolGuidanceRule
+        "fs_*"?:   #ToolGuidanceRule
+        fs_ro?:    #ToolGuidanceRule
+        fs_rw?:    #ToolGuidanceRule
+        fs_read?:  #ToolGuidanceRule
+        fs_list?:  #ToolGuidanceRule
+        fs_glob?:  #ToolGuidanceRule
+        fs_grep?:  #ToolGuidanceRule
+        fs_write?: #ToolGuidanceRule
+        fs_edit?:  #ToolGuidanceRule
+        fs_del?:   #ToolGuidanceRule
+        exec?:     #ToolGuidanceRule
+    }
+}
+
+#ToolGuidanceRule: #Guidance.tools
+
+// --- trim: how to cut when a limit is hit; inherits upward to session ------
+
+#TrimSpec: {
+    unit:  "tokens" | "lines"
+    first: int & >0           // keep the first N units of the result
+}
+
+#Trim: {
+    // optional at every scope; a scope without a trim spec uses the level
+    // above it, ending at session
+    session?: #TrimSpec
+    turn?:    #TrimSpec
+    step?:    #TrimSpec
+    tools?:   #TrimSpec
+}
+
+// --- permissions: unchanged selector/pattern tree (incl. exec extension) ---
+
+#PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
+
+#Permissions: {
+    [string]~(tool, _): {
+        patterns: [...[string, #PermissionEffect]]
+    }
+    // exec-only permission extension
+    exec: {
+        features?:             #ShellFeatures
+        enforceFSPermissions?: bool
+    }
+}
 ```
 
-Naming: the parent block is singular `policy`; its nested groups stay plural `limits`, `permissions`, `guidance`, `trim`, matching the existing config keys. Inside `limits` and `guidance`, the former `event` scope is renamed `step` (see §9). **Field order is the same everywhere**: `session`, `turn`, `step`, `tools`, from biggest scope to smallest, in the CUE schematic, in the config types, and in the compiled structs.
+This is a partial schema: the `#ShellFeatures` block and `#Tokenizer` definition are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits` and `#SessionLimits`/`#TurnLimits` are replaced by the small mixins above.
 
 ```go
 // in pkg/agent/policy
