@@ -157,6 +157,54 @@ func TestCheckModelResponseUsesProviderMetadata(t *testing.T) {
 	}
 }
 
+func TestResponseUsageOneStepPerRoundTrip(t *testing.T) {
+	cases := map[string]*genai.Content{
+		"text":   {Role: genai.RoleModel, Parts: []*genai.Part{{Text: "reply"}}},
+		"thinking": {Role: genai.RoleModel, Parts: []*genai.Part{{Text: "hmm", Thought: true}}},
+		"call":   {Role: genai.RoleModel, Parts: []*genai.Part{callPart("1", "fs_read")}},
+		"mixed": {Role: genai.RoleModel, Parts: []*genai.Part{
+			{Text: "reply"}, {Text: "think", Thought: true}, callPart("1", "fs_read"), callPart("2", "exec"),
+		}},
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			resp := &model.LLMResponse{
+				Content:       content,
+				UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 4, ThoughtsTokenCount: 3},
+			}
+			delta := ResponseUsage(resp)
+			if delta.Steps != 1 {
+				t.Fatalf("steps = %d, want 1", delta.Steps)
+			}
+			if delta.OutputTokens != 7 {
+				t.Fatalf("output tokens = %d, want 7", delta.OutputTokens)
+			}
+		})
+	}
+	// A response with no content parts is still a round trip.
+	for name, resp := range map[string]*model.LLMResponse{
+		"nil content":   {},
+		"empty content": {Content: &genai.Content{Role: genai.RoleModel}},
+	} {
+		if delta := ResponseUsage(resp); delta.Steps != 1 {
+			t.Fatalf("%s: steps = %d, want 1", name, delta.Steps)
+		}
+	}
+	// Partial responses contribute nothing.
+	if delta := ResponseUsage(&model.LLMResponse{Partial: true}); delta.Steps != 0 || delta.OutputTokens != 0 {
+		t.Fatalf("partial response counted: %+v", delta)
+	}
+	// A model response carries function calls, never function responses, so it
+	// must not report completed call pairs; pending calls are counted
+	// separately by CheckModelResponse.
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		callPart("1", "fs_read"), callPart("2", "exec"),
+	}}}
+	if delta := ResponseUsage(resp); delta.Calls != 0 || len(delta.ToolCalls) != 0 {
+		t.Fatalf("pending calls reported as completed: %+v", delta)
+	}
+}
+
 func TestCheckModelResponseIgnoresPartials(t *testing.T) {
 	p := compileLimits(t, config.Limits{Session: config.SessionLimits{MaxTurns: intp(0)}})
 	if v := p.CheckModelResponse(&model.LLMResponse{Partial: true}, Usage{Session: ScopeUsage{Turns: 100}}); v.Kind != Allow {

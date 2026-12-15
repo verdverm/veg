@@ -115,29 +115,16 @@ func (p *Policy) CheckSession(u Usage) Verdict {
 }
 
 // ResponseUsage derives the delta a not-yet-persisted model response will
-// contribute, using the same rules as EventDelta: a model round trip is one
-// step, and pending tool calls are not steps.
+// contribute. A model response is one round trip, so it is always one step;
+// its parts (text, thinking, and any pending function calls) carry output
+// tokens. Pending calls are not completed call pairs and are counted by
+// CheckModelResponse from the calls themselves.
 func ResponseUsage(resp *model.LLMResponse) ScopeUsage {
 	delta := ScopeUsage{ToolCalls: map[string]int{}}
 	if resp == nil || resp.Partial {
 		return delta
 	}
-	if resp.Content != nil {
-		for _, part := range resp.Content.Parts {
-			if part == nil {
-				continue
-			}
-			switch {
-			case part.FunctionResponse != nil:
-				delta.Calls++
-				delta.ToolCalls[part.FunctionResponse.Name]++
-			case part.FunctionCall != nil:
-				delta.Steps = 1
-			default:
-				delta.Steps = 1
-			}
-		}
-	}
+	delta.Steps = 1
 	if resp.UsageMetadata != nil {
 		delta.OutputTokens = int(resp.UsageMetadata.CandidatesTokenCount + resp.UsageMetadata.ThoughtsTokenCount)
 	}
