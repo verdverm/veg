@@ -241,7 +241,7 @@ This section starts with the shape of the consolidation, then the pieces: compil
 
 ### 5.1 One policy package for limits and permissions
 
-Limits and permissions are consolidated into one package (working name `pkg/agent/tools/policy` or a reshaped `pkg/agent/tools/limits`) — one rule set, compiled once per agent, with checks that ask either family's kind of question. Justification: both are static configured rules over tool input and output; both are checked at the same points in the loop; both produce the same class of verdict and need the same higher-level handling. Keeping them apart duplicates the compile/select/notice/verdict scaffolding and forces every call site to thread two pointers that behave identically.
+Limits and permissions are consolidated into one package, **`pkg/agent/policy`** — not under `tools`, because the policy is not just about tools. It governs session, turn, and step limits as well as per-tool rules and permissions, so it lives with the agent rather than inside the tool directory. One rule set, compiled once per agent, with checks that ask either family's kind of question. Justification for the consolidation: both are static configured rules over agent activity (tool input and output for permissions and tool limits, response/step/turn/session aggregates for the cumulative limits); both are checked at the same points in the loop; both produce the same class of verdict and need the same higher-level handling. Keeping them apart duplicates the compile/select/notice/verdict scaffolding and forces every call site to thread two pointers that behave identically.
 
 The configuration shape is decided: **Shape A**, one policy config block with two rule groups. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the two groups separately authored reflects that difference, while still compiling and checking them together as one policy.
 
@@ -256,9 +256,11 @@ policy: {
 // per-agent override: agent.policy replaces the project's for that agent
 ```
 
-Naming: the parent block is singular `policy`; its nested groups stay plural `limits` and `permissions`, matching the existing config keys. Inside `limits`, the former `event` scope is renamed `step` (see §9.1).
+Naming: the parent block is singular `policy`; its nested groups stay plural `limits` and `permissions`, matching the existing config keys. Inside `limits`, the former `event` scope is renamed `step` (see §9).
 
 ```go
+// in pkg/agent/policy
+
 type Policy struct {                 // compiled, immutable
 toks     Truncator
 limits   compiledLimits              // resolved limits + selectors + guidance
@@ -460,18 +462,18 @@ Expected removals:
 | `beginInvocation`, `callWithinTurn`, `Policy.mu`, `toolCalls`, `toolOutputTokens` gating | `limits.go:57-60, 264, 286, 302, 319-331, 488, 524` |
 | fetcher wiring in `compileLimits` | `pkg/agent/agents/cue.go:229-235` |
 | guard-returns-map plumbing and in-check shaping in callbacks | `cue.go:380-417` |
-| the `permissions` package as a separate compile/selector tree (folded into the policy package) | `pkg/agent/tools/permissions/` |
+| the `permissions` package as a separate compile/selector tree (folded into `pkg/agent/policy`) | `pkg/agent/tools/permissions/` |
 | fetcher/lock/wrapper tests | `limits_test.go` (the fetcher suites, `TestGuardToolResultScansSessionOutsidePolicyLock`, `TestCheckSessionSeesHistoryThroughCallbackWrapper`, etc.) and `permissions_test.go:59` |
 | `permissions` in-place mutation of `args`/`result` | `permissions.go:305, 359` |
 | `sess.Service.Get` in context injection | `pkg/agent/agents/context.go:103` |
 
 Expected additions:
 
-- One consolidated `policy` package: compiled rule set (limits + permissions + selectors), pure check functions, `Verdict`/`Usage` types, trimming spec with tree inheritance and paging fields.
+- One consolidated `pkg/agent/policy` package: compiled rule set (limits + permissions + selectors), pure check functions, `Verdict`/`Usage` types, trimming spec with tree inheritance and paging fields.
 - An outcome/accounting component at the session boundary: usage fold (event → delta), outcome resolution (deny, trim, drop, stop), and a `Usage` accessor.
 - A canonical session handle field on `agents.Session`.
 
-Tell-tale sign the change succeeded: the policy package has no `sync` import, no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules, supplies numbers, and asserts verdicts.
+Tell-tale sign the change succeeded: `pkg/agent/policy` has no `sync` import, no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules, supplies numbers, and asserts verdicts.
 
 ---
 
@@ -483,7 +485,7 @@ Each step is independently testable and reduces code before the next.
 2. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
 3. **Move accounting and outcome handling to the `AppendEvent` boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
 4. **Convert limit and permission checks to pure functions returning verdicts.** Replace `Policy` methods with compiled-rule functions taking `Usage` and inputs, returning `Verdict`. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
-5. **Consolidate limits and permissions into one policy package.** Combine the compiled rule sets and the check API per Shape A (§5.1).
+5. **Consolidate limits and permissions into `pkg/agent/policy`.** Replace `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` with the one package (compiled rule sets and the check API per Shape A, §5.1).
 6. **Rewire callbacks and tools.** Callbacks read usage from the kept handle, call pure checks, and hand verdicts to the outcome owner; one compiled pointer replaces the two policies in `buildTools`, `addCallbacks`, `injectProjectContext`, `filesys`, `exec`. Keep the canonical session handle on `agents.Session` and drop the `Get` in context injection. Extend the tool status vocabulary with `denied`/`limited`.
 7. **Wire the trim spec through the levels.** Apply the inherited trim policy at the tool-element, parallel-response, turn, and session levels, reporting `Keep`/`Remaining`/`Offset` for paging.
 
@@ -520,4 +522,5 @@ Every question this plan was opened with has been answered. They are recorded he
 - **Trim verdicts support paging.** `Keep`, `Remaining`, and `Offset` report how much is retained, how much budget is left, and where to resume (§5.4).
 - **Tool status vocabulary stays per-tool.** Each tool already carries its own free-form `Status string` on its result types (`exec`, `filesys`, `cache`, …). `denied` and `limited` are added as values of those existing fields, the same way `ok`/`error`/`not_run`/`interrupted` are today. No shared cross-package result type is introduced.
 - **No ADK patch.** Keep the canonical session handle on `agents.Session` from `PreparePrompt` so no callback needs to re-`Get` by identity (§5.8).
+- **The package is `pkg/agent/policy`.** It is not under `tools`, because the policy is not just about tools: it governs session, turn, and step limits as well as per-tool rules and permissions. Limits and permissions come from `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` into this one agent-level package (§5.1).
 - **`Usage` is small and composed, not one fat struct.** The sketch in §5.3 is illustrative; the implementation keeps per-scope usage groups small and composes them rather than funneling everything through one struct, mirroring the CUE mixin approach. Checks take only the numbers they need.
