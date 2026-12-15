@@ -245,22 +245,17 @@ Limits and permissions are consolidated into one package, **`pkg/agent/policy`**
 
 The configuration shape is decided: **Shape A**, one `policy` config block with peer groups for `limits`, `permissions`, `guidance`, and `trim`. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the groups separately authored reflects that difference, while still compiling and checking them together as one policy. Guidance is a peer because it already is one today (`config.Config.Guidance` and the per-agent `guidance?` sit beside `limits` and `permissions` with the same project-default / agent-replace shape). Trim is a peer because it says *how* to cut when a limit is hit, not *how much* is allowed. The tokenizer is **not** in `policy`: it is runtime-wide (top-level `tokenizer` block, one per runtime), not per agent, and is passed into `Compile`.
 
-**Shape A — one policy config, four peer groups.** Two blocks follow: first the schema definitions that live in the schema tree (`schemas/agentic/agent.cue`, or a new `schemas/agentic/policy.cue` imported into `agent.cue`), then what a user actually writes in `.veg/`. Field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
+**Shape A — one policy config, four peer groups.** Two blocks follow: the schema definitions in `schemas/agentic/policy.cue`, and what a user writes in `.veg/policy.cue`. Field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
 
-**1) Schema definitions — `schemas/agentic/agent.cue` (or `schemas/agentic/policy.cue`)**
+**1) Schema definitions — `schemas/agentic/policy.cue`**
 
 ```cue
 package agentic
 
-// The top-level config the runtime decodes: project policy + agent overrides.
-// (These fields live on the root config / Agent definitions in the schema tree.)
-policy?:  #Policy        // project default
-Agent: {
-    policy?: #Policy     // replaces the project policy when present, including with an empty map
-}
-
-// Runtime-wide, one per runtime, NOT under policy (not per agent).
-tokenizer?: #Tokenizer   // unchanged from today
+// Policy definitions. The `policy?` fields on the root config and on Agent
+// live in agent.cue and reference #Policy from this file. The runtime-wide
+// `tokenizer` block stays top-level in its own schema (tokenizer.cue), not
+// under policy (not per agent).
 
 #Policy: {
     limits:      #Limits
@@ -397,7 +392,7 @@ tokenizer?: #Tokenizer   // unchanged from today
 
 This is a partial schema: the `#ShellFeatures` and `#Tokenizer` definitions are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits` and `#SessionLimits`/`#TurnLimits` are replaced by the small mixins above.
 
-**2) User config — what is written in `.veg/policy.cue` (or any `.veg/*.cue`)**
+**2) User config — `.veg/policy.cue`**
 
 Project-level policy (the default for agents without their own):
 
@@ -706,7 +701,7 @@ Tell-tale sign the change succeeded: `pkg/agent/policy` has no `sync` import, no
 
 Each step is independently testable and reduces code before the next.
 
-1. **Reshape the CUE schema first.** CUE is the foundation of veg. Update `schemas/agentic/agent.cue` (and the config resolution code) to the consolidated Shape A `policy` block with `limits`, `permissions`, `guidance`, and `trim` groups (same `session`, `turn`, `step`, `tools` order throughout), the `event`→`step` rename, and the trim spec as a peer of guidance (with per-level inheritance to the session). The top-level runtime-wide `tokenizer` block stays where it is. Resolve the Go config types from it.
+1. **Reshape the CUE schema first.** CUE is the foundation of veg. Create `schemas/agentic/policy.cue` with the consolidated Shape A policy definitions (`limits`, `permissions`, `guidance`, `trim` groups; same `session`, `turn`, `step`, `tools` order throughout; the `event`→`step` rename; the trim spec as a peer of guidance with per-level inheritance to the session), add the `policy?` fields on the root config and on `Agent` in `schemas/agentic/agent.cue`, and update the config resolution code. The top-level runtime-wide `tokenizer` block stays where it is. Resolve the Go config types from it.
 2. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
 3. **Move accounting and outcome handling to the `AppendEvent` boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
 4. **Convert limit and permission checks to pure functions returning verdicts.** Replace `Policy` methods with compiled-rule functions taking `Usage` and inputs, returning `Verdict`. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
