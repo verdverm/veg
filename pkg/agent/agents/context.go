@@ -74,10 +74,8 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
 	}
-	if out, ok := toolResultText(responseMap); ok {
-		if verdict := pol.CheckToolResult(ctx, "fs_read", out); verdict.Kind == policy.Trim {
-			responseMap = applyResultTrim(ctx, pol, "fs_read", responseMap, verdict, out)
-		}
+	if trimmed := trimToolResult(ctx, pol, "fs_read", responseMap); trimmed != nil {
+		responseMap = trimmed
 	}
 
 	callID := uuid.NewString()
@@ -102,24 +100,28 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 	// Get-by-identity here: the service appends through the kept handle.
 	agentSession := sess.CanonicalSession
 
+	// Tagged as injected so accounting does not bill veg's own context reads
+	// as model steps or tool calls. The model never requested them.
 	callEvent := &session.Event{
-		ID:           uuid.NewString(),
-		InvocationID: ctx.InvocationID(),
-		Author:       ctx.AgentName(),
-		Branch:       ctx.Branch(),
-		Timestamp:    time.Now().UTC(),
-		Content:      callContent,
+		ID:             uuid.NewString(),
+		InvocationID:   ctx.InvocationID(),
+		Author:         ctx.AgentName(),
+		Branch:         ctx.Branch(),
+		Timestamp:      time.Now().UTC(),
+		Content:        callContent,
+		CustomMetadata: map[string]any{policy.InjectedContextKey: true},
 	}
 	if err := sess.Service.AppendEvent(ctx, agentSession, callEvent); err != nil {
 		return fmt.Errorf("while appending project context call: %w", err)
 	}
 	responseEvent := &session.Event{
-		ID:           uuid.NewString(),
-		InvocationID: ctx.InvocationID(),
-		Author:       "user",
-		Branch:       ctx.Branch(),
-		Timestamp:    time.Now().UTC(),
-		Content:      responseContent,
+		ID:             uuid.NewString(),
+		InvocationID:   ctx.InvocationID(),
+		Author:         "user",
+		Branch:         ctx.Branch(),
+		Timestamp:      time.Now().UTC(),
+		Content:        responseContent,
+		CustomMetadata: map[string]any{policy.InjectedContextKey: true},
 	}
 	if err := sess.Service.AppendEvent(ctx, agentSession, responseEvent); err != nil {
 		return fmt.Errorf("while appending project context response: %w", err)

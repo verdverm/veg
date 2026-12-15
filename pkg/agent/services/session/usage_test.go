@@ -233,4 +233,70 @@ func TestSessionViewReportsUsage(t *testing.T) {
 	}
 }
 
+// A handle produced by List has not loaded events. Its usage must not claim to
+// be a truthful zero: accounting for a handle that was never hydrated is
+// unknown, not zero.
+func TestListHandleUsageIsNotSilentlyZero(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+
+	listed, err := s.List(t.Context(), &session.ListRequest{AppName: "app", UserID: "user"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed.Sessions) != 1 {
+		t.Fatalf("listed %d sessions", len(listed.Sessions))
+	}
+	local, ok := listed.Sessions[0].(*localSession)
+	if !ok {
+		t.Fatalf("unexpected session type %T", listed.Sessions[0])
+	}
+	// The canonical handle already carries the account from the appends, so a
+	// List call must not wipe it with a rebuild over nil events.
+	if got := local.Usage(); got.Session.Turns != 1 {
+		t.Fatalf("usage after List = %+v, want the 1 turn already recorded", got.Session)
+	}
+}
+
+// Usage() must not race the first append on a fresh session handle.
+func TestUsageReadRacesFirstAppend(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := created.Session.(*localSession)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				_ = local.Usage()
+			}
+		}
+	}()
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	close(stop)
+	<-done
+	if got := local.Usage(); got.Session.Turns != 1 {
+		t.Fatalf("usage = %+v", got.Session)
+	}
+}
+
 var _ = model.LLMResponse{}

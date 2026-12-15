@@ -185,4 +185,50 @@ func TestParallelCallCount(t *testing.T) {
 	}
 }
 
+func intp(v int) *int { return &v }
+
+// step.maxOutputTokens bounds one response part. AfterModel is the last place a
+// response can be bounded before it reaches the session and the next request,
+// so an oversized part must come out shortened, with a notice saying so.
+func TestAfterModelCallbackTrimsOversizedResponsePart(t *testing.T) {
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
+		Step: config.StepLimits{MaxOutputTokens: intp(2)},
+	}}), policy.Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	long := strings.Repeat("word ", 80)
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		{Text: long},
+	}}}
+	out, err := c.AfterModelCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, resp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		t.Fatal("oversized response part was not trimmed")
+	}
+	shortened, hasNotice := false, false
+	for _, part := range out.Content.Parts {
+		if strings.Contains(part.Text, "maxOutputTokens") {
+			hasNotice = true
+			continue
+		}
+		if part.Text != "" && len(part.Text) < len(long) {
+			shortened = true
+		}
+	}
+	if !shortened {
+		t.Fatalf("no part was shortened: %#v", out.Content.Parts)
+	}
+	if !hasNotice {
+		t.Fatalf("no notice for the trimmed part: %#v", out.Content.Parts)
+	}
+	if len(resp.Content.Parts) != 1 || resp.Content.Parts[0].Text != long {
+		t.Fatal("original response was mutated")
+	}
+}
+
 var _ session.Session = (*usageStub)(nil)

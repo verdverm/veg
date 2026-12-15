@@ -27,16 +27,22 @@ type localSession struct {
 	state     map[string]any
 	updatedAt time.Time
 	// account owns the session's usage. It is updated once per accepted
-	// event, after the commit succeeds, and read back as a snapshot.
+	// event, after the commit succeeds, and read back as a snapshot. The
+	// pointer is only assigned under s.mu (appendEvent, replace).
 	account *policy.Account
 }
 
-// Usage reports the session's accumulated usage.
+// Usage reports the session's accumulated usage. The account pointer is guarded
+// by s.mu: it is allocated on first use by whichever goroutine appends first,
+// and callbacks read it from other goroutines.
 func (s *localSession) Usage() policy.Usage {
-	if s.account == nil {
+	s.mu.RLock()
+	account := s.account
+	s.mu.RUnlock()
+	if account == nil {
 		return policy.Usage{Session: policy.ScopeUsage{ToolCalls: map[string]int{}}, Turn: policy.ScopeUsage{ToolCalls: map[string]int{}}}
 	}
-	return s.account.Snapshot()
+	return account.Snapshot()
 }
 
 func (s *localSession) ID() string {
@@ -75,22 +81,23 @@ func (s *localSession) LastUpdateTime() time.Time {
 	return s.updatedAt.UTC()
 }
 
+// replace swaps the whole event set (load, clone, splice) and recomputes usage
+// from it. A handle whose events were never loaded (nil) keeps whatever
+// accounting it already had: zero usage for a session with history is a wrong
+// number, not a safe default.
 func (s *localSession) replace(state map[string]any, events []*session.Event, updatedAt time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = state
-	s.events = events
 	s.updatedAt = updatedAt
-	s.rebuildAccountLocked()
-}
-
-// rebuildAccountLocked recomputes usage from the canonical event list. It runs
-// whenever the event set is replaced wholesale (load, clone, splice).
-func (s *localSession) rebuildAccountLocked() {
+	if events == nil {
+		return
+	}
+	s.events = events
 	if s.account == nil {
 		s.account = policy.NewAccount()
 	}
-	s.account.Rebuild(s.events)
+	s.account.Rebuild(events)
 }
 
 // sessionView exposes a filtered event history without copying any mutable

@@ -182,4 +182,38 @@ func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
 	}
 }
 
+// A lines trim must fire on the real AfterTool input: a result map whose
+// items carry multi-line text. The aggregate JSON encoding is one line, so the
+// line count has to be taken from the item text, not from the blob.
+func TestAfterToolTrimLineUnitThroughCallback(t *testing.T) {
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+	}), policy.Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	content := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	result := map[string]any{"results": []any{
+		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "content": content},
+	}}
+	args := map[string]any{"requests": []any{map[string]any{"path": "a.txt"}}}
+	after, err := c.AfterToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args, result, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after == nil {
+		t.Fatal("line trim did not fire on the real AfterTool input")
+	}
+	item := after["results"].([]any)[0].(map[string]any)
+	if item["content"] != "a\nb\n" {
+		t.Fatalf("content = %q, want first two lines", item["content"])
+	}
+	if item["truncated"] != true || item["note"] == "" {
+		t.Fatalf("trim metadata = %#v", item)
+	}
+}
+
 var _ tool.Tool = namedTool("")

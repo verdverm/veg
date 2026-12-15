@@ -74,6 +74,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
+
 // execResultsFromResponse reports what ran and what it emitted. It does not
 // trim: deciding what the model sees belongs to the AfterTool hook, which
 // still has the full result shape and the caller's limits.

@@ -37,10 +37,3 @@ func TestFirstLines(t *testing.T) {
 		t.Fatalf("zero keep = %q", got)
 	}
 }
-
-func TestTrimTextBypassesWithoutSpec(t *testing.T) {
-	p := compileLimits(t, config.Limits{})
-	if got := p.TrimText(context.Background(), "tools", "unchanged", nil); got != "unchanged" {
-		t.Fatalf("no-spec trim = %q", got)
-	}
-}

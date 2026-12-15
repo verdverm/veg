@@ -390,12 +390,11 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			// Restore filtered elements and their original indices.
 			pol.MergeFilteredResults(t.Name(), args, result)
-			// Bounding the whole result is the last chance to keep oversized
-			// output out of the context; the tool reports its own items.
-			if out, ok := toolResultText(result); ok {
-				if verdict := pol.CheckToolResult(ctx, t.Name(), out); verdict.Kind == policy.Trim {
-					return applyResultTrim(ctx, pol, t.Name(), result, verdict, out), nil
-				}
+			// Bounding the result is the last chance to keep oversized output out
+			// of the context. Each item is checked on its own text, where line
+			// structure exists; nothing is shortened means nothing changes.
+			if trimmed := trimToolResult(ctx, pol, t.Name(), result); trimmed != nil {
+				return trimmed, nil
 			}
 			return nil, nil
 		},
@@ -408,6 +407,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			}
 			if verdict := pol.CheckModelResponse(res, sessionUsage(sess)); verdict.Kind == policy.Stop {
 				return terminalResponse(verdict.Notice), nil
+			}
+			// Bound each response part before it becomes history.
+			if trimmed := trimResponseParts(ctx, pol, res); trimmed != nil {
+				res = trimmed
 			}
 			// Drop excess tool calls before the flow runs any of them, so they
 			// neither execute nor land in the session history.

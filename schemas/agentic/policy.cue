@@ -19,7 +19,6 @@ package agentic
 
 	session: {
 		maxOutputTokens?: int & >=-1
-		maxBatchSize?:    int & >=-1
 		maxToolCalls?:    int & >=-1 // call/response pairs, counted as one
 		maxSteps?:        int & >=-1 // model round trips in the whole session
 		maxTurns?:        int & >=-1 // user/assistant pairs
@@ -27,7 +26,6 @@ package agentic
 
 	turn: {
 		maxOutputTokens?: int & >=-1
-		maxBatchSize?:    int & >=-1
 		maxToolCalls?:    int & >=-1
 		maxSteps?:        int & >=-1 // model round trips in one invocation
 	}
@@ -39,7 +37,9 @@ package agentic
 	}
 
 	tools: {
-		// per tool call / batch element
+		// per tool call / batch element. maxBatchSize is tool-scope only: it
+		// bounds one tool call's request list, so it has no session or turn
+		// counterpart.
 		maxOutputTokens?: int & >=-1
 		maxBatchSize?:    int & >=-1
 		maxToolCalls?:    int & >=-1
@@ -71,14 +71,12 @@ package agentic
 #Guidance: {
 	session: {
 		maxOutputTokens?: string
-		maxBatchSize?:    string
 		maxToolCalls?:    string
 		maxSteps?:        string
 		maxTurns?:        string
 	}
 	turn: {
 		maxOutputTokens?: string
-		maxBatchSize?:    string
 		maxToolCalls?:    string
 		maxSteps?:        string
 	}

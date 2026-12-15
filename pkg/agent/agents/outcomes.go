@@ -67,6 +67,41 @@ func parallelCallCount(resp *model.LLMResponse) int {
 	return n
 }
 
+// trimResponseParts bounds every text part of a model response to the step
+// output limit, so one oversized part cannot reach the session history or the
+// next request whole. Each shortened part is followed by the limit notice. The
+// response is copied, never mutated in place; nil means nothing was trimmed.
+func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMResponse) *model.LLMResponse {
+	if resp == nil || resp.Content == nil {
+		return nil
+	}
+	parts := make([]*genai.Part, 0, len(resp.Content.Parts))
+	trimmed := false
+	for _, part := range resp.Content.Parts {
+		if part == nil || part.Text == "" {
+			parts = append(parts, part)
+			continue
+		}
+		limited := pol.LimitText(ctx, part.Text)
+		if limited.Notice == "" {
+			parts = append(parts, part)
+			continue
+		}
+		copied := *part
+		copied.Text = limited.Content
+		parts = append(parts, &copied, &genai.Part{Text: limited.Notice})
+		trimmed = true
+	}
+	if !trimmed {
+		return nil
+	}
+	out := *resp
+	content := *resp.Content
+	content.Parts = parts
+	out.Content = &content
+	return &out
+}
+
 // trimResponseCalls keeps the first keep tool calls of a model response and
 // replaces the dropped ones with a notice part. The response is copied, never
 // mutated in place.
@@ -109,13 +144,12 @@ func toolResultText(result map[string]any) (string, bool) {
 	return string(encoded), true
 }
 
-// applyResultTrim shortens the string fields of an existing results array in
-// place, copying as it goes, so the tool's declared {results: [...]} shape
-// survives the trim. Each trimmed item is marked truncated with a note and the
-// items are kept in order. Results without a results array (external and MCP
-// tools) fall back to a flat content/truncated/note map. The original result
-// is never mutated.
-func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
+// trimToolResult bounds one tool result map. Each results item's string fields
+// are checked on their own, which is where multi-line text lives and where a
+// lines trim can fire; results without a results array (external and MCP
+// tools) fall back to the aggregate JSON text. The original result is never
+// mutated, and nil means nothing was shortened.
+func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result map[string]any) map[string]any {
 	if items, ok := result["results"].([]any); ok {
 		trimmed := make([]any, len(items))
 		changed := false
@@ -134,18 +168,22 @@ func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, resul
 				if !ok || text == "" {
 					continue
 				}
-				if verdict := pol.CheckToolResult(ctx, tool, text); verdict.Kind == policy.Trim {
-					copy[field] = pol.TrimUnits(ctx, text, verdict.Keep, verdict.KeepUnit)
-					copy["truncated"] = true
-					copy["note"] = verdict.Notice
-					changed = true
+				verdict := pol.CheckToolResult(ctx, tool, text)
+				if verdict.Kind != policy.Trim {
+					continue
 				}
+				copy[field] = pol.TrimUnits(ctx, text, verdict.Keep, verdict.KeepUnit)
+				copy["truncated"] = true
+				copy["note"] = verdict.Notice
+				if verdict.KeepUnit == "lines" && field == "content" {
+					markTruncatedAtLine(copy, verdict.Keep)
+				}
+				changed = true
 			}
 			trimmed[i] = copy
 		}
 		if !changed {
-			// Nothing to shorten: return the original map untouched.
-			return result
+			return nil
 		}
 		out := make(map[string]any, len(result))
 		for k, val := range result {
@@ -154,6 +192,30 @@ func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, resul
 		out["results"] = trimmed
 		return out
 	}
+	out, ok := toolResultText(result)
+	if !ok {
+		return nil
+	}
+	if v := pol.CheckToolResult(ctx, tool, out); v.Kind == policy.Trim {
+		return applyResultTrim(ctx, pol, tool, result, v, out)
+	}
+	return nil
+}
+
+// markTruncatedAtLine records where a line-trimmed read resumes: the last line
+// kept, given the item's startLine.
+func markTruncatedAtLine(item map[string]any, kept int) {
+	start, ok := item["startLine"].(int)
+	if !ok || start < 1 {
+		start = 1
+	}
+	item["truncatedAtLine"] = start + kept - 1
+}
+
+// applyResultTrim shortens a flat result with no results array: the trimmed
+// JSON is re-decoded when it still parses, otherwise the text lands in content.
+// The original result is never mutated.
+func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
 	trimmed := pol.TrimUnits(ctx, out, v.Keep, v.KeepUnit)
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {

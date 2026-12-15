@@ -7,11 +7,27 @@ import (
 	"google.golang.org/genai"
 )
 
+// InjectedContextKey marks an event as veg's own injected project context, not
+// model activity or a user turn. Tagged events contribute nothing to usage:
+// the model did not request this call, so it must not spend the model's step
+// budget or per-tool call quota.
+const InjectedContextKey = "veg.injectedContext"
+
+// IsInjectedContextEvent reports whether the event was injected by veg.
+func IsInjectedContextEvent(event *session.Event) bool {
+	if event == nil {
+		return false
+	}
+	injected, _ := event.CustomMetadata[InjectedContextKey].(bool)
+	return injected
+}
+
 // EventDelta derives the contribution of one persisted event to accounting.
 // It is a pure fold: the same event always produces the same delta.
 //
 // Rules:
 //   - partial events contribute nothing
+//   - injected project context contributes nothing
 //   - a user text event starts a turn and adds no steps or output
 //   - a model round trip (a model event carrying text, thinking, or function
 //     calls) is one step
@@ -19,7 +35,7 @@ import (
 //   - output tokens come from the provider's UsageMetadata
 func EventDelta(event *session.Event) ScopeUsage {
 	delta := ScopeUsage{ToolCalls: map[string]int{}}
-	if event == nil || event.Partial {
+	if event == nil || event.Partial || IsInjectedContextEvent(event) {
 		return delta
 	}
 	if event.UsageMetadata != nil {
@@ -107,7 +123,7 @@ type FoldState struct {
 // counters reset when the event's invocation differs from the current one, and
 // a turn is counted once per invocation on the first user text event.
 func FoldEvent(u Usage, event *session.Event, state *FoldState) Usage {
-	if event == nil || event.Partial {
+	if event == nil || event.Partial || IsInjectedContextEvent(event) {
 		return u
 	}
 	next := Usage{Session: cloneScope(u.Session), Turn: cloneScope(u.Turn)}

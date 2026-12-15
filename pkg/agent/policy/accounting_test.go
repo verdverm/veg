@@ -143,6 +143,31 @@ func TestAccountRebuildMatchesFold(t *testing.T) {
 	}
 }
 
+// Injected project context is veg's own bookkeeping, not model activity: it
+// must not consume the model's step or per-tool call quotas, and it must not
+// count as a turn. Anything tagged as injection contributes nothing.
+func TestEventDeltaSkipsInjectedContext(t *testing.T) {
+	call := modelEvent("inv", callPart("1", "fs_read"))
+	call.CustomMetadata = map[string]any{InjectedContextKey: true}
+	response := modelEvent("inv", &genai.Part{FunctionResponse: &genai.FunctionResponse{Name: "fs_read"}})
+	response.CustomMetadata = map[string]any{InjectedContextKey: true}
+
+	for name, event := range map[string]*session.Event{"call": call, "response": response} {
+		delta := EventDelta(event)
+		if delta.Steps != 0 || delta.Calls != 0 || len(delta.ToolCalls) != 0 {
+			t.Fatalf("%s: injected event billed as model activity: %+v", name, delta)
+		}
+	}
+
+	u := Usage{Session: ScopeUsage{ToolCalls: map[string]int{}}, Turn: ScopeUsage{ToolCalls: map[string]int{}}}
+	var state FoldState
+	u = FoldEvent(u, call, &state)
+	u = FoldEvent(u, response, &state)
+	if u.Session.Steps != 0 || u.Session.Calls != 0 || u.Turn.Steps != 0 || u.Turn.Calls != 0 {
+		t.Fatalf("injection consumed quotas: session=%+v turn=%+v", u.Session, u.Turn)
+	}
+}
+
 func TestAccountSnapshotIsACopy(t *testing.T) {
 	a := NewAccount()
 	a.Observe(modelEvent("inv", &genai.Part{FunctionResponse: &genai.FunctionResponse{Name: "exec"}}))

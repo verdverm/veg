@@ -2,6 +2,9 @@ package config
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -112,6 +115,76 @@ func TestMergeLimitsKeepsPerSelectorRules(t *testing.T) {
 	}
 	if got := merged.Tools.Limits.MaxOutputTokens; got == nil || *got != 5000 {
 		t.Fatalf("base tool limit lost: %v", got)
+	}
+}
+
+// Batch size is a tool-scope concept: it bounds one tool call's request list.
+// The schema must not advertise it at session or turn scope, where no check
+// could ever read it.
+func TestBatchSizeIsToolScopeOnly(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "..", "schemas", "agentic", "policy.cue"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := string(src)
+	limitsStart := strings.Index(schema, "#Limits:")
+	rulesStart := strings.Index(schema, "#ToolLimitRule:")
+	if limitsStart < 0 || rulesStart < 0 || rulesStart < limitsStart {
+		t.Fatalf("could not find the #Limits block in the schema")
+	}
+	limits := schema[limitsStart:rulesStart]
+	for _, scope := range []string{"session", "turn", "step"} {
+		block := cueScopeBlock(t, limits, scope)
+		if strings.Contains(block, "maxBatchSize") {
+			t.Fatalf("%s scope declares maxBatchSize:\n%s", scope, block)
+		}
+	}
+	if block := cueScopeBlock(t, limits, "tools"); !strings.Contains(block, "maxBatchSize") {
+		t.Fatalf("tools scope lost maxBatchSize:\n%s", block)
+	}
+}
+
+// cueScopeBlock extracts the braced body of a top-level scope in a schema
+// block, so a test can assert on one scope alone.
+func cueScopeBlock(t *testing.T, block, scope string) string {
+	t.Helper()
+	marker := "\t" + scope + ": {"
+	start := strings.Index(block, marker)
+	if start < 0 {
+		t.Fatalf("scope %q not found", scope)
+	}
+	depth := 0
+	for i := start; i < len(block); i++ {
+		switch block[i] {
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				return block[start : i+1]
+			}
+		}
+	}
+	t.Fatalf("scope %q is not closed", scope)
+	return ""
+}
+
+// A malformed scalar in a flat selector map is an error, not an unset
+// limit. maxOutputTokens: "5000" silently disabling the cap is the failure.
+func TestToolLimitSelectorRejectsMalformedScalar(t *testing.T) {
+	var l Limits
+	err := json.Unmarshal([]byte(`{"tools":{"maxOutputTokens":"5000"}}`), &l)
+	if err == nil {
+		t.Fatalf("malformed maxOutputTokens decoded to %v, want an error", l.Tools.Limits.MaxOutputTokens)
+	}
+	err = json.Unmarshal([]byte(`{"tools":{"maxBatchSize":1.5}}`), &l)
+	if err == nil {
+		t.Fatal("non-integer maxBatchSize accepted")
+	}
+	var g Guidance
+	err = json.Unmarshal([]byte(`{"tools":{"maxToolCalls":7}}`), &g)
+	if err == nil {
+		t.Fatalf("numeric maxToolCalls guidance accepted as %q", g.Tools.Guidance.MaxToolCalls)
 	}
 }
 

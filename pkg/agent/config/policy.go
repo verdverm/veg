@@ -25,17 +25,18 @@ type UnitLimits struct {
 	MaxToolCalls    *int `json:"maxToolCalls,omitempty"`
 }
 
+// SessionLimits bound the conversation's aggregate. Batch size is tool-scope
+// only, so it is not a field here.
 type SessionLimits struct {
 	MaxOutputTokens *int `json:"maxOutputTokens,omitempty"`
-	MaxBatchSize    *int `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    *int `json:"maxToolCalls,omitempty"`
 	MaxSteps        *int `json:"maxSteps,omitempty"` // model round trips in the whole session
 	MaxTurns        *int `json:"maxTurns,omitempty"` // user/assistant pairs
 }
 
+// TurnLimits bound one invocation's aggregate. Batch size is tool-scope only.
 type TurnLimits struct {
 	MaxOutputTokens *int `json:"maxOutputTokens,omitempty"`
-	MaxBatchSize    *int `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    *int `json:"maxToolCalls,omitempty"`
 	MaxSteps        *int `json:"maxSteps,omitempty"` // model round trips in one invocation
 }
@@ -117,9 +118,6 @@ func MergeLimits(base, override Limits) Limits {
 	if override.Session.MaxOutputTokens != nil {
 		out.Session.MaxOutputTokens = override.Session.MaxOutputTokens
 	}
-	if override.Session.MaxBatchSize != nil {
-		out.Session.MaxBatchSize = override.Session.MaxBatchSize
-	}
 	if override.Session.MaxToolCalls != nil {
 		out.Session.MaxToolCalls = override.Session.MaxToolCalls
 	}
@@ -131,9 +129,6 @@ func MergeLimits(base, override Limits) Limits {
 	}
 	if override.Turn.MaxOutputTokens != nil {
 		out.Turn.MaxOutputTokens = override.Turn.MaxOutputTokens
-	}
-	if override.Turn.MaxBatchSize != nil {
-		out.Turn.MaxBatchSize = override.Turn.MaxBatchSize
 	}
 	if override.Turn.MaxToolCalls != nil {
 		out.Turn.MaxToolCalls = override.Turn.MaxToolCalls
@@ -197,7 +192,6 @@ type UnitGuidance struct {
 
 type SessionGuidance struct {
 	MaxOutputTokens string `json:"maxOutputTokens,omitempty"`
-	MaxBatchSize    string `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    string `json:"maxToolCalls,omitempty"`
 	MaxSteps        string `json:"maxSteps,omitempty"`
 	MaxTurns        string `json:"maxTurns,omitempty"`
@@ -205,7 +199,6 @@ type SessionGuidance struct {
 
 type TurnGuidance struct {
 	MaxOutputTokens string `json:"maxOutputTokens,omitempty"`
-	MaxBatchSize    string `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    string `json:"maxToolCalls,omitempty"`
 	MaxSteps        string `json:"maxSteps,omitempty"`
 }
@@ -266,11 +259,23 @@ func (t *ToolLimitConfig) UnmarshalJSON(data []byte) error {
 	for name, value := range raw {
 		switch name {
 		case "maxOutputTokens":
-			t.Limits.MaxOutputTokens = rawInt(value)
+			v, err := rawInt(value)
+			if err != nil {
+				return fmt.Errorf("tool limits: %s: %w", name, err)
+			}
+			t.Limits.MaxOutputTokens = v
 		case "maxBatchSize":
-			t.Limits.MaxBatchSize = rawInt(value)
+			v, err := rawInt(value)
+			if err != nil {
+				return fmt.Errorf("tool limits: %s: %w", name, err)
+			}
+			t.Limits.MaxBatchSize = v
 		case "maxToolCalls":
-			t.Limits.MaxToolCalls = rawInt(value)
+			v, err := rawInt(value)
+			if err != nil {
+				return fmt.Errorf("tool limits: %s: %w", name, err)
+			}
+			t.Limits.MaxToolCalls = v
 		default:
 			var rule ToolLimitRule
 			if err := json.Unmarshal(value, &rule); err != nil {
@@ -308,11 +313,23 @@ func (t *ToolGuidanceConfig) UnmarshalJSON(data []byte) error {
 	for name, value := range raw {
 		switch name {
 		case "maxOutputTokens":
-			t.Guidance.MaxOutputTokens = rawString(value)
+			v, err := rawString(value)
+			if err != nil {
+				return fmt.Errorf("tool guidance: %s: %w", name, err)
+			}
+			t.Guidance.MaxOutputTokens = v
 		case "maxBatchSize":
-			t.Guidance.MaxBatchSize = rawString(value)
+			v, err := rawString(value)
+			if err != nil {
+				return fmt.Errorf("tool guidance: %s: %w", name, err)
+			}
+			t.Guidance.MaxBatchSize = v
 		case "maxToolCalls":
-			t.Guidance.MaxToolCalls = rawString(value)
+			v, err := rawString(value)
+			if err != nil {
+				return fmt.Errorf("tool guidance: %s: %w", name, err)
+			}
+			t.Guidance.MaxToolCalls = v
 		default:
 			var rule ToolGuidanceRule
 			if err := json.Unmarshal(value, &rule); err != nil {
@@ -341,20 +358,23 @@ func (t ToolGuidanceConfig) MarshalJSON() ([]byte, error) {
 	return json.Marshal(raw)
 }
 
-func rawInt(value json.RawMessage) *int {
+// rawInt decodes one integer scalar from a flat selector map. A malformed
+// value is an error, not an unset limit: silently dropping a cap the user
+// wrote is worse than refusing the config.
+func rawInt(value json.RawMessage) (*int, error) {
 	var v int
 	if err := json.Unmarshal(value, &v); err != nil {
-		return nil
+		return nil, fmt.Errorf("must be an integer: %w", err)
 	}
-	return &v
+	return &v, nil
 }
 
-func rawString(value json.RawMessage) string {
+func rawString(value json.RawMessage) (string, error) {
 	var v string
 	if err := json.Unmarshal(value, &v); err != nil {
-		return ""
+		return "", fmt.Errorf("must be a string: %w", err)
 	}
-	return v
+	return v, nil
 }
 
 // OrderedToolSelectors applies the same precedence as permissions: broad
@@ -411,12 +431,10 @@ func ValidateLimits(l Limits) error {
 		value *int
 	}{
 		{"session.maxOutputTokens", l.Session.MaxOutputTokens},
-		{"session.maxBatchSize", l.Session.MaxBatchSize},
 		{"session.maxToolCalls", l.Session.MaxToolCalls},
 		{"session.maxSteps", l.Session.MaxSteps},
 		{"session.maxTurns", l.Session.MaxTurns},
 		{"turn.maxOutputTokens", l.Turn.MaxOutputTokens},
-		{"turn.maxBatchSize", l.Turn.MaxBatchSize},
 		{"turn.maxToolCalls", l.Turn.MaxToolCalls},
 		{"turn.maxSteps", l.Turn.MaxSteps},
 		{"step.maxOutputTokens", l.Step.MaxOutputTokens},

@@ -63,7 +63,10 @@ type Agent struct {
 	Mcp       []string `json:"mcp"`
 	SubAgents []string `json:"subagents"`
 
-	// Policy replaces the project policy when set for this agent.
+	// Policy replaces the project policy entirely when set for this agent,
+	// including its permissions and guidance. An agent that overrides only
+	// limits therefore also drops the project's permissions. Leave it unset
+	// to inherit the project policy.
 	Policy *Policy `json:"policy,omitempty"`
 
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent

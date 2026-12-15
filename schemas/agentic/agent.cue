@@ -30,7 +30,9 @@ Agent: {
 	mcp:       [...string]
 	subagents: [...string]
 
-	// Replaces the project policy when present, including with an empty map.
+	// Replaces the project policy entirely when present, including its
+	// permissions and guidance. An agent that sets only limits also drops the
+	// project's permissions. Unset inherits the project policy.
 	policy?: #Policy
 
 	// name of an agentic environment

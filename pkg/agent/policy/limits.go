@@ -179,7 +179,7 @@ func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict {
 func (p *Policy) CheckParallelCalls(n int) Verdict {
 	max := p.limits.limits.Step.MaxToolCalls
 	if allowed(n, max) {
-		return Verdict{Kind: Allow, Keep: n, Remaining: limitValue(max) - n}
+		return Verdict{Kind: Allow, Keep: -1, Remaining: -1}
 	}
 	keep := limitValue(max)
 	if keep < 0 {
@@ -189,7 +189,7 @@ func (p *Policy) CheckParallelCalls(n int) Verdict {
 	v.Kind = Trim
 	v.Keep = keep
 	v.KeepUnit = "calls"
-	v.Remaining = 0
+	v.Remaining = n - keep
 	v.Offset = keep
 	return v
 }
@@ -215,6 +215,12 @@ func batchLen(args map[string]any) int {
 // CheckToolLimits checks the tool scope for one call before it runs: batch size
 // and per-tool/per-turn call counts. Every batch element's resource is
 // authorized separately by the permission checks.
+//
+// The call counts are of completed call/response pairs in the account, so they
+// lag a parallel burst: N calls requested by one model response all see the
+// same snapshot and can overshoot a per-tool cap by up to N-1. step.maxToolCalls
+// is what bounds a parallel burst; the per-tool cap is enforced from the next
+// response onward.
 func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 	limits := p.toolLimits(tool)
 	if !allowed(n, limits.MaxBatchSize) {
@@ -233,11 +239,12 @@ func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 
 // CheckToolResult checks one tool result (a call or a single batch element)
 // against the tool-scope output limit and reports the trim. It never mutates
-// the result; the caller applies the trim with TrimText.
+// the result; the caller applies the trim with TrimUnits.
 //
 // Two limits can bite here: the token cap (maxOutputTokens) and, when the
-// inherited trim spec says so, a line count. Whichever is exceeded first
-// decides the verdict's paging fields.
+// inherited trim spec says so, a line count. When both are armed the line trim
+// wins: lines are the unit the configured trim names, and it is the more
+// aggressive cut. The paging fields are in whatever unit KeepUnit names.
 func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict {
 	max := p.toolLimits(tool).MaxOutputTokens
 	tokenOver := false
@@ -254,19 +261,20 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict 
 	if !tokenOver && !lineOver {
 		return allowVerdict()
 	}
-	verdict := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d tokens", tool, keptTokens, original))
-	verdict.Kind = Trim
-	verdict.Keep = keptTokens
-	verdict.KeepUnit = "tokens"
-	verdict.Remaining = limitValue(max) - keptTokens
-	verdict.Offset = keptTokens
-	if lineOver && (!tokenOver || lineSpec.First < keptTokens) {
-		verdict.Detail = fmt.Sprintf("%s tool result kept %d of %d lines", tool, lineSpec.First, lines)
-		verdict.Notice = p.notice("tools", "maxOutputTokens", tool, verdict.Detail)
-		verdict.Keep = lineSpec.First
-		verdict.KeepUnit = "lines"
-		verdict.Offset = lineSpec.First
-		verdict.Remaining = lines - lineSpec.First
+	if lineOver {
+		v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d lines", tool, lineSpec.First, lines))
+		v.Kind = Trim
+		v.Keep = lineSpec.First
+		v.KeepUnit = "lines"
+		v.Offset = lineSpec.First
+		v.Remaining = lines - lineSpec.First
+		return v
 	}
-	return verdict
+	v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d tokens", tool, keptTokens, original))
+	v.Kind = Trim
+	v.Keep = keptTokens
+	v.KeepUnit = "tokens"
+	v.Offset = keptTokens
+	v.Remaining = original - keptTokens
+	return v
 }

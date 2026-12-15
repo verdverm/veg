@@ -31,7 +31,6 @@ func (p *Policy) customGuidance(scope, limit, tool string) string {
 		}
 		if custom := unitGuidance(config.UnitGuidance{
 			MaxOutputTokens: p.guidance.guidance.Session.MaxOutputTokens,
-			MaxBatchSize:    p.guidance.guidance.Session.MaxBatchSize,
 			MaxToolCalls:    p.guidance.guidance.Session.MaxToolCalls,
 		}, limit); custom != "" {
 			out = custom
@@ -42,7 +41,6 @@ func (p *Policy) customGuidance(scope, limit, tool string) string {
 		}
 		if custom := unitGuidance(config.UnitGuidance{
 			MaxOutputTokens: p.guidance.guidance.Turn.MaxOutputTokens,
-			MaxBatchSize:    p.guidance.guidance.Turn.MaxBatchSize,
 			MaxToolCalls:    p.guidance.guidance.Turn.MaxToolCalls,
 		}, limit); custom != "" {
 			out = custom
@@ -120,24 +118,6 @@ func (p *Policy) stop(scope, limit, tool, detail string) Verdict {
 }
 
 // --- trimming: how to cut when a limit is hit -------------------------------
-
-// TrimText applies the policy's trim rule to out: keep the first N lines or
-// the token-bounded prefix, per the inherited trim spec for the scope.
-//
-// A scope without a trim spec falls back to token truncation at max.
-func (p *Policy) TrimText(ctx context.Context, scope, out string, max *int) string {
-	if spec, ok := p.TrimSpec(scope); ok {
-		return p.TrimUnits(ctx, out, spec.First, spec.Unit)
-	}
-	if p.truncator == nil || max == nil || *max < 0 {
-		return out
-	}
-	kept, _, _, err := p.truncator.Truncate(ctx, out, *max)
-	if err != nil {
-		return out
-	}
-	return kept
-}
 
 // TrimUnits keeps the first keep tokens or lines of out, per unit. It is the
 // effect a caller applies after a Trim verdict told it how much to retain.

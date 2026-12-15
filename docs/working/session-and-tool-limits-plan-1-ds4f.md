@@ -38,7 +38,7 @@ Document structure:
 - **Outcomes are handled in one place.** Error, interrupt, limit, and permission are the same category of "this operation was refused or cut short". They are produced by the lower level as a decision, and their consequences are applied by one higher-level component that also owns accounting, resolution, and persistence — at the session service's `AppendEvent` boundary.
 - **Accounting is a separate concern** with a single owner, updated once per accepted transition, supplied to checks as plain values.
 - **Per-scope limits mean per-scope checks.** No cross-scope subtraction of one measurement from another; each scope's numbers are its own. Aggregate turn/session caps are enforced by the owner at accept time, forgiving brief overage rather than pushing remaining-budget math into lower checks.
-- **Net deletion.** The result should remove significantly more code than it adds. `sessionUsage`, `eventUsage`, the fetcher, the lock, `beginInvocation`, the `Policy` mutability, the second policy package, and the wrapper of effects around checks all disappear.
+- **Code moved and was tested, not net deleted.** `sessionUsage`, `eventUsage`, the fetcher, the lock, `beginInvocation`, the `Policy` mutability, the second policy package, and the wrapper of effects around checks all disappear, but the accounting layer that did not exist before was added in their place: the branch came in at net +1244 lines. The broken structure was deleted; the honest claim is that complexity moved and is now covered by boundary tests.
 
 ### Non-goals
 
@@ -696,7 +696,7 @@ Expected additions:
 - An outcome/accounting component at the session boundary: usage fold (event → delta), outcome resolution (deny, trim, drop, stop), and a `Usage` accessor.
 - A canonical session handle field on `agents.Session`.
 
-Tell-tale sign the change succeeded: `pkg/agent/policy` has no `sync` import, no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules, supplies numbers, and asserts verdicts.
+Tell-tale sign the change succeeded: `pkg/agent/policy` has no `session.Service` reference, no `agent.Context` in its exported API, and a test file that only constructs rules, supplies numbers, and asserts verdicts. (`accounting.go` and `tokenizer.go` do import `sync`: `Account` owns the mutex around its usage, and the tokenizer is a process-wide singleton. That placement is recorded in §11.)
 
 ---
 
@@ -809,9 +809,10 @@ File map — named after the concepts, not one grab-bag `policy.go`:
 | `CheckToolLimits` | tools + turn | `(tool string, n int, u Usage) Verdict` |
 | `CheckToolCall` | tools + turn + permission plan | `(tool string, args map[string]any, u Usage) (Verdict, *BatchPlan)` |
 | `CheckToolResult` | tools | `(ctx context.Context, tool, out string) Verdict` |
-| `CheckAuthorization` | permission | `(tool, resource, detail string) Verdict` |
 
-**Tool-local helpers (same call sites as before):** `BatchSize`, `CheckBatch` (returns error for tool handlers), `LimitItemOutput`, `LimitText`, `TrimText`, `TrimUnits`, `Notice`.
+**Tool-local helpers (same call sites as before):** `BatchSize`, `CheckBatch` (returns error for tool handlers), `LimitItemOutput`, `LimitText`, `TrimUnits`, `Notice`.
+
+`CheckAuthorization` and `Denial` were dropped during implementation: every caller uses `Authorize` + `Decision` (tools) or `Verdict` (hooks), so the two were dead API. `TrimText` was dropped for the same reason; `TrimUnits` is the effect called after a `Trim` verdict.
 
 **`EventDelta` vs `ResponseUsage`.** Both follow the same counting rules: one step per model round trip (an event carrying thinking/reply text/function calls), a function response completes a call/response pair (`Calls++`), user-role content is never a step, output tokens come from `UsageMetadata` (candidates + thoughts), partials contribute nothing. `ResponseUsage` is the same fold applied to a not-yet-persisted `*model.LLMResponse`.
 
@@ -833,7 +834,7 @@ The account is carried by `localSession.account` in `pkg/agent/services/session/
 
 - `appendEvent` (called only after `applyEvent` persisted the event) calls `account.Observe(event)` — success means counted once; a failed append never reaches it.
 - `replace` (called on `Create`, `Get`, `Clone`, `Splice`, and the splice re-read inside `Splice`) rebuilds the account from the replaced event slice.
-- `localSession.Usage()` returns a snapshot; `sessionView` inherits via `core`.
+- `localSession.Usage()` returns a snapshot; `sessionView` forwards `Usage()` to `core`, and compile-time assertions in `session.go` pin `UsageReader` on both handle types.
 
 ### 10.4 The kept session handle
 

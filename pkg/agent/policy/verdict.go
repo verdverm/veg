@@ -43,7 +43,7 @@ type Verdict struct {
 	Notice    string // Detail + guidance suffix
 	Keep      int    // for Trim: tokens or lines to retain; -1 = unchanged
 	KeepUnit  string // "tokens" or "lines"
-	Remaining int    // how much of the limit is left beyond what was kept; -1 = unknown
+	Remaining int    // for Trim: units of the result discarded beyond the kept prefix; -1 = unknown
 	Offset    int    // where the next page starts (units consumed so far)
 }
 

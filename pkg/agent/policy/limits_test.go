@@ -159,9 +159,9 @@ func TestCheckModelResponseUsesProviderMetadata(t *testing.T) {
 
 func TestResponseUsageOneStepPerRoundTrip(t *testing.T) {
 	cases := map[string]*genai.Content{
-		"text":   {Role: genai.RoleModel, Parts: []*genai.Part{{Text: "reply"}}},
+		"text":     {Role: genai.RoleModel, Parts: []*genai.Part{{Text: "reply"}}},
 		"thinking": {Role: genai.RoleModel, Parts: []*genai.Part{{Text: "hmm", Thought: true}}},
-		"call":   {Role: genai.RoleModel, Parts: []*genai.Part{callPart("1", "fs_read")}},
+		"call":     {Role: genai.RoleModel, Parts: []*genai.Part{callPart("1", "fs_read")}},
 		"mixed": {Role: genai.RoleModel, Parts: []*genai.Part{
 			{Text: "reply"}, {Text: "think", Thought: true}, callPart("1", "fs_read"), callPart("2", "exec"),
 		}},
@@ -267,14 +267,41 @@ func TestCheckToolCallPerToolCount(t *testing.T) {
 	}
 }
 
+// Per-tool and per-turn call caps count completed call/response pairs, so a
+// single model response requesting N parallel calls of one tool can overshoot
+// the cap by up to N-1. This is a deliberate decision, not an accident: the
+// step scope (step.maxToolCalls) bounds how many calls one response may
+// request, and that is what stops a parallel burst.
+func TestParallelCallsOvershootPerToolCapByDesign(t *testing.T) {
+	p := compileLimits(t, config.Limits{
+		Step:  config.StepLimits{MaxToolCalls: intp(10)},
+		Tools: config.ToolLimitConfig{Rules: map[string]config.ToolLimitRule{"fs_read": {MaxToolCalls: intp(1)}}},
+	})
+	u := Usage{Turn: ScopeUsage{ToolCalls: map[string]int{}}}
+	// The first call passes the per-tool cap.
+	if v := p.CheckToolLimits("fs_read", 1, u); v.Kind != Allow {
+		t.Fatalf("first call rejected: %+v", v)
+	}
+	// A second parallel call sees the same snapshot: the cap only moves when
+	// the function response arrives.
+	if v := p.CheckToolLimits("fs_read", 1, u); v.Kind != Allow {
+		t.Fatalf("parallel call rejected against a stale snapshot: %+v", v)
+	}
+	// Once the pair is counted, the cap applies.
+	u.Turn.ToolCalls["fs_read"] = 1
+	if v := p.CheckToolLimits("fs_read", 1, u); v.Kind != Deny {
+		t.Fatalf("cap not enforced after the pair completed: %+v", v)
+	}
+}
+
 func TestCheckToolResultReportsTrim(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
 	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
 	if v.Kind != Trim || v.Scope != "tools" || v.KeepUnit != "tokens" || v.Keep == 0 {
 		t.Fatalf("verdict = %+v", v)
 	}
-	if v.Remaining != 2-v.Keep {
-		t.Fatalf("remaining = %d, keep = %d", v.Remaining, v.Keep)
+	if v.Remaining != 10-2 {
+		t.Fatalf("remaining = %d, want 8 discarded", v.Remaining)
 	}
 	if v := p.CheckToolResult(context.Background(), "exec", "one two"); v.Kind != Allow {
 		t.Fatalf("short result limited: %+v", v)
@@ -291,8 +318,62 @@ func TestCheckToolResultLineTrim(t *testing.T) {
 	if v.Keep != 2 || v.KeepUnit != "lines" || v.Remaining != 3 || v.Offset != 2 {
 		t.Fatalf("verdict = %+v", v)
 	}
-	if trimmed := p.TrimText(context.Background(), "tools", out, intp(500)); trimmed != "a\nb\n" {
-		t.Fatalf("trimmed = %q", trimmed)
+}
+
+// Remaining means one thing everywhere: how many units of the result were
+// dropped beyond the kept prefix. Keep is the retained prefix and Offset is
+// where the next page starts, in whatever unit KeepUnit names.
+func TestCheckToolResultRemainingIsDiscardedUnits(t *testing.T) {
+	lines := compilePolicy(t, config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+	})
+	out := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	v := lines.CheckToolResult(context.Background(), "exec", out)
+	if v.KeepUnit != "lines" || v.Keep != 2 || v.Offset != 2 {
+		t.Fatalf("line verdict = %+v", v)
+	}
+	if v.Remaining != 3 {
+		t.Fatalf("lines remaining = %d, want 3 discarded", v.Remaining)
+	}
+
+	tokens := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
+	tv := tokens.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
+	if tv.KeepUnit != "tokens" || tv.Keep == 0 {
+		t.Fatalf("token verdict = %+v", tv)
+	}
+	// The token branch reports discarded units too, not budget left under the
+	// cap: the original size is measured by the same truncator.
+	_, kept, original, err := localTokens(t).Truncate(context.Background(), "one two three four five six seven eight nine ten", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tv.Remaining != original-kept {
+		t.Fatalf("tokens remaining = %d, want %d discarded (kept %d of %d)", tv.Remaining, original-kept, kept, original)
+	}
+}
+
+// When both a line trim and a token cap are armed, the line trim wins. The
+// choice is precedence, not a comparison between lines and tokens.
+func TestCheckToolResultLineTrimWinsWhenBothArmed(t *testing.T) {
+	p := compilePolicy(t, config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 50}},
+	})
+	out := strings.Join(strings.Split(strings.Repeat("word ", 60), " "), "\n")
+	v := p.CheckToolResult(context.Background(), "exec", out)
+	if v.KeepUnit != "lines" || v.Keep != 50 {
+		t.Fatalf("verdict = %+v, want the line trim to win", v)
+	}
+	if v.Keep <= 2 {
+		t.Fatalf("line keep fell back to the token keep: %+v", v)
+	}
+}
+
+func TestCheckParallelCallsAllowHasNoNegativeRemaining(t *testing.T) {
+	p := compileLimits(t, config.Limits{Step: config.StepLimits{MaxToolCalls: intp(-1)}})
+	if v := p.CheckParallelCalls(3); v.Remaining != -1 {
+		t.Fatalf("unlimited remaining = %d, want the -1 sentinel", v.Remaining)
 	}
 }
 

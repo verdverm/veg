@@ -523,6 +523,10 @@ func toAnySlice(items []map[string]any) []any {
 
 // MergeFilteredResults merges filtered-out batch elements back into the result
 // map, restoring original indices and sorting.
+//
+// The denied requests travel in the args map, so they arrive in whatever shape
+// the args round-tripped to: the original []map[string]any, or []any of maps
+// after a JSON re-encode. Index numbers decode to float64 the same way.
 func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]any) {
 	requests, ok := args["requests"].([]any)
 	if !ok || len(requests) == 0 || result == nil {
@@ -532,8 +536,8 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 	if !ok {
 		return
 	}
-	denied, ok := first["permissionDeniedRequests"].([]map[string]any)
-	if !ok {
+	denied := deniedRequests(first["permissionDeniedRequests"])
+	if len(denied) == 0 {
 		return
 	}
 	items, _ := result["results"].([]any)
@@ -550,15 +554,13 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 			m["index"] = original
 		}
 	}
-	for _, d := range denied {
-		items = append(items, d)
-	}
+	items = append(items, denied...)
 	for i := len(items) - 1; i >= 0; i-- {
 		m, ok := items[i].(map[string]any)
 		if !ok {
 			continue
 		}
-		index, ok := m["index"].(int)
+		index, ok := asInt(m["index"])
 		if !ok {
 			continue
 		}
@@ -567,7 +569,7 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 			if !ok {
 				continue
 			}
-			previousIndex, ok := previous["index"].(int)
+			previousIndex, ok := asInt(previous["index"])
 			if !ok || previousIndex <= index {
 				break
 			}
@@ -576,4 +578,34 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 	}
 	result["results"], result["permission"] = items, "filtered"
 	result["deniedCount"], result["allowedCount"] = len(denied), len(requests)
+}
+
+// deniedRequests normalizes the stashed denied-request list, whether it is the
+// original []map[string]any or the []any a JSON round-trip produces.
+func deniedRequests(value any) []any {
+	switch set := value.(type) {
+	case []map[string]any:
+		out := make([]any, len(set))
+		for i, item := range set {
+			out[i] = item
+		}
+		return out
+	case []any:
+		return set
+	default:
+		return nil
+	}
+}
+
+// asInt reads an index that may have come back as float64 after a JSON
+// round-trip.
+func asInt(value any) (int, bool) {
+	switch v := value.(type) {
+	case int:
+		return v, true
+	case float64:
+		return int(v), true
+	default:
+		return 0, false
+	}
 }

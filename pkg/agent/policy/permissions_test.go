@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -301,6 +302,39 @@ func TestCheckToolCallFilteringAndMerge(t *testing.T) {
 	v, plan = p.CheckToolCall("fs_read", clean, Usage{})
 	if v.Kind != Allow || plan.NeedsApply() {
 		t.Fatalf("clean batch flagged: verdict=%+v plan=%+v", v, plan)
+	}
+}
+
+// The filtered-batch state rides in the args map, which means it has to
+// survive ADK handing the args back. If any layer round-trips them through
+// JSON, the denied requests must still come back.
+func TestFilteredResultsSurviveArgsRoundTrip(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: ".env*", Effect: "deny-filter"}},
+	)
+	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
+	_, plan := p.CheckToolCall("fs_read", args, Usage{})
+	ApplyBatchPlan("fs_read", args, nil, plan)
+
+	// Round-trip args through JSON, the way a tool call would be re-decoded.
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roundTripped map[string]any
+	if err := json.Unmarshal(encoded, &roundTripped); err != nil {
+		t.Fatal(err)
+	}
+
+	result := map[string]any{"results": []any{map[string]any{"index": 0, "path": "ok"}}}
+	p.MergeFilteredResults("fs_read", roundTripped, result)
+	items, _ := result["results"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("denied request lost after an args round-trip: %#v", result)
+	}
+	if result["deniedCount"] != 1 {
+		t.Fatalf("deniedCount = %v", result["deniedCount"])
 	}
 }
 
