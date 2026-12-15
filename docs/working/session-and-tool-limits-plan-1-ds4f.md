@@ -12,7 +12,7 @@ Document structure:
 - **6. Deletions vs. additions** — what goes away and what replaces it, with an expected net reduction.
 - **7. Migration order** — independently testable steps, CUE first.
 - **8. Behavioral invariants** — the semantics that must survive the rewrite.
-- **9. Resolved decisions and remaining questions** — what the review settled and what is still open.
+- **9. Resolved decisions** — what the review settled.
 
 ---
 
@@ -58,7 +58,7 @@ The rest of the document assumes the following, all of which applies to the codi
 1. The runtime (`pkg/agent/runtime`) prepares the session and constructs a fresh agent (`BuildAgentWithSystemPrompt` in `pkg/agent/agents/cue.go`) with callbacks wired in.
 2. ADK's `runner.Run` appends the user message to the session and calls the agent.
 3. The agent calls the model. The model may respond with text, thinking, and one or more tool calls. ADK runs the tool calls and feeds the results back to the model, repeating until the model finishes.
-4. Every step emits **events** into the session. A session is the whole conversation across many invocations; an invocation (a turn) is one prompt's worth of work.
+4. Each step emits **events** into the session. A session is the whole conversation across many invocations; an invocation (a turn) is one prompt's worth of work; a step is one model round trip inside a turn.
 
 A single tool call can itself be a **batch**: e.g. `fs_read` takes a `requests` array and reads several paths in one call; `exec` runs several scripts sequentially in one call. Each element of a batch is a separate resource access and a separate piece of output, all inside one tool call.
 
@@ -98,21 +98,23 @@ session            — the whole conversation
         element    — one entry in the tool call's batch (one path, one script, …)
 ```
 
-The limit scopes map onto these levels directly: `tools.*` bounds one tool call and each of its batch elements, `step` bounds one model round trip, `turn` bounds one invocation's aggregate, and `session` bounds the conversation's aggregate.
+The limit scopes map onto these levels directly: `tools.*` bounds one tool call and each of its batch elements, `step` bounds one model round trip, `turn` bounds one invocation's aggregate, and `session` bounds the conversation's aggregate. `maxSteps` counts model round trips — one per `step` — and lives on the `turn` and `session` scopes where an aggregate of them makes sense; it is not a field of the `step` scope itself (bounding a step per step is not meaningful).
 - We do not cap total reads or total exec output across separate calls; each call is bounded on its own, and the turn/message scopes bound the aggregate *mass* that goes back into a model request.
 
 What is configured today (`config.Limits`):
 
 | Family | What it bounds | Where it applies |
 | --- | --- | --- |
-| `session.limits` | total turns, steps, output tokens, tool call pairs over the whole session | admission, model response |
+| `session.limits` | total turns, steps (model round trips), output tokens, tool call pairs over the whole session | admission, model response |
 | `session.turn` | the same, but for one invocation | admission, model response |
 | `session.step` (today `session.event`) | one model round trip: max tool calls the response may request; max size of a response part | model response |
 | `tools` (+ selector rules) | one tool call and each of its batch elements: batch size, output size, call count | tool call, tool result |
 
 A `-1` limit means unlimited; `nil` inherits a default. Guidance is a free-text suffix appended to the notice when a limit is hit; trimming behavior should become similarly configurable per scope (see §5.5).
 
-`event` is the wrong word for this scope: in ADK (and this document), an *event* is a single persisted record — a user message, a model response, a tool result. The scope means one model round trip, which ADK calls a **step** (`Flow.runOneStep`). It is renamed `step` when the schema is reshaped for the consolidation in §5.1.
+`event` is the wrong word for this scope: in ADK (and this document), an *event* is a single persisted record — a user message, a model response, a tool result. The scope means one model round trip, which ADK calls a **step** (`Flow.runOneStep`). It is renamed `step` when the schema is reshaped for the consolidation in §5.1. The word "step" is reserved for this meaning throughout: the old `maxSteps` that counted message parts and call/response pairs goes away, and `maxSteps` on `turn`/`session` counts model round trips instead — no overloaded terms.
+
+In CUE, small groups of shared fields are composed by embedding and mixins rather than by funneling everything into one `#UnitLimits`-style definition. Each scope declares the fields that make sense for it and embeds a small reusable group (e.g. an output-size group or a batch group) where fields genuinely repeat.
 
 ### 2.5 What permissions are
 
@@ -304,7 +306,9 @@ The cumulative checks become plain comparisons over supplied numbers. Usage is a
 
 ```go
 // Usage is a snapshot of accumulated activity, supplied by whoever owns
-// accounting. Checks read it; they never produce or mutate it.
+// accounting. Checks read it; they never produce or mutate it. The sketch is
+// illustrative: keep per-scope usage groups small and composed rather than one
+// fat struct (the same preference as the CUE mixins in §2.4).
 type Usage struct {
     Turns        int
     Steps        int
@@ -329,7 +333,7 @@ const (
 )
 type Verdict struct {
     Kind       Kind
-    Scope      string    // "session", "turn", "event", "tool", "permission"
+    Scope      string    // "session", "turn", "step", "tool", "permission"
     Limit      string    // "maxOutputTokens", "maxTurns", …
     Tool       string
     Resource   string    // path, command, … for permissions
@@ -339,7 +343,7 @@ type Verdict struct {
     KeepUnit   string    // "tokens" or "lines" (see §5.5)
     Remaining  int       // how much of the limit is left beyond what was kept; -1 = unknown/unbounded
     Offset     int       // where the next page starts (units consumed so far)
-    Truncate   bool      // for Trim on event output
+    Truncate   bool      // for Trim on step output
 }
 ```
 
@@ -404,7 +408,7 @@ Behavioral contracts the owner must satisfy:
 - `AppendEvent` success means the event is counted exactly once; failure means it is not counted.
 - Turn membership is by `InvocationID`; the turn-scoped counters reset when a new invocation begins (first event with a new `InvocationID`).
 - The user's text event increments `Turns` (deduped per invocation) but not steps/output.
-- A function call increments `Calls` only when its response arrives (the pair counts as one step, one call).
+- `Steps` counts model round trips: one `step` starts with a model response (its thinking, reply, and any tool calls) and ends when the next model request is made. A function call increments `Calls` when its response arrives; it does not add a step of its own.
 - Partial events are not counted until finalized into a non-partial event.
 - Model output tokens come from `UsageMetadata` (candidates + thoughts) on the event.
 
@@ -492,8 +496,8 @@ After step 5 the `SessionFetcher` concept, the stateful `Policy`, and the duplic
 These are currently encoded in the scan/guard logic and its tests; the new design must preserve them (and can test them more directly):
 
 - First prompt under `maxTurns: 1` is admitted; the second is rejected (the user event is appended before `BeforeAgent` on the ordinary runner path).
-- A function call and its response count as one step and one completed call.
 - A non-partial model response contributes its provider metadata (candidates + thoughts) before it is committed; after commit it is in committed usage and must not be counted again.
+- Not a step: a function call and its response count as one completed call; steps count model round trips.
 - A truncated tool result charges/reports the retained amount, not the original.
 - User-role events (state deltas, user text) do not count as steps; only user text events start turns.
 - Partials are excluded until finalized.
@@ -501,24 +505,19 @@ These are currently encoded in the scan/guard logic and its tests; the new desig
 
 ---
 
-## 9. Resolved decisions and remaining questions
+## 9. Resolved decisions
 
-The review answered the questions this plan was originally opened with. They are recorded here as decisions, with the remaining open items after them.
-
-### 9.1 Resolved
+Every question this plan was opened with has been answered. They are recorded here as decisions.
 
 - **Consolidate limits and permissions.** Yes. They are the same kind of policy and should be one package with one compiled rule set and one verdict vocabulary (§5.1, §5.4). The config uses **Shape A** — one `policy` block with separate `limits` and `permissions` groups — because permissions vary far more across projects, directories, and agents, while limits are not tied to any specific project or agent; they are still compiled and checked together.
 - **One pass, CUE first.** The CUE schema reshape happens in this same pass, as the foundation everything else builds on (§7).
 - **The outcome owner is the `AppendEvent` boundary.** It is where decisions about what to keep or discard are made, where persistence happens, and where the canonical truth the client eventually sees is settled (§5.6).
 - **Limit intent is per-scope, not cross-scope budgets.** A limit is a per-* cap whose scope names what is counted together; there is no subtracting one measurement from another. Individual tools are bounded per call and per batch element; turn/message scopes bound the aggregate mass that goes back to the model (§2.4, §5.5).
-- **The config is `policy` with plural groups.** `policy: { limits: {...}, permissions: {...} }` — only the top-level block is singular; `limits` and `permissions` stay plural, matching the existing config keys.
-- **The `event` scope is renamed `step`.** One model round trip inside a turn (ADK's `Flow.runOneStep`): a response that may contain thinking, reply text, and several parallel tool calls, plus the tool results that follow before the next model call. In ADK and this document, "event" means a single persisted record (a user message, a model response, a tool result). `session.event` becomes `session.step` when the schema is reshaped. The full nesting — session → turn → step → tool call → batch element — is in §2.4.
+- **The config is `policy` with plural groups.** `policy: { limits: {...}, permissions: {...} }` — only the top-level block is singular; `limits` and `permissions` stay plural, matching the existing config keys. In CUE, shared fields are composed by embedding small mixin groups per scope rather than one catch-all `#UnitLimits`-style definition.
+- **The `event` scope is renamed `step`, and "step" means one model round trip throughout.** In ADK and this document, "event" means a single persisted record (a user message, a model response, a tool result); ADK calls the round trip a step (`Flow.runOneStep`). `maxSteps` on `turn` and `session` counts those round trips; the old part-counting meaning of `maxSteps` is dropped, and `step` is never a field of the step scope itself. The full nesting — session → turn → step → tool call → batch element — is in §2.4.
 - **Turn/session caps are forgiving, enforced by the owner.** Each tool result is bounded by its own per-call/element cap. When an aggregate turn or session cap would be exceeded, the owner trims or stops the accepted event at accept time, accepting brief overage. No subtraction into per-result checks. A future "budget alert" system will build on the owner's usage numbers.
 - **Trimming is configured, not inferred, and inherited like a tree.** Keep the first N tokens or N lines, selectable, configured as a peer of guidance; applied at the tool-element, parallel-response, turn, and session levels, with each level falling back to the level above until the session (§5.5). First pass stays minimal: one `unit` + `first` pair.
 - **Trim verdicts support paging.** `Keep`, `Remaining`, and `Offset` report how much is retained, how much budget is left, and where to resume (§5.4).
 - **Tool status vocabulary stays per-tool.** Each tool already carries its own free-form `Status string` on its result types (`exec`, `filesys`, `cache`, …). `denied` and `limited` are added as values of those existing fields, the same way `ok`/`error`/`not_run`/`interrupted` are today. No shared cross-package result type is introduced.
 - **No ADK patch.** Keep the canonical session handle on `agents.Session` from `PreparePrompt` so no callback needs to re-`Get` by identity (§5.8).
-
-### 9.2 Remaining
-
-1. **Exact CUE naming** for the renamed `step` scope's fields (e.g. `maxToolCalls` / `maxOutputTokens` keep their names), to be settled when the schema is written.
+- **`Usage` is small and composed, not one fat struct.** The sketch in §5.3 is illustrative; the implementation keeps per-scope usage groups small and composes them rather than funneling everything through one struct, mirroring the CUE mixin approach. Checks take only the numbers they need.
