@@ -32,10 +32,10 @@ Document structure:
 
 - **Limits and permissions are checks.** Pure, idempotent, isolated functions of `(resolved rules, current inputs)`. No mutable fields, no mutexes, no database access, no session handle, no history scans, no effects. Closer to input validation than to enforcement.
 - **One policy concept.** Limits and permissions are consolidated into one package with one compiled rule set and one vocabulary of verdicts, because they ask the same kind of question (is this input permitted under configured rules?) and differ only in what the rules talk about.
-- **Each level checks only its own scope.** A tool call check verifies tool/event-level limits and permissions and stops there. Session and turn checks assume individual calls and results handled themselves. No check re-derives another level's facts.
+- **Each level checks only its own scope.** A tool call check verifies tool/step-level limits and permissions and stops there. Session and turn checks assume individual calls and results handled themselves. No check re-derives another level's facts.
 - **Outcomes are handled in one place.** Error, interrupt, limit, and permission are the same category of "this operation was refused or cut short". They are produced by the lower level as a decision, and their consequences are applied by one higher-level component that also owns accounting, resolution, and persistence — at the session service's `AppendEvent` boundary.
 - **Accounting is a separate concern** with a single owner, updated once per accepted transition, supplied to checks as plain values.
-- **Per-scope limits mean per-scope checks.** No cross-scope subtraction of one measurement from another; each scope's numbers are its own.
+- **Per-scope limits mean per-scope checks.** No cross-scope subtraction of one measurement from another; each scope's numbers are its own. Aggregate turn/session caps are enforced by the owner at accept time, forgiving brief overage rather than pushing remaining-budget math into lower checks.
 - **Net deletion.** The result should remove significantly more code than it adds. `sessionUsage`, `eventUsage`, the fetcher, the lock, `beginInvocation`, the `Policy` mutability, the second policy package, and the wrapper of effects around checks all disappear.
 
 ### Non-goals
@@ -87,7 +87,18 @@ That vocabulary has no terms for limits or permissions yet. A limit hit or denia
 Limits are configured in CUE (`schemas/agentic/agent.cue`) and resolved by `config.ResolveLimits` / `config.ResolveGuidance` (`pkg/agent/config/limits.go:110`, `:113`). Their intent is **per-scope caps**, not cross-scope budgets:
 
 - A limit never says "how much is left"; it says "this many at most, at this scope".
-- The scope names what is counted together. `tools.*` is per tool call and per batch element. `event` (a poorly named scope, really the model response) is per model response. `turn` is everything within one invocation. `session` is everything across the conversation.
+- The scope names what is counted together. The scopes nest, from the whole conversation down to a single resource access:
+
+```text
+session            — the whole conversation
+  turn             — one prompt: one ADK invocation / one runner.Run / one InvocationID
+    step           — one model round trip inside a turn (ADK's Flow.runOneStep);
+                     the response may carry thinking, reply text, and N parallel tool calls
+      tool call    — one tool call from that response (one of the N)
+        element    — one entry in the tool call's batch (one path, one script, …)
+```
+
+The limit scopes map onto these levels directly: `tools.*` bounds one tool call and each of its batch elements, `step` bounds one model round trip, `turn` bounds one invocation's aggregate, and `session` bounds the conversation's aggregate.
 - We do not cap total reads or total exec output across separate calls; each call is bounded on its own, and the turn/message scopes bound the aggregate *mass* that goes back into a model request.
 
 What is configured today (`config.Limits`):
@@ -96,12 +107,12 @@ What is configured today (`config.Limits`):
 | --- | --- | --- |
 | `session.limits` | total turns, steps, output tokens, tool call pairs over the whole session | admission, model response |
 | `session.turn` | the same, but for one invocation | admission, model response |
-| `session.event` | one model response: max tool calls it may request; max size of a response part | model response |
+| `session.step` (today `session.event`) | one model round trip: max tool calls the response may request; max size of a response part | model response |
 | `tools` (+ selector rules) | one tool call and each of its batch elements: batch size, output size, call count | tool call, tool result |
 
 A `-1` limit means unlimited; `nil` inherits a default. Guidance is a free-text suffix appended to the notice when a limit is hit; trimming behavior should become similarly configurable per scope (see §5.5).
 
-`event` is a misnomer worth revisiting: it names the model-response scope, not an arbitrary persisted event. The rename should happen when the CUE schema is reshaped for the consolidation in §5.1.
+`event` is the wrong word for this scope: in ADK (and this document), an *event* is a single persisted record — a user message, a model response, a tool result. The scope means one model round trip, which ADK calls a **step** (`Flow.runOneStep`). It is renamed `step` when the schema is reshaped for the consolidation in §5.1.
 
 ### 2.5 What permissions are
 
@@ -237,11 +248,13 @@ The configuration shape is decided: **Shape A**, one policy config block with tw
 ```cue
 // schematic, not final CUE
 policy: {
-    limits: { session: {...}, turn: {...}, event: {...}, tools: { limits: {...}, rules: {...} } }
+    limits: { session: {...}, turn: {...}, step: {...}, tools: { limits: {...}, rules: {...} } }
     permissions: { "fs_*": {...}, exec: {...}, ... }
 }
 // per-agent override: agent.policy replaces the project's for that agent
 ```
+
+Naming: the parent block is singular `policy`; its nested groups stay plural `limits` and `permissions`, matching the existing config keys. Inside `limits`, the former `event` scope is renamed `step` (see §9.1).
 
 ```go
 type Policy struct {                 // compiled, immutable
@@ -347,16 +360,16 @@ Only part of a policy is checked at a time. Each check is scoped to the level it
 | Level | Check | Limits in scope | Permissions in scope | Assumes |
 | --- | --- | --- | --- | --- |
 | invocation admission | `CheckSession` | `session.*`, `turn.*` (turns/steps/tokens already used) | none | nothing has run yet in this invocation |
-| model response | `CheckModelResponse` | `session.*`, `turn.*`, `event.*` (parallel tool-call count, part size) | none | each tool call and tool result was already checked when it ran |
-| tool call | `CheckToolCall` | per-tool `maxBatchSize`, per-tool `maxToolCalls`, `event.maxToolCalls` | every batch element's resource authorized | the model response that requested it was already checked |
+| model response | `CheckModelResponse` | `session.*`, `turn.*`, `step.*` (parallel tool-call count, part size) | none | each tool call and tool result was already checked when it ran |
+| tool call | `CheckToolCall` | per-tool `maxBatchSize`, per-tool `maxToolCalls`, `step.maxToolCalls` | every batch element's resource authorized | the model response that requested it was already checked |
 | tool result | `CheckToolResult` | per-tool and per-element output size; result-level trim to the tool/element cap | none | the call was already authorized; no session-wide budget is rebuilt here |
 
 Consequences of the per-scope rule:
 
 - A tool call check does not inspect session or turn limits.
 - A session/turn check does not re-verify individual tool calls — it trusts that each call and result was bounded when it ran.
-- A tool result check does not compute a "remaining turn budget" by subtracting the model's usage from the turn cap. If the turn scope wants a cap on total returned tool mass, that is enforced when the turn's events are assembled/accepted (the owner has the numbers), not by asking each result how much is left.
-- Per-scope limits are **not accumulated across calls** unless the scope says so: `tools.maxOutputTokens` bounds one call/element; `event` bounds one response; `turn` bounds the aggregate of one invocation; `session` bounds the aggregate of the conversation.
+- A tool result check does not compute a "remaining turn budget" by subtracting the model's usage from the turn cap. Turn and session caps are enforced by the owner at accept time: the owner trims or stops the accepted event when an aggregate cap is crossed, being forgiving of brief overage rather than asking each result how much is left.
+- Per-scope limits are **not accumulated across calls** unless the scope says so: `tools.maxOutputTokens` bounds one call/element; `step` bounds one model round trip; `turn` bounds the aggregate of one invocation; `session` bounds the aggregate of the conversation.
 
 **Trimming is its own check, not a side effect of the size check.** After a batch has run, the tool call decides how to present the results for return: keep them all if under the cap, or trim. How to trim should be configured in the same tree as guidance, a peer spec:
 
@@ -462,7 +475,7 @@ Tell-tale sign the change succeeded: the policy package has no `sync` import, no
 
 Each step is independently testable and reduces code before the next.
 
-1. **Reshape the CUE schema first.** CUE is the foundation of veg. Update `schemas/agentic/agent.cue` (and the config resolution code) to the consolidated Shape A `policy` block with `limits` and `permissions` groups, the `event`→response rename, and the trim spec as a peer of guidance (with per-level inheritance to the session). Resolve the Go config types from it.
+1. **Reshape the CUE schema first.** CUE is the foundation of veg. Update `schemas/agentic/agent.cue` (and the config resolution code) to the consolidated Shape A `policy` block with `limits` and `permissions` groups, the `event`→`step` rename, and the trim spec as a peer of guidance (with per-level inheritance to the session). Resolve the Go config types from it.
 2. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
 3. **Move accounting and outcome handling to the `AppendEvent` boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
 4. **Convert limit and permission checks to pure functions returning verdicts.** Replace `Policy` methods with compiled-rule functions taking `Usage` and inputs, returning `Verdict`. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
@@ -498,13 +511,14 @@ The review answered the questions this plan was originally opened with. They are
 - **One pass, CUE first.** The CUE schema reshape happens in this same pass, as the foundation everything else builds on (§7).
 - **The outcome owner is the `AppendEvent` boundary.** It is where decisions about what to keep or discard are made, where persistence happens, and where the canonical truth the client eventually sees is settled (§5.6).
 - **Limit intent is per-scope, not cross-scope budgets.** A limit is a per-* cap whose scope names what is counted together; there is no subtracting one measurement from another. Individual tools are bounded per call and per batch element; turn/message scopes bound the aggregate mass that goes back to the model (§2.4, §5.5).
-- **`event` is a poor scope name.** It means the model response, not an arbitrary persisted event; rename when the schema is reshaped.
+- **The config is `policy` with plural groups.** `policy: { limits: {...}, permissions: {...} }` — only the top-level block is singular; `limits` and `permissions` stay plural, matching the existing config keys.
+- **The `event` scope is renamed `step`.** One model round trip inside a turn (ADK's `Flow.runOneStep`): a response that may contain thinking, reply text, and several parallel tool calls, plus the tool results that follow before the next model call. In ADK and this document, "event" means a single persisted record (a user message, a model response, a tool result). `session.event` becomes `session.step` when the schema is reshaped. The full nesting — session → turn → step → tool call → batch element — is in §2.4.
+- **Turn/session caps are forgiving, enforced by the owner.** Each tool result is bounded by its own per-call/element cap. When an aggregate turn or session cap would be exceeded, the owner trims or stops the accepted event at accept time, accepting brief overage. No subtraction into per-result checks. A future "budget alert" system will build on the owner's usage numbers.
 - **Trimming is configured, not inferred, and inherited like a tree.** Keep the first N tokens or N lines, selectable, configured as a peer of guidance; applied at the tool-element, parallel-response, turn, and session levels, with each level falling back to the level above until the session (§5.5). First pass stays minimal: one `unit` + `first` pair.
 - **Trim verdicts support paging.** `Keep`, `Remaining`, and `Offset` report how much is retained, how much budget is left, and where to resume (§5.4).
+- **Tool status vocabulary stays per-tool.** Each tool already carries its own free-form `Status string` on its result types (`exec`, `filesys`, `cache`, …). `denied` and `limited` are added as values of those existing fields, the same way `ok`/`error`/`not_run`/`interrupted` are today. No shared cross-package result type is introduced.
 - **No ADK patch.** Keep the canonical session handle on `agents.Session` from `PreparePrompt` so no callback needs to re-`Get` by identity (§5.8).
 
 ### 9.2 Remaining
 
-1. **Tool status vocabulary specifics** — whether `denied` and `limited` are added to each tool's `Status` enum individually or expressed through a shared result/verdict type straddling all tools.
-2. **Whether the turn scope also surfaces a per-result trim** when it caps aggregate returned tool mass, or only enforces it at accept time using the numbers the owner has (§5.5).
-3. **Exact CUE naming** for the `policy` block and the renamed `event` scope (response), to be settled when the schema is written.
+1. **Exact CUE naming** for the renamed `step` scope's fields (e.g. `maxToolCalls` / `maxOutputTokens` keep their names), to be settled when the schema is written.
