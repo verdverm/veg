@@ -43,6 +43,25 @@ func TestDecodeAgenticsRejectsUnknownKind(t *testing.T) {
 	}
 }
 
+// presets are a real @agentic kind (.veg/presets.cue). They must decode and
+// must not trip the unknown-kind guard, which previously left the whole config
+// empty and broke session.create and agent lookup.
+func TestDecodeAgenticsDecodesPreset(t *testing.T) {
+	cfg := agentconfig.NewConfig()
+	n := agenticNode("preset", `{agent: "coding", model: "qwen-flash", env: "agent", dir: "."}`)
+	n.Veg.Agentic.Name = "default"
+	if err := decodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
+		t.Fatalf("preset kind rejected: %v", err)
+	}
+	p, ok := cfg.Presets["default"]
+	if !ok {
+		t.Fatalf("preset not stored: %+v", cfg.Presets)
+	}
+	if p.Agent != "coding" || p.Model != "qwen-flash" || p.Env != "agent" || p.Dir != "." {
+		t.Fatalf("preset not decoded: %+v", p)
+	}
+}
+
 func TestDecodeAgenticsDecodesPolicy(t *testing.T) {
 	cfg := agentconfig.NewConfig()
 	src := `{limits: {tools: {maxBatchSize: 1}}}`

@@ -72,6 +72,16 @@ func decodeAgentics(cfg *agentconfig.Config, nodes []*agent.Agentic) error {
 				return err
 			}
 			cfg.Defaults = d
+		case "preset":
+			var p agentconfig.Preset
+			if err := a.Value.Decode(&p); err != nil {
+				return err
+			}
+			name := a.Veg.Agentic.Name
+			if name == "" {
+				name = a.Veg.Metadata.Name
+			}
+			cfg.Presets[name] = p
 		case "policy":
 			var p agentconfig.Policy
 			if err := a.Value.Decode(&p); err != nil {
