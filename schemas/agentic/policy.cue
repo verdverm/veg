@@ -90,18 +90,18 @@ package agentic
 		maxOutputTokens?: string
 		maxBatchSize?:    string
 		maxToolCalls?:    string
-		"*"?:      #ToolGuidanceRule
-		"fs_*"?:   #ToolGuidanceRule
-		fs_ro?:    #ToolGuidanceRule
-		fs_rw?:    #ToolGuidanceRule
-		fs_read?:  #ToolGuidanceRule
-		fs_list?:  #ToolGuidanceRule
-		fs_glob?:  #ToolGuidanceRule
-		fs_grep?:  #ToolGuidanceRule
-		fs_write?: #ToolGuidanceRule
-		fs_edit?:  #ToolGuidanceRule
-		fs_del?:   #ToolGuidanceRule
-		exec?:     #ToolGuidanceRule
+		"*"?:             #ToolGuidanceRule
+		"fs_*"?:          #ToolGuidanceRule
+		fs_ro?:           #ToolGuidanceRule
+		fs_rw?:           #ToolGuidanceRule
+		fs_read?:         #ToolGuidanceRule
+		fs_list?:         #ToolGuidanceRule
+		fs_glob?:         #ToolGuidanceRule
+		fs_grep?:         #ToolGuidanceRule
+		fs_write?:        #ToolGuidanceRule
+		fs_edit?:         #ToolGuidanceRule
+		fs_del?:          #ToolGuidanceRule
+		exec?:            #ToolGuidanceRule
 	}
 }
 
@@ -132,13 +132,50 @@ package agentic
 #PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
 
 #Permissions: {
-	[string]~(tool, _): {
+	[string]~(tool,_): {
 		patterns: [...[string, #PermissionEffect]]
 	}
 
 	// exec-only permission extension
 	exec: {
-		features?:             #ShellFeatures
-		enforceFSPermissions?: bool
+		features?:            #ShellFeatures
+		enforceFSPermissions: bool | *true
 	}
+}
+
+#ShellFeatures: {
+	// Value used for feature flags omitted from this configuration.
+	allowDefault: bool | *true
+	// Permit << and <<- inline document input.
+	allowHeredocs: bool | *allowDefault
+	// Permit $(...) and legacy backtick command substitution.
+	allowCommandSubstitution: bool | *allowDefault
+	// Permit <(...) and >(...) process substitution.
+	allowProcessSubstitution: bool | *allowDefault
+	// Permit parenthesized subshells and brace command groups.
+	allowSubshells: bool | *allowDefault
+	// Permit if, for, while, and case statements.
+	allowControlFlow: bool | *allowDefault
+	// Permit shell function declarations.
+	allowFunctions: bool | *allowDefault
+	// Permit commands ending in &.
+	allowBackground: bool | *allowDefault
+	// Permit | and |& command pipelines.
+	allowPipelines: bool | *allowDefault
+	// Permit && and || conditional command lists.
+	allowAndOr: bool | *allowDefault
+	// Permit multiple commands separated by semicolons or newlines.
+	allowSequences: bool | *allowDefault
+	// Permit $((...)) arithmetic expansion.
+	allowArithmetic: bool | *allowDefault
+	// Convenience flag permitting both input and output redirection.
+	allowRedirections: bool | *allowDefault
+	// Permit < and <> input redirection independently.
+	allowInputRedirects: bool | *allowDefault
+	// Permit >, >>, and related output redirection independently.
+	allowOutputRedirects: bool | *allowDefault
+	// Permit $VAR and ${...} parameter expansion.
+	allowExpansions: bool | *allowDefault
+	// Permit eval, exec, source, and . commands.
+	allowEvaluation: bool | *allowDefault
 }
