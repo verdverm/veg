@@ -245,24 +245,22 @@ Limits and permissions are consolidated into one package, **`pkg/agent/policy`**
 
 The configuration shape is decided: **Shape A**, one `policy` config block with peer groups for `limits`, `permissions`, `guidance`, and `trim`. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the groups separately authored reflects that difference, while still compiling and checking them together as one policy. Guidance is a peer because it already is one today (`config.Config.Guidance` and the per-agent `guidance?` sit beside `limits` and `permissions` with the same project-default / agent-replace shape). Trim is a peer because it says *how* to cut when a limit is hit, not *how much* is allowed. The tokenizer is **not** in `policy`: it is runtime-wide (top-level `tokenizer` block, one per runtime), not per agent, and is passed into `Compile`.
 
-**Shape A — one policy config, four peer groups.** Partial schema, derived from the current `schemas/agentic/agent.cue`; field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
+**Shape A — one policy config, four peer groups.** Two blocks follow: first the schema definitions that live in the schema tree (`schemas/agentic/agent.cue`, or a new `schemas/agentic/policy.cue` imported into `agent.cue`), then what a user actually writes in `.veg/`. Field order is `session`, `turn`, `step`, `tools` everywhere (biggest scope to smallest). Small shared field groups are CUE mixins, not one catch-all definition.
+
+**1) Schema definitions — `schemas/agentic/agent.cue` (or `schemas/agentic/policy.cue`)**
 
 ```cue
 package agentic
 
-// --- top level ------------------------------------------------------------
-
-// Project-level policy. An agent-level `policy` replaces it for that agent
-// (the same replace-not-merge semantics limits/permissions have today).
-policy?: #Policy
-
+// The top-level config the runtime decodes: project policy + agent overrides.
+// (These fields live on the root config / Agent definitions in the schema tree.)
+policy?:  #Policy        // project default
 Agent: {
-    // Replaces the project policy when present, including with an empty map.
-    policy?: #Policy
+    policy?: #Policy     // replaces the project policy when present, including with an empty map
 }
 
 // Runtime-wide, one per runtime, NOT under policy (not per agent).
-tokenizer?: #Tokenizer
+tokenizer?: #Tokenizer   // unchanged from today
 
 #Policy: {
     limits:      #Limits
@@ -397,7 +395,82 @@ tokenizer?: #Tokenizer
 }
 ```
 
-This is a partial schema: the `#ShellFeatures` block and `#Tokenizer` definition are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits` and `#SessionLimits`/`#TurnLimits` are replaced by the small mixins above.
+This is a partial schema: the `#ShellFeatures` and `#Tokenizer` definitions are unchanged from the current schema and omitted here. The old `session.limits` / `session.turn` / `session.event` nesting becomes four sibling scopes, and `event` becomes `step`; `#UnitLimits` and `#SessionLimits`/`#TurnLimits` are replaced by the small mixins above.
+
+**2) User config — what is written in `.veg/policy.cue` (or any `.veg/*.cue`)**
+
+Project-level policy (the default for agents without their own):
+
+```cue
+package config
+
+import "github.com/verdverm/veg/schemas/agentic"
+
+policy: agentic.#Policy & {
+    limits: {
+        session: {
+            maxTurns:        50
+            maxSteps:        500
+        }
+        turn: {
+            maxSteps:        200
+            maxOutputTokens: 200000
+        }
+        step: {
+            maxToolCalls: 10
+        }
+        tools: {
+            maxOutputTokens: 5000
+            maxBatchSize:    10
+            fs_read: maxOutputTokens: 10000
+            exec:    maxOutputTokens: 10000
+        }
+    }
+    trim: {
+        // group-level or session-level: inherited by every level that does
+        // not set its own, walking down from the session
+        session: { unit: "lines", first: 200 }
+        tools:   { unit: "tokens", first: 4000 }
+    }
+    guidance: {
+        turn: maxSteps: "finish up; the turn is running long"
+        tools: {
+            maxOutputTokens: "read narrower ranges instead of whole files"
+            exec: maxOutputTokens: "narrow the command or filter its output"
+        }
+    }
+    permissions: {
+        "fs_*":  patterns: [["**", "allow"]]
+        fs_read: patterns: [[".env*", "deny-filter"]]
+        exec: {
+            patterns: [["^(go|make|git) ", "allow"]]
+            features: allowBackground: false
+        }
+    }
+}
+```
+
+An agent that replaces the policy (e.g. `.veg/agents.cue`):
+
+```cue
+agentic.Agent & {
+    name: "readonly"
+    policy: agentic.#Policy & {
+        limits: {
+            tools: { maxOutputTokens: 2000 }
+        }
+        permissions: {
+            "fs_*":  patterns: [["**", "allow"]]
+            fs_read: patterns: [[".env*", "deny-strict"]]
+            fs_write: patterns: [["**", "deny-strict"]]
+            fs_edit:  patterns: [["**", "deny-strict"]]
+            fs_del:   patterns: [["**", "deny-strict"]]
+        }
+    }
+}
+```
+
+Notes for the user-facing side: an absent `trim` inherits upward to `session`, so setting it only at `session` is enough as a catch-all; limits use `-1` for unlimited and omission for the built-in default; `permissions` is the part users vary most per project/agent.
 
 ```go
 // in pkg/agent/policy
