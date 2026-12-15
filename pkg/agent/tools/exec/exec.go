@@ -11,9 +11,8 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
 
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 )
 
 type ExecRequest struct {
@@ -75,7 +74,7 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
-func execResultsFromResponse(ctx agent.Context, policy *limits.Policy, name string, resp environ.ExecBatchResponse) ExecResults {
+func execResultsFromResponse(ctx agent.Context, pol *policy.Policy, name string, resp environ.ExecBatchResponse) ExecResults {
 	results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 	for i, result := range resp.Results {
 		status := result.Status
@@ -86,7 +85,7 @@ func execResultsFromResponse(ctx agent.Context, policy *limits.Policy, name stri
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
-		limited := policy.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
+		limited := pol.LimitItemOutput(ctx, name, result.Stdout+result.Stderr)
 		if limited.Notice != "" {
 			results.Results[i].Stdout = limited.Content
 			results.Results[i].Stderr = ""
@@ -96,17 +95,17 @@ func execResultsFromResponse(ctx agent.Context, policy *limits.Policy, name stri
 	}
 	return results
 }
-func Exec(name, description string, policy *permissions.Policy, limitPolicy *limits.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
-	return execWithRunner(name, description, policy, limitPolicy, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
+func Exec(name, description string, pol *policy.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
+	return execWithRunner(name, description, pol, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.Client().ExecBatch(ctx, env, scripts, progress)
 	})
 }
 
 type batchRunner func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error)
 
-func execWithRunner(name, description string, policy *permissions.Policy, limitPolicy *limits.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := limitPolicy.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -117,8 +116,8 @@ func execWithRunner(name, description string, policy *permissions.Policy, limitP
 		for i, r := range input.Requests {
 			scripts[i] = r.Script
 		}
-		if policy.HasFilterRules() {
-			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, policy, limitPolicy, progress, run)
+		if pol.HasFilterRules() {
+			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, pol, progress, run)
 		}
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
@@ -138,21 +137,21 @@ func execWithRunner(name, description string, policy *permissions.Policy, limitP
 		if err != nil {
 			return ExecResults{}, err
 		}
-		denied, _ := policy.AuthorizeExecPaths(resp.ChangedPaths)
+		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {
 			paths := make([]string, len(denied))
 			for i, d := range denied {
 				paths[i] = d.Resource
 			}
-			results := execResultsFromResponse(ctx, limitPolicy, name, resp)
+			results := execResultsFromResponse(ctx, pol, name, resp)
 			results.Status = environ.StatusError
-			results.Error = permissions.Denial(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))["error"].(string)
+			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
 		}
 		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
 			return ExecResults{}, err
 		}
-		return execResultsFromResponse(ctx, limitPolicy, name, resp), nil
+		return execResultsFromResponse(ctx, pol, name, resp), nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

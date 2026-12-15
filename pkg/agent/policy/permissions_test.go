@@ -1,4 +1,4 @@
-package permissions
+package policy
 
 import (
 	"fmt"
@@ -19,19 +19,26 @@ func testPermissions(rules []config.PermissionRule) config.Permissions {
 	return p
 }
 
-func permissionsForTest(rules []config.PermissionRule) *config.Permissions {
-	p := testPermissions(rules)
-	return &p
-}
-
+// mustCompile compiles a policy from permission rules only.
 func mustCompile(t *testing.T, rules ...config.PermissionRule) *Policy {
 	t.Helper()
-	p, e := Compile(testPermissions(rules), nil)
-	if e != nil {
-		t.Fatal(e)
+	p, err := Compile(config.Policy{Permissions: testPermissions(rules)}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return p
 }
+
+// compilePerms compiles an already-built permissions map.
+func compilePerms(t *testing.T, perms config.Permissions) *Policy {
+	t.Helper()
+	p, err := Compile(config.Policy{Permissions: perms}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func TestCompileValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -45,26 +52,27 @@ func TestCompileValidation(t *testing.T) {
 		{"wildcard pattern", config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "[", Effect: "allow"}}, "invalid"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, e := Compile(testPermissions([]config.PermissionRule{tc.rule}), nil)
+			_, e := Compile(config.Policy{Permissions: testPermissions([]config.PermissionRule{tc.rule})}, nil)
 			if e == nil || !strings.Contains(e.Error(), tc.contains) {
 				t.Fatalf("error = %v", e)
 			}
 		})
 	}
 }
+
 func TestCompileAgentOverrideAndNormalizesDeny(t *testing.T) {
-	project := config.Permissions{
+	project := config.Policy{Permissions: config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "allow"}}},
-	}
-	agent := config.Permissions{
+	}}
+	agent := config.Policy{Permissions: config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "deny"}}},
+	}}
+	p, err := Compile(config.ResolvePolicy(project, &agent), nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	p, e := Compile(project, &agent)
-	if e != nil {
-		t.Fatal(e)
-	}
-	project["fs_read"] = config.ToolPermissions{Patterns: []config.PermissionPattern{{Pattern: "changed", Effect: "allow"}}}
-	if len(p.selectors["fs_read"].rules) != 1 {
+	project.Permissions["fs_read"] = config.ToolPermissions{Patterns: []config.PermissionPattern{{Pattern: "changed", Effect: "allow"}}}
+	if len(p.permissions.selectors["fs_read"].rules) != 1 {
 		t.Fatal("compiled policy aliases caller storage")
 	}
 	d := p.Authorize("fs_read", ".env")
@@ -74,9 +82,9 @@ func TestCompileAgentOverrideAndNormalizesDeny(t *testing.T) {
 }
 
 func TestCompileUsesProjectDefaults(t *testing.T) {
-	project := config.Permissions{
+	project := config.Policy{Permissions: config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "docs/**", Effect: "allow"}}},
-	}
+	}}
 	p, err := Compile(project, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -88,8 +96,9 @@ func TestCompileUsesProjectDefaults(t *testing.T) {
 		t.Fatal("unmatched resource was allowed")
 	}
 
-	empty := config.Permissions{}
-	p, err = Compile(project, &empty)
+	// An explicit empty agent policy replaces the project defaults.
+	empty := config.Policy{}
+	p, err = Compile(config.ResolvePolicy(project, &empty), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,36 +109,37 @@ func TestCompileUsesProjectDefaults(t *testing.T) {
 
 func TestAuthorize(t *testing.T) {
 	permissions := testPermissions([]config.PermissionRule{
-		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
-		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny-filter"}},
-		config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: ".env", Effect: "deny"}},
-		config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
-		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `^(go test|git diff)`, Effect: "allow"}},
-		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `(?m)^printf`, Effect: "allow"}},
-		config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
+		{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
+		{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny-filter"}},
+		{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: ".env", Effect: "deny"}},
+		{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `^(go test|git diff)`, Effect: "allow"}},
+		{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: `(?m)^printf`, Effect: "allow"}},
+		{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
 	})
 	permissions["exec"] = config.ToolPermissions{
 		Patterns: permissions["exec"].Patterns,
 		Features: config.ExecFeatures{AllowSequences: true},
 	}
-	p, err := Compile(permissions, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := compilePerms(t, permissions)
 	for _, tc := range []struct {
 		name, tool, path string
 		allow, filter    bool
-	}{{"normalized allow", "fs_read", "./docs/a.md", true, false}, {"nested glob", "fs_read", "docs/a/b.md", true, false}, {"last match filter", "fs_read", "docs/private/a", false, true}, {"strict", "fs_write", ".env", false, false}, {"exec regexp allow", "exec", "go test ./...", true, false}, {"exec multiline allow", "exec", "echo x\nprintf y", true, false}, {"exec anchored regexp", "exec", "go test *", true, false}} {
+	}{
+		{"normalized allow", "fs_read", "./docs/a.md", true, false},
+		{"nested glob", "fs_read", "docs/a/b.md", true, false},
+		{"last match filter", "fs_read", "docs/private/a", false, true},
+		{"strict", "fs_write", ".env", false, false},
+		{"exec regexp allow", "exec", "go test ./...", true, false},
+		{"exec multiline allow", "exec", "echo x\nprintf y", true, false},
+		{"exec anchored regexp", "exec", "go test *", true, false},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := p.Authorize(tc.tool, tc.path)
 			if d.Allowed != tc.allow || d.Filter != tc.filter {
 				t.Fatalf("%+v", d)
 			}
 		})
-	}
-	var nilPolicy *Policy
-	if !nilPolicy.Authorize("fs_write", ".env").Allowed {
-		t.Fatal("nil policy")
 	}
 	empty := mustCompile(t)
 	if !empty.Authorize("fs_read", "").Allowed {
@@ -145,6 +155,7 @@ func TestAuthorize(t *testing.T) {
 		}
 	}
 }
+
 func TestFirstMatchingDenyIsTerminal(t *testing.T) {
 	p := mustCompile(t,
 		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/private/**", Effect: "deny"}},
@@ -171,6 +182,7 @@ func TestWildcardRegexpDoesNotBecomeGlob(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
 func TestNormalizePath(t *testing.T) {
 	for in, want := range map[string]string{"./a/../b": "b", "a\\b": "a/b", "/a/./b": "/a/b", ".": "."} {
 		got, e := NormalizePath(in)
@@ -184,73 +196,123 @@ func TestNormalizePath(t *testing.T) {
 		}
 	}
 }
-func TestGuardToolCallResources(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}}, config.PermissionRule{Tool: "fs_grep", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}}, config.PermissionRule{Tool: "fs_glob", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}})
-	for _, tc := range []struct{ tool, field, value string }{{"fs_grep", "path", "src"}, {"fs_glob", "glob", "src/**"}} {
+
+func TestCheckToolCallResources(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_grep", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}},
+		config.PermissionRule{Tool: "fs_glob", PermissionPattern: config.PermissionPattern{Pattern: "secret/**", Effect: "deny"}},
+	)
+	for _, tc := range []struct{ tool, field, value string }{
+		{"fs_grep", "path", "src"},
+		{"fs_glob", "glob", "src/**"},
+	} {
 		args := map[string]any{"requests": []any{map[string]any{tc.field: tc.value, "regexp": "x"}}}
-		if got := p.GuardToolCall(tc.tool, args); got != nil {
-			t.Fatalf("%s: %v", tc.tool, got)
+		if v, _ := p.CheckToolCall(tc.tool, args, Usage{}); v.Kind != Allow {
+			t.Fatalf("%s: %+v", tc.tool, v)
 		}
 	}
-	denied := p.GuardToolCall("fs_grep", map[string]any{"requests": []any{map[string]any{"path": "secret", "glob": "**"}}})
-	if denied["permission"] != "denied" {
-		t.Fatal("grep glob authorized instead of path")
+	v, _ := p.CheckToolCall("fs_grep", map[string]any{"requests": []any{map[string]any{"path": "secret", "glob": "**"}}}, Usage{})
+	if v.Kind != Deny || v.Resource != "secret" {
+		t.Fatalf("grep glob authorized instead of path: %+v", v)
 	}
-	denied = p.GuardToolCall("fs_glob", map[string]any{"requests": []any{map[string]any{"glob": "secret/**"}}})
-	if denied["permission"] != "denied" {
-		t.Fatal("glob expression not authorized")
+	v, _ = p.CheckToolCall("fs_glob", map[string]any{"requests": []any{map[string]any{"glob": "secret/**"}}}, Usage{})
+	if v.Kind != Deny {
+		t.Fatalf("glob expression not authorized: %+v", v)
 	}
-	if got := p.GuardToolCall("exec", map[string]any{"requests": []any{map[string]any{"script": "echo ok"}}}); got != nil {
-		t.Fatal(got)
+	if v, _ := p.CheckToolCall("exec", map[string]any{"requests": []any{map[string]any{"script": "echo ok"}}}, Usage{}); v.Kind != Allow {
+		t.Fatalf("allowed exec rejected: %+v", v)
 	}
 }
-func TestGuardToolCallMalformed(t *testing.T) {
+
+func TestCheckToolCallMalformed(t *testing.T) {
 	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}})
-	for name, args := range map[string]map[string]any{"missing": {}, "wrong requests": {"requests": "x"}, "wrong item": {"requests": []any{"x"}}, "missing path": {"requests": []any{map[string]any{}}}, "nonstring path": {"requests": []any{map[string]any{"path": 1}}}} {
+	for name, args := range map[string]map[string]any{
+		"missing":        {},
+		"wrong requests": {"requests": "x"},
+		"wrong item":     {"requests": []any{"x"}},
+		"missing path":   {"requests": []any{map[string]any{}}},
+		"nonstring path": {"requests": []any{map[string]any{"path": 1}}},
+	} {
 		t.Run(name, func(t *testing.T) {
-			got := p.GuardToolCall("fs_read", args)
-			if got["permission"] != "denied" || !strings.Contains(got["error"].(string), "malformed") {
-				t.Fatalf("%v", got)
+			v, _ := p.CheckToolCall("fs_read", args, Usage{})
+			if v.Kind != Deny || v.Scope != "permission" || !strings.Contains(v.Detail, "malformed") {
+				t.Fatalf("%+v", v)
 			}
 		})
 	}
 }
-func TestGuardToolCallPrecedence(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny-strict"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}})
+
+func TestCheckToolCallPrecedence(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny-strict"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}},
+	)
 	args := map[string]any{"requests": []any{map[string]any{"path": "filter"}, map[string]any{"path": "strict"}, map[string]any{"path": "ok"}}}
-	got := p.GuardToolCall("fs_read", args)
-	if got["permission"] != "denied" || got["resource"] != "strict" {
-		t.Fatalf("%v", got)
+	v, evalPlan := p.CheckToolCall("fs_read", args, Usage{})
+	if v.Kind != Deny || v.Resource != "strict" || evalPlan == nil || !evalPlan.WholeBatchDenied() {
+		t.Fatalf("verdict=%+v plan=%+v", v, evalPlan)
 	}
 	if len(args["requests"].([]any)) != 3 {
 		t.Fatal("strict rejection mutated batch")
 	}
 }
-func TestGuardFilteringAndMerge(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: ".env*", Effect: "deny-filter"}})
+
+func TestCheckToolCallFilteringAndMerge(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: ".env*", Effect: "deny-filter"}},
+	)
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
-	if got := p.GuardToolCall("fs_read", args); got != nil {
-		t.Fatal(got)
+	v, plan := p.CheckToolCall("fs_read", args, Usage{})
+	if v.Kind != Allow {
+		t.Fatalf("filtered batch rejected: %+v", v)
+	}
+	if plan == nil || len(plan.Denied) != 1 || len(plan.Kept) != 1 {
+		t.Fatalf("plan = %+v", plan)
+	}
+	// Nothing mutates until the caller applies the plan.
+	if len(args["requests"].([]any)) != 2 {
+		t.Fatal("check mutated args")
 	}
 	result := map[string]any{"results": []any{map[string]any{"index": 0, "path": "ok"}}}
+	ApplyBatchPlan("fs_read", args, result, plan)
 	p.MergeFilteredResults("fs_read", args, result)
 	items := result["results"].([]any)
 	if len(items) != 2 || items[0].(map[string]any)["index"] != 0 || items[1].(map[string]any)["index"] != 1 || result["deniedCount"] != 1 || result["allowedCount"] != 1 {
 		t.Fatalf("%#v", result)
 	}
+
+	// A batch where everything is filtered out yields an empty kept set.
 	all := map[string]any{"requests": []any{map[string]any{"path": ".env"}}}
-	got := p.GuardToolCall("fs_read", all)
-	if got["permission"] != "filtered" || got["deniedCount"] != 1 || got["allowedCount"] != 0 {
-		t.Fatalf("%v", got)
+	v, plan = p.CheckToolCall("fs_read", all, Usage{})
+	if v.Kind != Allow || plan == nil || len(plan.Kept) != 0 || len(plan.Denied) != 1 {
+		t.Fatalf("verdict=%+v plan=%+v", v, plan)
 	}
+	allResult := map[string]any{}
+	ApplyBatchPlan("fs_read", all, allResult, plan)
+	if allResult["permission"] != "filtered" || allResult["deniedCount"] != 1 || allResult["allowedCount"] != 0 {
+		t.Fatalf("%#v", allResult)
+	}
+
 	clean := map[string]any{"requests": []any{map[string]any{"path": "ok"}}}
-	if got := p.GuardToolCall("fs_read", clean); got != nil {
-		t.Fatal(got)
+	v, plan = p.CheckToolCall("fs_read", clean, Usage{})
+	if v.Kind != Allow || plan.NeedsApply() {
+		t.Fatalf("clean batch flagged: verdict=%+v plan=%+v", v, plan)
 	}
 }
+
 func TestMergeFilteredResultsNoops(t *testing.T) {
 	p := mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}})
-	for name, args := range map[string]map[string]any{"missing": {}, "wrong requests": {"requests": "x"}, "empty": {"requests": []any{}}, "wrong first": {"requests": []any{"x"}}, "no metadata": {"requests": []any{map[string]any{}}}} {
+	for name, args := range map[string]map[string]any{
+		"missing":        {},
+		"wrong requests": {"requests": "x"},
+		"empty":          {"requests": []any{}},
+		"wrong first":    {"requests": []any{"x"}},
+		"no metadata":    {"requests": []any{map[string]any{}}},
+	} {
 		t.Run(name, func(t *testing.T) {
 			result := map[string]any{"results": []any{}}
 			p.MergeFilteredResults("fs_read", args, result)
@@ -260,8 +322,13 @@ func TestMergeFilteredResultsNoops(t *testing.T) {
 		})
 	}
 }
+
 func TestFilterPaths(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}}, config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny"}})
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "filter", Effect: "deny-filter"}},
+		config.PermissionRule{Tool: "fs_list", PermissionPattern: config.PermissionPattern{Pattern: "strict", Effect: "deny"}},
+	)
 	a, d, s := p.FilterPaths("fs_list", []string{"ok", "filter"})
 	if !reflect.DeepEqual(a, []string{"ok"}) || len(d) != 1 || s != nil {
 		t.Fatalf("%v %v %v", a, d, s)
@@ -271,11 +338,8 @@ func TestFilterPaths(t *testing.T) {
 		t.Fatalf("%v %v %v", a, d, s)
 	}
 }
+
 func TestHasFilterRules(t *testing.T) {
-	var nilPolicy *Policy
-	if nilPolicy.HasFilterRules() {
-		t.Fatal("nil")
-	}
 	if mustCompile(t, config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}).HasFilterRules() {
 		t.Fatal("allow")
 	}
@@ -283,8 +347,14 @@ func TestHasFilterRules(t *testing.T) {
 		t.Fatal("filter")
 	}
 }
+
 func TestAuthorizeExecPaths(t *testing.T) {
-	p := mustCompile(t, config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}}, config.PermissionRule{Tool: "fs_edit", PermissionPattern: config.PermissionPattern{Pattern: "edit", Effect: "deny-filter"}}, config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "delete", Effect: "deny"}}, config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: "write", Effect: "deny"}})
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_*", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_edit", PermissionPattern: config.PermissionPattern{Pattern: "edit", Effect: "deny-filter"}},
+		config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "delete", Effect: "deny"}},
+		config.PermissionRule{Tool: "fs_write", PermissionPattern: config.PermissionPattern{Pattern: "write", Effect: "deny"}},
+	)
 	d, s := p.AuthorizeExecPaths([]string{"ok", "edit"})
 	if s || len(d) != 1 || d[0].Tool != "exec" {
 		t.Fatalf("%v %v", d, s)
@@ -301,12 +371,16 @@ func TestAuthorizeExecPaths(t *testing.T) {
 		t.Fatalf("exec-only policy blocked exec changes: %v %v", d, s)
 	}
 
-	unmatched := mustCompile(t, config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}}, config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}})
+	unmatched := mustCompile(t,
+		config.PermissionRule{Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: ".*", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_del", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}},
+	)
 	d, s = unmatched.AuthorizeExecPaths([]string{"x"})
 	if !s || len(d) != 1 {
 		t.Fatal("configured filesystem fallback must deny exec changes")
 	}
 }
+
 func TestDenial(t *testing.T) {
 	d := Decision{Tool: "fs_write", Resource: ".env", Rule: config.PermissionRule{Pattern: ".env*", Effect: "deny"}}
 	got := Denial(d, "batch withheld")
@@ -320,69 +394,64 @@ func TestDenial(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
 func TestIndependentPolicies(t *testing.T) {
 	shared := config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "allow"}}},
 	}
-	deny := config.Permissions{
+	deny := config.Policy{Permissions: config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "deny"}}},
-	}
-	allow := config.Permissions{
+	}}
+	allow := config.Policy{Permissions: config.Permissions{
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env", Effect: "allow"}}},
-	}
-	a, _ := Compile(shared, &deny)
-	b, _ := Compile(shared, &allow)
+	}}
+	base := config.Policy{Permissions: shared}
+	a, _ := Compile(config.ResolvePolicy(base, &deny), nil)
+	b, _ := Compile(config.ResolvePolicy(base, &allow), nil)
 	if a.Authorize("fs_read", ".env").Allowed || !b.Authorize("fs_read", ".env").Allowed {
 		t.Fatal("policies interfere")
 	}
 }
 
 func TestEmptyPolicyIsUnrestricted(t *testing.T) {
-	project := testPermissions([]config.PermissionRule{{
+	project := config.Policy{Permissions: testPermissions([]config.PermissionRule{{
 		Tool: "exec", PermissionPattern: config.PermissionPattern{Pattern: "^allowed$", Effect: config.PermissionAllow},
-	}})
-	empty := config.Permissions{}
-	policies := map[string]*Policy{}
-	var nilPolicy *Policy
-	policies["nil policy"] = nilPolicy
-	policies["empty policy"] = mustCompile(t)
-	var err error
-	policies["empty agent override"], err = Compile(project, &empty)
-	if err != nil {
-		t.Fatal(err)
+	}})}
+	empty := config.Policy{}
+	policies := map[string]*Policy{
+		"empty policy":         mustCompile(t),
+		"empty agent override": compilePerms(t, config.ResolvePolicy(project, &empty).Permissions),
 	}
 	for name, policy := range policies {
 		t.Run(name, func(t *testing.T) {
 			for _, script := range []string{"echo ok", "echo x | cat >result", "if true; then echo yes; fi &"} {
 				args := map[string]any{"requests": []any{map[string]any{"script": script}}}
-				if got := policy.GuardToolCall("exec", args); got != nil {
-					t.Fatalf("empty policy denied %q: %v", script, got)
+				if v, _ := policy.CheckToolCall("exec", args, Usage{}); v.Kind != Allow {
+					t.Fatalf("empty policy denied %q: %+v", script, v)
 				}
 				if !policy.Authorize("exec", script).Allowed {
 					t.Fatalf("empty policy authorization denied %q", script)
 				}
 			}
 			for _, tool := range []string{"fs_read", "fs_write", "fs_del"} {
-				if got := policy.GuardToolCall(tool, map[string]any{"requests": []any{map[string]any{"path": ".env"}}}); got != nil {
-					t.Fatalf("empty policy denied %s: %v", tool, got)
+				v, _ := policy.CheckToolCall(tool, map[string]any{"requests": []any{map[string]any{"path": ".env"}}}, Usage{})
+				if v.Kind != Allow {
+					t.Fatalf("empty policy denied %s: %+v", tool, v)
 				}
 			}
 		})
 	}
 }
 
-func TestGuardToolCallFeaturesOnly(t *testing.T) {
-	p, err := Compile(config.Permissions{"exec": {Features: config.ExecFeatures{AllowPipelines: false}}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestCheckToolCallFeaturesOnly(t *testing.T) {
+	p := compilePerms(t, config.Permissions{"exec": {Features: config.ExecFeatures{AllowPipelines: false}}})
 	args := map[string]any{"requests": []any{map[string]any{"script": "echo x | cat"}}}
-	if got := p.GuardToolCall("exec", args); got == nil || got["permission"] != "denied" {
-		t.Fatalf("feature-only callback result = %v", got)
+	if v, _ := p.CheckToolCall("exec", args, Usage{}); v.Kind != Deny || v.Scope != "permission" {
+		t.Fatalf("feature-only verdict = %+v", v)
 	}
 	args = map[string]any{"requests": []any{map[string]any{"script": "echo x"}}}
-	if got := p.GuardToolCall("exec", args); got != nil {
-		t.Fatal(got)
+	if v, _ := p.CheckToolCall("exec", args, Usage{}); v.Kind != Allow {
+		t.Fatalf("plain script rejected: %+v", v)
 	}
 }
 

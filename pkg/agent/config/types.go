@@ -28,13 +28,9 @@ type Config struct {
 	Defaults SessionDefaults   `json:"defaults"`
 	Presets  map[string]Preset `json:"presets"`
 
-	// Limits is the project default for agents without their own policy.
-	Limits    Limits          `json:"limits"`
-	Guidance  Guidance        `json:"guidance"`
+	// Policy is the project default for agents without their own policy.
+	Policy    Policy          `json:"policy"`
 	Tokenizer TokenizerConfig `json:"tokenizer,omitempty"`
-
-	// Permissions is the project default for agents without their own rules.
-	Permissions Permissions `json:"permissions,omitempty"`
 
 	Providers map[string]Model `json:"providers"`
 
@@ -67,12 +63,8 @@ type Agent struct {
 	Mcp       []string `json:"mcp"`
 	SubAgents []string `json:"subagents"`
 
-	// Agent limits replace project limits; guidance follows the same rule.
-	Limits   *Limits   `json:"limits,omitempty"`
-	Guidance *Guidance `json:"guidance,omitempty"`
-
-	// Permissions replaces the project defaults when set for this agent.
-	Permissions *Permissions `json:"permissions,omitempty"`
+	// Policy replaces the project policy when set for this agent.
+	Policy *Policy `json:"policy,omitempty"`
 
 	// veg concepts, some of this is more tied to the session, but every session starts with an agent
 	AutoLoadWorkdir bool   `json:"autoLoadWorkdir"`   // we need a way to say yay/nay to mounting the local dir, we don't need it for many queries

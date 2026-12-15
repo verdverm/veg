@@ -20,11 +20,11 @@ import (
 	"github.com/verdverm/veg/pkg/agent/agents"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/models"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/api"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/consts"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
@@ -271,7 +271,7 @@ func (R *Runtime) initModels() (err error) {
 
 			case "openai", "":
 				headers := models.NewHeaderConfig(m)
-				// limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
+				// policy.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)
@@ -414,27 +414,12 @@ func (r *Runtime) BackfillAgentic() error {
 			}
 			cfg.Defaults = d
 
-		case "permissions":
-			var p agentconfig.Permissions
+		case "policy":
+			var p agentconfig.Policy
 			if err := a.Value.Decode(&p); err != nil {
 				return err
 			}
-			cfg.Permissions = p
-
-		case "limits":
-			var l agentconfig.Limits
-			err := a.Value.Decode(&l)
-			if err != nil {
-				return err
-			}
-			cfg.Limits = agentconfig.MergeLimits(cfg.Limits, l)
-
-		case "guidance":
-			var g agentconfig.Guidance
-			if err := a.Value.Decode(&g); err != nil {
-				return err
-			}
-			cfg.Guidance = agentconfig.MergeGuidance(cfg.Guidance, g)
+			cfg.Policy = p
 
 		case "tokenizer":
 			var t agentconfig.TokenizerConfig
@@ -474,7 +459,7 @@ func (r *Runtime) BackfillAgentic() error {
 	for name, m := range cfg.Models {
 		resolved[name] = agents.ResolveModel(cfg.Defaults, cfg.Providers, m)
 	}
-	if err := limits.ConfigureTokenizer(cfg.Tokenizer, resolved); err != nil {
+	if err := policy.ConfigureTokenizer(cfg.Tokenizer, resolved); err != nil {
 		return err
 	}
 

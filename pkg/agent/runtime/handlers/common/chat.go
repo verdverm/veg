@@ -82,6 +82,9 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 	s.Service = cr.GetSessionService()
 	s.Agentic = *cfg
 	s.InjectedContextFiles = injectedContextFiles
+	// Keep the canonical session handle so callbacks read accounting from it
+	// without re-fetching by identity.
+	s.CanonicalSession = sess
 	cr.SetSession(s)
 
 	agentName, err := sessionString(sess, "agent")

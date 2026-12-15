@@ -1,4 +1,4 @@
-package permissions
+package policy
 
 import (
 	"testing"
@@ -6,15 +6,17 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
+func scopePolicy(t *testing.T, perms config.Permissions) *Policy {
+	t.Helper()
+	return compilePerms(t, perms)
+}
+
 // features alone must not arm a pattern policy: the whole agent is left
 // unrestricted, including other tools and their settings.
 func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p := scopePolicy(t, config.Permissions{
 		"exec": {Features: config.ExecFeatures{AllowEvaluation: false}},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	for _, tc := range []struct{ tool, resource string }{
 		{"exec", "go build ./..."},
 		{"fs_read", "docs/guide.md"},
@@ -32,12 +34,9 @@ func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
 
 // features still rejects disabled shell constructs without any patterns.
 func TestExecFeaturesOnlyStillChecksShellFeatures(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p := scopePolicy(t, config.Permissions{
 		"exec": {Features: config.ExecFeatures{AllowPipelines: false}},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	d := p.Authorize("exec", "echo x | cat")
 	if d.Allowed || d.Rule.Pattern != "<invalid shell script>" {
 		t.Fatalf("%+v", d)
@@ -50,14 +49,11 @@ func TestExecFeaturesOnlyStillChecksShellFeatures(t *testing.T) {
 // Configuring one selector must not restrict another tool, even when that
 // other tool has no patterns at all.
 func TestSelectorDoesNotLeakToOtherTools(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p := scopePolicy(t, config.Permissions{
 		"exec":     {Patterns: []config.PermissionPattern{{Pattern: `^go$`, Effect: "allow"}}},
 		"fs_read":  {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "deny"}}},
 		"fs_write": {},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	if !p.Authorize("fs_write", "anything").Allowed {
 		t.Fatal("fs_write was restricted by an unrelated selector")
 	}

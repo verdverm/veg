@@ -4,9 +4,8 @@ import (
 	"context"
 	"fmt"
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool/functiontool"
@@ -76,14 +75,14 @@ func (c *testCtx) Value(key any) any {
 	}
 	return nil
 }
-func testPolicy(t *testing.T, effect config.PermissionEffect) *permissions.Policy {
+func testPolicy(t *testing.T, effect config.PermissionEffect) *policy.Policy {
 	t.Helper()
-	p, e := permissions.Compile(config.Permissions{
+	p, e := policy.Compile(config.Policy{Permissions: config.Permissions{
 		"fs_*": {Patterns: []config.PermissionPattern{
 			{Pattern: "**", Effect: config.PermissionAllow},
 			{Pattern: "**/.env*", Effect: effect},
 		}},
-	}, nil)
+	}}, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -100,7 +99,7 @@ func TestStrictExecDoesNotPublish(t *testing.T) {
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v2", ChangedPaths: []string{"/ok", "/.env"}, Results: []environ.ExecResponse{{Status: "ok", NextUri: "v1"}, {Status: "ok", NextUri: "v2"}}}, nil
 	}
-	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, nil, run)
+	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -122,7 +121,7 @@ func TestAllowedExecPublishes(t *testing.T) {
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/ok"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
 	}
-	built, _ := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, nil, run)
+	built, _ := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
 	_, err := invoke(t, built.(interface {
 		Run(agent.Context, any) (map[string]any, error)
 	}), &testCtx{ContextMock: &agent.ContextMock{}, state: state}, ExecArgs{Requests: []ExecRequest{{Script: "ok"}}})
@@ -144,7 +143,7 @@ func TestFilteredExecStopsAndPublishesOnlyAllowed(t *testing.T) {
 		}
 		return environ.ExecBatchResponse{NextUri: r.NextUri, ChangedPaths: r.ChangedPaths, Results: []environ.ExecResponse{r}}, nil
 	}
-	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok", "bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, nil, run)
+	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok", "bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +169,7 @@ func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
 	run := func(_ context.Context, _ string, _ []string, _ func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
 	}
-	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, progress, run)
+	got, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"bad", "later"}, 1, testPolicy(t, config.PermissionDenyFilter), progress, run)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +183,7 @@ func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
 	run = func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v1"}, nil
 	}
-	_, err = execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, nil, run)
+	_, err = execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 1, testPolicy(t, config.PermissionDenyFilter), nil, run)
 	if err == nil || !strings.Contains(err.Error(), "0 results") || state.values["currEnv"] != "v0" {
 		t.Fatalf("empty response error = %v, state = %v", err, state.values)
 	}
@@ -215,7 +214,7 @@ func TestFilteredExecTimeoutAndCancellation(t *testing.T) {
 				}
 				return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: environ.StatusRunning}}}, ctx.Err()
 			}
-			got, err := execFiltered(ctx, "exec", "v0", []string{"wait", "later"}, tc.timeout, testPolicy(t, config.PermissionDenyFilter), nil, func(_ string, index, _ int, status string) {
+			got, err := execFiltered(ctx, "exec", "v0", []string{"wait", "later"}, tc.timeout, testPolicy(t, config.PermissionDenyFilter), func(_ string, index, _ int, status string) {
 				events = append(events, fmt.Sprintf("%d:%s", index, status))
 			}, run)
 			if err != nil {
@@ -243,21 +242,21 @@ func TestFilteredExecDefaultTimeout(t *testing.T) {
 		}
 		return environ.ExecBatchResponse{NextUri: "v0", Results: []environ.ExecResponse{{Status: "ok"}}}, nil
 	}
-	if _, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 0, testPolicy(t, config.PermissionDenyFilter), nil, nil, run); err != nil {
+	if _, err := execFiltered(&testCtx{ContextMock: &agent.ContextMock{}, state: state}, "exec", "v0", []string{"ok"}, 0, testPolicy(t, config.PermissionDenyFilter), nil, run); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestExecOutputLimitTruncatesStreams(t *testing.T) {
 	ctx := &testCtx{ContextMock: &agent.ContextMock{}, invocationID: "exec-output-test"}
-	cfg := config.DefaultLimits()
 	max := 1
-	cfg.Tools.Limits.MaxOutputTokens = &max
-	policy, err := limits.Compile(cfg, config.Guidance{}, limits.Tokenizer(), nil)
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
+		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &max}},
+	}}), policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := execResultsFromResponse(ctx, policy, "exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "one two three four five six seven eight nine ten", Stderr: "eleven twelve thirteen fourteen fifteen sixteen"}}})
+	got := execResultsFromResponse(ctx, pol, "exec", environ.ExecBatchResponse{Results: []environ.ExecResponse{{Stdout: "one two three four five six seven eight nine ten", Stderr: "eleven twelve thirteen fourteen fifteen sixteen"}}})
 	item := got.Results[0]
 	if item.Stdout == "" || item.Stderr != "" || !item.Truncated || !strings.Contains(item.Note, "limit exceeded") {
 		t.Fatalf("result = %+v", item)

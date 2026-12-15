@@ -338,7 +338,7 @@ func Test_databaseService_Get(t *testing.T) {
 			if tt.wantResponse != nil {
 				if diff := cmp.Diff(tt.wantResponse, got,
 					cmp.AllowUnexported(localSession{}),
-					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt")); diff != "" {
+					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt", "account")); diff != "" {
 					t.Errorf("Get session mismatch: (-want +got):\n%s", diff)
 				}
 			}
@@ -448,7 +448,7 @@ func Test_databaseService_List(t *testing.T) {
 				// Sort slices for stable comparison
 				opts := []cmp.Option{
 					cmp.AllowUnexported(localSession{}),
-					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt"),
+					cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt", "account"),
 					cmpopts.SortSlices(func(a, b session.Session) bool {
 						return a.ID() < b.ID()
 					}),
@@ -783,7 +783,7 @@ func Test_databaseService_AppendEvent(t *testing.T) {
 			// Define comparison options
 			opts := []cmp.Option{
 				cmp.AllowUnexported(localSession{}),
-				cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt"),
+				cmpopts.IgnoreFields(localSession{}, "opMu", "mu", "updatedAt", "account"),
 				cmpopts.IgnoreFields(session.Event{}, "Timestamp"),
 				// Add sorters if event order is not guaranteed
 				cmpopts.SortSlices(func(a, b *session.Event) bool {

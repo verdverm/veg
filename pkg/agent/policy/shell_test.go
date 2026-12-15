@@ -1,4 +1,4 @@
-package permissions
+package policy
 
 import (
 	"reflect"
@@ -47,12 +47,12 @@ func TestExecCommandsAllowsConfiguredHeredocs(t *testing.T) {
 }
 
 func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p, err := Compile(config.Policy{Permissions: config.Permissions{
 		"exec": {
 			Features: config.ExecFeatures{AllowHeredocs: true},
 			Patterns: []config.PermissionPattern{{Pattern: `(?s)^cat`, Effect: config.PermissionAllow}},
 		},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestExecFeatures(t *testing.T) {
 }
 
 func TestAuthorizeExecDecomposesScript(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p, err := Compile(config.Policy{Permissions: config.Permissions{
 		"exec": {
 			Features: config.ExecFeatures{AllowPipelines: true, AllowAndOr: true},
 			Patterns: []config.PermissionPattern{
@@ -115,7 +115,7 @@ func TestAuthorizeExecDecomposesScript(t *testing.T) {
 				{Pattern: `^cat$`, Effect: config.PermissionAllow},
 				{Pattern: `^echo`, Effect: config.PermissionAllow},
 			}},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,11 +131,11 @@ func TestAuthorizeExecDecomposesScript(t *testing.T) {
 }
 
 func TestAuthorizeExecFeaturesWithoutPatterns(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p, err := Compile(config.Policy{Permissions: config.Permissions{
 		"exec": {
 			Features: config.ExecFeatures{AllowPipelines: true, AllowSequences: true},
 		},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,11 +152,11 @@ func TestAuthorizeExecFeaturesWithoutPatterns(t *testing.T) {
 
 func TestEnforceFSPermissionsGatesPostExecChecks(t *testing.T) {
 	fs, _ := permissionsBool(true)
-	p, err := Compile(config.Permissions{
+	p, err := Compile(config.Policy{Permissions: config.Permissions{
 		"exec":   {Features: config.ExecFeatures{}, EnforceFS: fs},
 		"fs_*":   {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionAllow}}},
 		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,10 +168,10 @@ func TestEnforceFSPermissionsGatesPostExecChecks(t *testing.T) {
 	}
 
 	off := false
-	p, err = Compile(config.Permissions{
+	p, err = Compile(config.Policy{Permissions: config.Permissions{
 		"exec":   {Features: config.ExecFeatures{}, EnforceFS: &off},
 		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,18 +182,14 @@ func TestEnforceFSPermissionsGatesPostExecChecks(t *testing.T) {
 		t.Fatal("checks were enforced with enforcement disabled")
 	}
 
-	p, err = Compile(config.Permissions{
+	p, err = Compile(config.Policy{Permissions: config.Permissions{
 		"exec":   {Features: config.ExecFeatures{}},
 		"fs_del": {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionDenyStrict}}},
-	}, nil)
+	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !p.EnforceFSPermissions() {
 		t.Fatal("enforceFSPermissions did not default to true")
-	}
-	var nilPolicy *Policy
-	if !nilPolicy.EnforceFSPermissions() {
-		t.Fatal("nil policy should keep default")
 	}
 }

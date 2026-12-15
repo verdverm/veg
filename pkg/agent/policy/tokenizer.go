@@ -1,4 +1,4 @@
-package limits
+package policy
 
 import (
 	"fmt"
@@ -17,6 +17,7 @@ func init() {
 	tokenizerState.tokens = models.DefaultTokenizer()
 }
 
+// Tokenizer returns the single veg-wide tokenizer.
 func Tokenizer() Truncator {
 	tokenizerState.RLock()
 	defer tokenizerState.RUnlock()

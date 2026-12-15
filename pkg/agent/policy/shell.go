@@ -1,4 +1,4 @@
-package permissions
+package policy
 
 import (
 	"bytes"

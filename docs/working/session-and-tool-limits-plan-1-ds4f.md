@@ -13,6 +13,8 @@ Document structure:
 - **7. Migration order** — independently testable steps, CUE first.
 - **8. Behavioral invariants** — the semantics that must survive the rewrite.
 - **9. Resolved decisions** — what the review settled.
+- **10. Implementation notes** — the code that actually shipped: file map, verdict vocabulary, accounting semantics, and where the design's delegation of effects landed.
+- **11. Actual implementation sequence** — the order the work really happened in, and why it differed from §7.
 
 ---
 
@@ -747,3 +749,156 @@ Every question this plan was opened with has been answered. They are recorded he
 - **`policy` has four peer groups.** `policy: { limits: {...}, permissions: {...}, guidance: {...}, trim: {...} }` — guidance is a peer because it already is one today (top-level `guidance` plus per-agent `guidance?`, same override shape as limits and permissions); trim is a peer because it is about how to cut, not how much is allowed. The tokenizer stays a top-level, runtime-wide `tokenizer` block (it is not per agent) and is passed into `Compile`.
 - **Field order is consistent.** Wherever the scope tree appears — `limits`, `guidance`, `trim`, config types, compiled structs — the order is `session`, `turn`, `step`, `tools`, biggest scope to smallest.
 - **`Usage` is small and composed, not one fat struct.** The sketch in §5.3 is illustrative; the implementation keeps per-scope usage groups small and composes them rather than funneling everything through one struct. Checks take only the numbers they need.
+
+---
+
+## 10. Implementation notes
+
+What actually shipped, mapped onto the design above. The shapes here are the settled ones; earlier sections describe the design intent, this section describes the code.
+
+### 10.1 Config types (`pkg/agent/config/policy.go`)
+
+The old `limits.go`, `guidance.go`, and `limits_json.go` are gone. `policy.go` defines the whole Shape A surface:
+
+```go
+type Policy struct {
+    Limits      Limits      `json:"limits"`
+    Permissions Permissions `json:"permissions,omitempty"`
+    Guidance    Guidance    `json:"guidance"`
+    Trim        Trim        `json:"trim"`
+}
+type Limits struct {
+    Session SessionLimits   `json:"session"`
+    Turn    TurnLimits      `json:"turn"`
+    Step    StepLimits      `json:"step"`
+    Tools   ToolLimitConfig `json:"tools"`
+}
+```
+
+- Every scope spells out its own fields (`SessionLimits`, `TurnLimits`, `StepLimits`); no `UnitLimits` embedding. `UnitLimits` survives only inside `ToolLimitConfig.Limits` (the tools-scope default).
+- `ToolLimitConfig` and `ToolGuidanceConfig` decode flat selector objects: `maxOutputTokens` / `maxBatchSize` / `maxToolCalls` go to `Limits`, every other key is a per-selector rule (`Rules`). A custom `UnmarshalJSON`/`MarshalJSON` pair handles it because the schema puts the unit fields and the selector keys as siblings in one object.
+- `Trim` holds `*TrimSpec` per scope; `TrimSpec` is `{Unit string; First int}`.
+- `ResolvePolicy(project, agent)` picks the agent policy when set (replacing the project one) and merges `DefaultLimits()` underneath.
+- Validation lives beside the types: `ValidateLimits`, `ValidateGuidance`, `ValidateTrim`, `ValidatePolicy` (called by `Compile`).
+- `Config.Policy` and `Agent.Policy` replace the old fields. The runtime's `BackfillAgentic` decodes a `"policy"` node into `cfg.Policy`.
+
+### 10.2 The `pkg/agent/policy` package
+
+File map — named after the concepts, not one grab-bag `policy.go`:
+
+| File | Contents |
+| --- | --- |
+| `verdict.go` | `Kind` (`Allow`/`Deny`/`Trim`/`Stop`), `Verdict`, `ScopeUsage`, `Usage` |
+| `compile.go` | `Policy` (compiled, immutable), `Compile`, `resolveTrim`, `TrimSpec` |
+| `limits.go` | Pure cumulative checks and tool-local limit helpers |
+| `permissions.go` | Compiled selector tree, `Authorize`, `Decision`, `BatchPlan`, `ApplyBatchPlan`, `DenialMessage` |
+| `shell.go` | Shell-parser command extraction and feature checks (moved verbatim from `tools/permissions`) |
+| `guidance.go` | Guidance resolution, the one `notice()` formatter, `TrimText`, `TrimUnits`, `FirstLines` |
+| `accounting.go` | `EventDelta`, `FoldEvent`, `FoldState`, `Account` |
+| `tokenizer.go` | Runtime-wide tokenizer configuration (moved from `tools/limits`) |
+
+`Policy` fields: `truncator`, `limits`, `permissions`, `guidance`, `trim`. No mutex, no session, no fetcher, no `agent.Context` in the API.
+
+**Pure checks (all `func (p *Policy) Check...(inputs) Verdict`):**
+
+| Check | Scope | Signature |
+| --- | --- | --- |
+| `CheckSession` | admission | `(u Usage) Verdict` |
+| `CheckModelResponse` | response + session/turn | `(resp *model.LLMResponse, u Usage) Verdict` |
+| `CheckParallelCalls` | step | `(n int) Verdict` (Trim verdict carries `Keep`) |
+| `CheckToolLimits` | tools + turn | `(tool string, n int, u Usage) Verdict` |
+| `CheckToolCall` | tools + turn + permission plan | `(tool string, args map[string]any, u Usage) (Verdict, *BatchPlan)` |
+| `CheckToolResult` | tools | `(ctx context.Context, tool, out string) Verdict` |
+| `CheckAuthorization` | permission | `(tool, resource, detail string) Verdict` |
+
+**Tool-local helpers (same call sites as before):** `BatchSize`, `CheckBatch` (returns error for tool handlers), `LimitItemOutput`, `LimitText`, `TrimText`, `TrimUnits`, `Notice`.
+
+**`EventDelta` vs `ResponseUsage`.** Both follow the same counting rules: one step per model round trip (an event carrying thinking/reply text/function calls), a function response completes a call/response pair (`Calls++`), user-role content is never a step, output tokens come from `UsageMetadata` (candidates + thoughts), partials contribute nothing. `ResponseUsage` is the same fold applied to a not-yet-persisted `*model.LLMResponse`.
+
+**`BatchPlan`.** `CheckToolCall` returns the permission answer for a batch as a plain plan: `Kept []int` (original indices), `Denied []DeniedRequest`, `Strict *Decision`, `Malformed string`. It never touches `args`. `ApplyBatchPlan` applies it (mutation belonging to the hook that owns the effect), and `Policy.MergeFilteredResults` restores indices in the result afterwards. This is the one place where the "no effects in checks" rule needed a two-step: the check returns the plan, the callback calls `ApplyBatchPlan`.
+
+### 10.3 Accounting (`accounting.go` + session boundary)
+
+`EventDelta(event)` is the pure single-event fold. `FoldEvent(u, event, *FoldState)` composes it, carrying the one piece of non-usage context: the current invocation ID (to reset turn scope) and a `turnCounted` flag (user text counts one turn per invocation, deduped). `Account` is the stateful owner in the policy package but lives at the boundary:
+
+```go
+type Account struct { mu sync.Mutex; usage Usage; state FoldState }
+func (a *Account) Rebuild(events []*session.Event)  // load, clone, splice
+func (a *Account) Observe(event *session.Event)     // one accepted event
+func (a *Account) Snapshot() Usage                  // copy
+func (a *Account) Reset()
+```
+
+The account is carried by `localSession.account` in `pkg/agent/services/session/session.go`:
+
+- `appendEvent` (called only after `applyEvent` persisted the event) calls `account.Observe(event)` — success means counted once; a failed append never reaches it.
+- `replace` (called on `Create`, `Get`, `Clone`, `Splice`, and the splice re-read inside `Splice`) rebuilds the account from the replaced event slice.
+- `localSession.Usage()` returns a snapshot; `sessionView` inherits via `core`.
+
+### 10.4 The kept session handle
+
+`agents.Session` gained `CanonicalSession session.Session`, set by `PreparePrompt` from the `GetResponse.Session` it already resolved. `injectProjectContext` now appends through `sess.CanonicalSession` directly — the `sess.Service.Get` by identity is gone. `agents.Session.Usage()` reads the snapshot through a small `UsageReader` interface (`Usage() policy.Usage`) that `localSession` implements. This is how callbacks get usage without a session handle in the policy.
+
+### 10.5 Callbacks and outcome helpers (`pkg/agent/agents`)
+
+`addCallbacks` is five short adapters, each: build input → call the pure check → apply the effect with a helper from `outcomes.go`.
+
+| Hook | Check | Effect |
+| --- | --- | --- |
+| `BeforeAgent` | `CheckSession(sessionUsage(sess))` | non-Allow → `genai.NewContentFromText(verdict.Notice, RoleModel)` |
+| `BeforeModel` | — | `injectProjectContext` (kept handle; `CheckToolResult` + `TrimUnits` for trimming) |
+| `BeforeTool` | `CheckToolCall(...)` | non-Allow → `verdictResult(verdict)`; filtered plan → `ApplyBatchPlan` |
+| `AfterTool` | `CheckToolResult(ctx, tool, json(result))` | Trim → `applyResultTrim` (returns a new map) |
+| `AfterModel` | `CheckModelResponse(res, usage)`, then `CheckParallelCalls(n)` | Stop → `terminalResponse(notice)`; Trim → `trimResponseCalls` (copy) |
+
+`outcomes.go` holds the verdict→surface translators:
+
+- `verdictResult(v)` produces the tool-result map: `status` is `"limited"` for a limit refusal and `"denied"` for a permission refusal (the new status vocabulary), plus `error` (the notice), `limit`, `scope`, and `tool`/`resource`/`permission` where relevant.
+- `terminalResponse(text)` is the `TurnComplete: true` model response that stops the turn with a notice.
+- `trimResponseCalls(ctx, pol, resp, keep)` copies the response, keeps the first `keep` function calls, appends a notice part for the rest. Never mutates the input.
+- `applyResultTrim(ctx, pol, tool, result, v, out)` trims via `pol.TrimUnits(ctx, out, v.Keep, v.KeepUnit)`; if the trimmed JSON decodes, that becomes the new result with `truncated`/`note`; otherwise a copy of the map gets `content`/`truncated`/`note`.
+- `toolResultText(result)` marshals the result map to JSON — the text the model will see — so the size check measures the right thing.
+
+### 10.6 Tools and wiring
+
+- `filesys` and `exec` functions take a single `*policy.Policy` (down from `(*permissions.Policy, *limits.Policy)`). `boundedOutput`, `execResultsFromResponse`, `FilesysRead/List/Glob/Grep/Edit/Write/Del`, `Exec`, `execFiltered` all follow.
+- `buildTools`, `addCallbacks`, `injectProjectContext`, and `buildAgentWithPrompt` thread one pointer; `compileLimits` and the `SessionFetcher` wiring are deleted. One `policy.Compile(config.ResolvePolicy(cfg.Policy, agt.Policy), policy.Tokenizer())` per agent.
+- `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` are deleted entirely; their tests live on in `pkg/agent/policy` (rewritten to the new API).
+
+### 10.7 Test coverage added
+
+- `pkg/agent/config/policy_test.go` — decode/validate of limits, guidance, trim; `ResolvePolicy` replacement + defaults; `MergeLimits` per-selector merge; trim validation.
+- `pkg/agent/policy/limits_test.go` — batch hierarchy, selector precedence, output prefix/metadata, per-tool guidance, parallel-call step limit, admission checks over supplied usage, provider metadata counting, partials, tool-call pair counting (incl. per-tool), trim verdict paging (`Keep`/`Remaining`/`Offset`), line trim, trim inheritance to session, nil-tokenizer bypass, purity/idempotence.
+- `pkg/agent/policy/accounting_test.go` — `EventDelta` per event kind, user-text detection, turn dedup per invocation, turn reset on new invocation, `Account.Rebuild` matching a fold, snapshot copy isolation, reset.
+- `pkg/agent/policy/permissions_test.go` / `precedence_test.go` / `scope_test.go` / `shell_test.go` — the prior permission suites ported: compile validation, agent override, precedence, filtering via `BatchPlan` + `ApplyBatchPlan`, malformed args, shell features, exec path authorization.
+- `pkg/agent/policy/trim_test.go` — `TrimUnits`, `FirstLines`, no-spec passthrough.
+- `pkg/agent/services/session/usage_test.go` — boundary accounting: new session zero, user text is a turn not a step, model response step + metadata tokens, function response is a call not a step, partial skipped, turn reset on new invocation, rebuild after `Get`, failed append not counted, rebuild after `Splice`.
+- `pkg/agent/agents/permissions_test.go` / `outcomes_test.go` / `context_test.go` — callback adapters: filtered-batch preservation, batch-over-limit denial (`status: "limited"`), step-limit stop (`TurnComplete`), extra tool-call drop without mutating the response, oversized result trim without mutating the caller map, verdict status vocabulary, `trimResponseCalls`, `parallelCallCount`, context injection through the kept handle (no `Get`).
+
+---
+
+## 11. Actual implementation sequence
+
+The work did not follow §7's order. It went CUE/config → new package → boundary → wiring, with the old packages deleted mid-way and the tests ported last. Steps were not independently committed; the package-level split above is what made each step verifiable (`go test ./pkg/agent/policy/` green before the old packages were removed).
+
+1. **CUE and Go config types first.** The schema reshape (`schemas/agentic/policy.cue`, `agent.cue`, `.veg/policy.cue`) was already committed. The Go side started by replacing `config/limits.go`, `config/guidance.go`, `config/limits_json.go` with a single `config/policy.go` (types, JSON, merge, resolve, validation) and `config/policy_test.go`. `Config`/`Agent` switched to `Policy`. This broke every caller in the repo at once, deliberately: the compile errors gave the complete call-site list.
+2. **The new package, before wiring.** `pkg/agent/policy` was written while `tools/limits` and `tools/permissions` still existed, which let the new tests be written and run without touching the rest of the tree. Files were split by concept (`verdict.go`, `compile.go`, `limits.go`, `permissions.go`, `shell.go`, `guidance.go`, `tokenizer.go`), not kept as one `policy.go`; the first draft was a single file and was split once the compiler was green.
+3. **Accounting before the boundary.** `accounting.go` (`EventDelta`, `FoldEvent`, `FoldState`, `Account`) came with its own tests before `localSession` learned to use it. While writing those tests the turn-dedup rule was corrected: user text counts a turn once per invocation, not once per event, so `FoldState` carries `turnCounted` rather than the fold counting every user text event.
+4. **Old packages deleted, then the rewire.** With the new package building, `pkg/agent/tools/limits` and `pkg/agent/tools/permissions` were removed, and the compiler errors were worked through: `filesys` and `exec` moved to one `*policy.Policy`; `agents/cue.go` compiled one policy and rewired `buildTools`/`addCallbacks`; `injectProjectContext` took the policy and later the kept handle; `runtime.go` decoded `policy` and called `policy.ConfigureTokenizer`.
+5. **Boundary integration.** `localSession.account`, `appendEvent` → `Observe`, `replace` → `Rebuild`, `Usage()`; `CanonicalSession` on `agents.Session` set in `PreparePrompt`; `Session.Usage()` via `UsageReader`. `usage_test.go` covers the boundary contracts. `service_test.go` compares whole `localSession` values, so `account` was added to the ignored fields in those diffs — the comparison is about stored state, not the derived account.
+6. **Outcomes and helpers.** `agents/outcomes.go` (`verdictResult`, `terminalResponse`, `trimResponseCalls`, `applyResultTrim`, `toolResultText`, `sessionUsage`), then the status vocabulary change to `limited`/`denied` in `verdictResult`, with the callback test asserting `status: "limited"`.
+7. **Ported tests and added the missing ones.** The permission suites were copied into `pkg/agent/policy` and mechanically converted (`Compile(config.Policy{Permissions: ...}, nil)`, `CheckToolCall` returning `(Verdict, *BatchPlan)`, `ApplyBatchPlan` + `MergeFilteredResults`). Callback tests were rewritten around the new signatures. New tests were added for the parts the old suites did not cover: accounting (unit and boundary), trimming, `BatchPlan`, verdict paging, trim inheritance. While writing `trim_test.go`, a real bug surfaced and was fixed: the old `CheckToolResult` returned Allow early when the token count was under the cap, ignoring a configured line trim; `CheckToolResult` now evaluates both and the verdict's `KeepUnit` says which applied.
+8. **Validation.** `veg env sync veg-cli-local` is the build gate; `go test ./pkg/agent/...` and `go vet ./pkg/agent/...` for the package suites. Unrelated pre-existing vet failures elsewhere in the tree (`pkg/dotpath`, `pkg/env/dag`, `pkg/flow`, `pkg/runtime`, `pkg/structural`) are not from this work.
+
+Things that differed from the plan's sketch, and why:
+
+- **`Compile` signature.** The design sketched `Compile(c config.Policy, truncator Truncator)`; that is what shipped (`policy.Tokenizer()` supplies the truncator), and `permissions` folded into `config.Policy.Permissions` rather than being a separate argument.
+- **Effects still need a caller.** "No effects in checks" held for every check, but applying the result still needed a helper on the owning side: `ApplyBatchPlan` on the hook side, `applyResultTrim` / `trimResponseCalls` / `terminalResponse` in the agents package. Those live outside the policy package because they touch ADK types (`map[string]any`, `*model.LLMResponse`).
+- **Trimming needed two entry points.** `CheckToolResult` can report a token trim or a line trim (whichever is exceeded); the verdict's `Keep`/`KeepUnit` carry which, and `TrimUnits` is the single applier. `TrimText(scope, ...)` remains for callers that only have the configured spec.
+- **`CheckToolCall` returns two values.** The permission plan is returned rather than applied; the existing two-policy call sites collapsed into one `CheckToolCall(tool, args, usage) (Verdict, *BatchPlan)`.
+- **The accounting owner is in the policy package.** `Account` lives in `pkg/agent/policy/accounting.go`, but only `localSession` owns an instance and updates it; callbacks only read `Usage()` through the kept handle. The package stays free of `session.Service` and `agent.Context`; it imports `session` only for the event type in the fold.
+- **`agents.Session` gained an interface rather than a concrete field type.** `UsageReader` lets the callback code read usage from `CanonicalSession` without importing the session service types into the agents package beyond `session.Session`.
+- **The `event`→`step` rename carried into every call site.** `CheckParallelCalls` is no longer part of `GuardModelResponse`; it is its own check returning a Trim verdict with `Keep` set, so the callback can drop excess tool calls with `trimResponseCalls` without the check mutating the response.
+- **`responseUsage` mirrors the event fold.** `ResponseUsage(resp)` is `EventDelta` for an unpersisted response, so the two paths can never drift on what counts as a step, a call, or a token.
+
+

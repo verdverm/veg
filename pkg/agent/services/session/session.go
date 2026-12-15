@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"google.golang.org/adk/v2/session"
+
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
 // TODO localSession is identical to session.session. Move to sessioninternal
@@ -24,6 +26,17 @@ type localSession struct {
 	events    []*session.Event
 	state     map[string]any
 	updatedAt time.Time
+	// account owns the session's usage. It is updated once per accepted
+	// event, after the commit succeeds, and read back as a snapshot.
+	account *policy.Account
+}
+
+// Usage reports the session's accumulated usage.
+func (s *localSession) Usage() policy.Usage {
+	if s.account == nil {
+		return policy.Usage{Session: policy.ScopeUsage{ToolCalls: map[string]int{}}, Turn: policy.ScopeUsage{ToolCalls: map[string]int{}}}
+	}
+	return s.account.Snapshot()
 }
 
 func (s *localSession) ID() string {
@@ -68,6 +81,16 @@ func (s *localSession) replace(state map[string]any, events []*session.Event, up
 	s.state = state
 	s.events = events
 	s.updatedAt = updatedAt
+	s.rebuildAccountLocked()
+}
+
+// rebuildAccountLocked recomputes usage from the canonical event list. It runs
+// whenever the event set is replaced wholesale (load, clone, splice).
+func (s *localSession) rebuildAccountLocked() {
+	if s.account == nil {
+		s.account = policy.NewAccount()
+	}
+	s.account.Rebuild(s.events)
 }
 
 // sessionView exposes a filtered event history without copying any mutable
@@ -110,6 +133,13 @@ func (s *localSession) appendEvent(event *session.Event) error {
 
 	s.events = append(s.events, event)
 	s.updatedAt = event.Timestamp
+	// Count the event exactly once, and only now that it was accepted and
+	// persisted: the AppendEvent boundary is the one owner of accounting.
+	if s.account == nil {
+		s.account = policy.NewAccount()
+		s.account.Rebuild(s.events[:len(s.events)-1])
+	}
+	s.account.Observe(event)
 	return nil
 }
 

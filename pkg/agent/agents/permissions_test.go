@@ -1,18 +1,18 @@
 package agents
 
 import (
-	"context"
 	"testing"
 	"time"
 
-	"github.com/verdverm/veg/pkg/agent/config"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
+	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/genai"
+
+	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
 type namedTool string
@@ -20,14 +20,17 @@ type namedTool string
 func (n namedTool) Name() string      { return string(n) }
 func (namedTool) Description() string { return "" }
 func (namedTool) IsLongRunning() bool { return false }
+
 func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
-	p, _ := permissions.Compile(config.Permissions{
+	pol, err := policy.Compile(config.Policy{Permissions: config.Permissions{
 		"fs_*":    {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionAllow}}},
 		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env*", Effect: config.PermissionDenyFilter}}},
-	}, nil)
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c := &llmagent.Config{}
-	limitPolicy, _ := limits.Compile(config.DefaultLimits(), config.Guidance{}, limits.Tokenizer(), nil)
-	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, p, limitPolicy, c)
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
 	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": "ok"}}}
 	before, err := c.BeforeToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args)
 	if err != nil || before != nil {
@@ -56,68 +59,92 @@ func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
 	}
 }
 
-func TestCompileLimitsProvidesSessionFetcher(t *testing.T) {
-	cfg := &config.Config{}
-	cfg.Limits.Session.Limits.MaxTurns = intPtr(0)
-	svc := session.InMemoryService()
-	ctx := context.Background()
-	created, err := svc.Create(ctx, &session.CreateRequest{AppName: "app", UserID: "user", SessionID: "session"})
+func TestBeforeToolCallbackDeniesBatchOverLimit(t *testing.T) {
+	one := 1
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
+		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: &one}},
+	}}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	event := session.NewEvent(ctx, "previous")
-	event.Author = "user"
-	event.Content = genai.NewContentFromText("hello", genai.RoleUser)
-	if err := svc.AppendEvent(ctx, created.Session, event); err != nil {
-		t.Fatal(err)
-	}
-	policy, err := compileLimits(cfg, config.Agent{}, &Session{Service: svc})
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	args := map[string]any{"requests": []any{map[string]any{"path": "a"}, map[string]any{"path": "b"}}}
+	before, err := c.BeforeToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A callback context hides the session, and its AppName/UserID/SessionID
-	// come from the invocation's session. With the fetcher the stored turn is
-	// still visible, so maxTurns=0 rejects it.
-	inv := &sessionInvocationContext{sessionTestContext: &sessionTestContext{}, sess: created.Session}
-	wrapped := agent.NewCallbackContextWithArtifactTracking(inv, nil)
-	if wrapped.Session() != nil {
-		t.Fatal("callback context unexpectedly exposes the session")
-	}
-	if err := policy.CheckSession(wrapped); err == nil {
-		t.Fatal("limits policy did not see history through the session service")
-	}
-
-	// Without a session there is no service to ask, and the policy must not fail.
-	noSession, err := compileLimits(cfg, config.Agent{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bare := agent.NewCallbackContextWithArtifactTracking(&sessionInvocationContext{sessionTestContext: &sessionTestContext{}}, nil)
-	if err := noSession.CheckSession(bare); err != nil {
-		t.Fatalf("nil session should mean no history: %v", err)
+	if before == nil || before["status"] != "limited" || before["limit"] != "maxBatchSize" {
+		t.Fatalf("before = %#v", before)
 	}
 }
 
-// sessionTestContext supplies the context.Context methods ContextMock panics on.
-type sessionTestContext struct{ agent.ContextMock }
+// usageStub is a canonical session handle that reports a fixed usage snapshot.
+type usageStub struct{ usage policy.Usage }
 
-func (c *sessionTestContext) Deadline() (time.Time, bool) { return time.Time{}, false }
-func (c *sessionTestContext) Done() <-chan struct{}       { return nil }
-func (c *sessionTestContext) Err() error                  { return nil }
-func (c *sessionTestContext) Value(any) any               { return nil }
+func (u *usageStub) Usage() policy.Usage       { return u.usage }
+func (u *usageStub) ID() string                { return "session" }
+func (u *usageStub) AppName() string           { return "app" }
+func (u *usageStub) UserID() string            { return "user" }
+func (u *usageStub) Events() session.Events    { return nil }
+func (u *usageStub) LastUpdateTime() time.Time { return time.Time{} }
+func (u *usageStub) State() session.State      { return nil }
 
-// sessionInvocationContext is the invocation context behind a callback wrapper:
-// it is what AppName/UserID/SessionID resolve through, and it carries the session
-// the wrapper hides.
-type sessionInvocationContext struct {
-	*sessionTestContext
-	sess session.Session
+func TestAfterModelCallbackStopsOnStepLimit(t *testing.T) {
+	one := 1
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
+		Turn: config.TurnLimits{MaxSteps: &one},
+	}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	// The session reports one turn step already used, so the next response
+	// crosses the cap and the turn ends with a notice.
+	sess := &Session{CanonicalSession: &usageStub{usage: policy.Usage{
+		Turn: policy.ScopeUsage{Steps: 1, ToolCalls: map[string]int{}},
+	}}}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, sess, pol, c)
+	resp := &model.LLMResponse{Content: genai.NewContentFromText("next", genai.RoleModel)}
+	out, err := c.AfterModelCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, resp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == nil || !out.TurnComplete {
+		t.Fatalf("out = %#v", out)
+	}
 }
 
-func (c *sessionInvocationContext) Session() session.Session { return c.sess }
-func (c *sessionInvocationContext) InvocationID() string     { return "next" }
-func (c *sessionInvocationContext) AgentName() string        { return "agent" }
-
-func intPtr(v int) *int { return &v }
+func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
+	one := 1
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
+		Step: config.StepLimits{MaxToolCalls: &one},
+	}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
+		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
+	}}}
+	out, err := c.AfterModelCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, resp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	for _, part := range out.Content.Parts {
+		if part.FunctionCall != nil {
+			calls++
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
+	}
+	if len(resp.Content.Parts) != 2 {
+		t.Fatal("original response was mutated")
+	}
+}
 
 var _ tool.Tool = namedTool("")

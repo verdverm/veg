@@ -6,9 +6,16 @@ import (
 	"google.golang.org/adk/v2/session"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
+
+// UsageReader is implemented by the canonical session handle: it exposes the
+// usage the session service owns. Callbacks read accounting through it.
+type UsageReader interface {
+	Usage() policy.Usage
+}
 
 // Session owns the runtime state for one agent session.
 type Session struct {
@@ -28,10 +35,28 @@ type Session struct {
 	PendingEnv           *environ.EnvironCreateOptions
 	InjectedContextFiles map[string]bool
 
+	// CanonicalSession is the session handle resolved by PreparePrompt, the
+	// same object ADK's invocation context carries and the service appends to.
+	// Callbacks close over this Session, so they read accounting from the kept
+	// handle instead of re-fetching it by identity.
+	CanonicalSession session.Session
+
 	// Runtime-owned prompt execution state. These fields are guarded by the        runtime session mutex.
 	LastPrompt    *vegsession.Prompt
 	PromptRunning bool
 	PromptPending bool
+}
+
+// Usage reads accounting from the kept canonical session handle when it
+// exposes one, falling back to zero usage.
+func (s *Session) Usage() policy.Usage {
+	if s == nil {
+		return policy.Usage{Session: policy.ScopeUsage{ToolCalls: map[string]int{}}, Turn: policy.ScopeUsage{ToolCalls: map[string]int{}}}
+	}
+	if reader, ok := s.CanonicalSession.(UsageReader); ok {
+		return reader.Usage()
+	}
+	return policy.Usage{Session: policy.ScopeUsage{ToolCalls: map[string]int{}}, Turn: policy.ScopeUsage{ToolCalls: map[string]int{}}}
 }
 
 // Activity stage names. The TUI recognizes these to route activity updates

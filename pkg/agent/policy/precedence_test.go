@@ -1,4 +1,4 @@
-package permissions
+package policy
 
 import (
 	"testing"
@@ -113,12 +113,9 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p, err := Compile(config.Permissions{
+			p := compilePerms(t, config.Permissions{
 				"fs_read": {Patterns: tt.patterns},
-			}, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			})
 			d := p.Authorize(tt.tool, tt.resource)
 			if d.Allowed != tt.allowed || d.Filter != tt.filter {
 				t.Fatalf("decision = %+v", d)
@@ -134,15 +131,12 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 }
 
 func TestFilesystemToolSelectorPrecedence(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p := compilePerms(t, config.Permissions{
 		"*":       {Patterns: patterns("**", "allow")},
 		"fs_*":    {Patterns: patterns("docs/**", "allow")},
 		"fs_read": {Patterns: patterns("docs/private/**", "deny-filter")},
 		"exec":    {Patterns: patterns("^git status$", "allow")},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 
 	tests := []struct {
 		name, tool, resource, matched string
@@ -165,21 +159,18 @@ func TestFilesystemToolSelectorPrecedence(t *testing.T) {
 }
 
 func TestFilesystemBatchStrictDenyDoesNotMutateRequests(t *testing.T) {
-	p, err := Compile(config.Permissions{
+	p := compilePerms(t, config.Permissions{
 		"fs_read": {Patterns: patterns("docs/images/**", "deny", "**", "allow")},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	})
 	args := map[string]any{"requests": []any{
 		map[string]any{"path": "docs/guide.md"},
 		map[string]any{"path": "docs/images/secret.png"},
 		map[string]any{"path": "src/main.go"},
 	}}
 
-	result := p.GuardToolCall("fs_read", args)
-	if result["permission"] != "denied" || result["resource"] != "docs/images/secret.png" {
-		t.Fatalf("result = %#v", result)
+	v, plan := p.CheckToolCall("fs_read", args, Usage{})
+	if v.Kind != Deny || v.Resource != "docs/images/secret.png" || plan == nil || !plan.WholeBatchDenied() {
+		t.Fatalf("verdict=%+v plan=%+v", v, plan)
 	}
 	requests := args["requests"].([]any)
 	if len(requests) != 3 {

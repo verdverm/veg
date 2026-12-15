@@ -1,0 +1,198 @@
+package session
+
+import (
+	"testing"
+	"time"
+
+	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
+	"google.golang.org/genai"
+)
+
+func userTextEvent(t *testing.T, id, invocation, text string) *session.Event {
+	t.Helper()
+	event := session.NewEvent(t.Context(), invocation)
+	event.ID = id
+	event.Author = "user"
+	event.Content = genai.NewContentFromText(text, genai.RoleUser)
+	return event
+}
+
+func modelTextEvent(t *testing.T, id, invocation, text string) *session.Event {
+	t.Helper()
+	event := session.NewEvent(t.Context(), invocation)
+	event.ID = id
+	event.Author = "agent"
+	event.Content = genai.NewContentFromText(text, genai.RoleModel)
+	return event
+}
+
+func TestAppendEventAccount(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, ok := created.Session.(*localSession)
+	if !ok {
+		t.Fatalf("unexpected session type %T", created.Session)
+	}
+
+	// A new session starts at zero usage.
+	if got := local.Usage(); got.Session.Turns != 0 || got.Session.Steps != 0 {
+		t.Fatalf("new session usage = %+v", got.Session)
+	}
+
+	// A user text event is a turn but not a step.
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	got := local.Usage()
+	if got.Session.Turns != 1 || got.Session.Steps != 0 || got.Turn.Turns != 1 {
+		t.Fatalf("after user text: session=%+v turn=%+v", got.Session, got.Turn)
+	}
+
+	// A model round trip is one step; provider usage metadata drives tokens.
+	modelEvent := modelTextEvent(t, "m1", "inv1", "reply")
+	modelEvent.UsageMetadata = &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 8, ThoughtsTokenCount: 3}
+	if err := s.AppendEvent(t.Context(), created.Session, modelEvent); err != nil {
+		t.Fatal(err)
+	}
+	got = local.Usage()
+	if got.Session.Steps != 1 || got.Turn.Steps != 1 || got.Session.OutputTokens != 11 || got.Turn.OutputTokens != 11 {
+		t.Fatalf("after model response: session=%+v turn=%+v", got.Session, got.Turn)
+	}
+
+	// A function response completes a call/response pair and adds no step.
+	responseEvent := session.NewEvent(t.Context(), "inv1")
+	responseEvent.ID = "r1"
+	responseEvent.Author = "user"
+	responseEvent.Content = &genai.Content{Role: genai.RoleUser, Parts: []*genai.Part{
+		{FunctionResponse: &genai.FunctionResponse{Name: "fs_read"}},
+	}}
+	if err := s.AppendEvent(t.Context(), created.Session, responseEvent); err != nil {
+		t.Fatal(err)
+	}
+	got = local.Usage()
+	if got.Session.Calls != 1 || got.Session.ToolCalls["fs_read"] != 1 {
+		t.Fatalf("after function response: session=%+v", got.Session)
+	}
+	if got.Session.Steps != 1 {
+		t.Fatalf("a function response must not add a step: %d", got.Session.Steps)
+	}
+
+	// A partial event is not counted until finalized.
+	partial := session.NewEvent(t.Context(), "inv1")
+	partial.ID = "p1"
+	partial.Author = "agent"
+	partial.Partial = true
+	partial.Content = genai.NewContentFromText("partial", genai.RoleModel)
+	if err := s.AppendEvent(t.Context(), created.Session, partial); err != nil {
+		t.Fatal(err)
+	}
+	if got := local.Usage(); got.Session.Steps != 1 {
+		t.Fatalf("partial event counted: %+v", got.Session)
+	}
+}
+
+func TestAppendEventAccountResetsTurnOnNewInvocation(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := created.Session.(*localSession)
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, modelTextEvent(t, "m1", "inv1", "one")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u2", "inv2", "second")); err != nil {
+		t.Fatal(err)
+	}
+	got := local.Usage()
+	if got.Session.Turns != 2 || got.Session.Steps != 1 {
+		t.Fatalf("session usage = %+v", got.Session)
+	}
+	if got.Turn.Turns != 1 || got.Turn.Steps != 0 {
+		t.Fatalf("turn usage = %+v", got.Turn)
+	}
+}
+
+func TestUsageRebuiltAfterReload(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, modelTextEvent(t, "m1", "inv1", "reply")); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reload from storage: the account is rebuilt from the persisted events.
+	loaded, err := s.Get(t.Context(), &session.GetRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, ok := loaded.Session.(*localSession)
+	if !ok {
+		t.Fatalf("unexpected session type %T", loaded.Session)
+	}
+	got := local.Usage()
+	if got.Session.Turns != 1 || got.Session.Steps != 1 {
+		t.Fatalf("reloaded usage = %+v", got.Session)
+	}
+
+	// A failed append is not counted.
+	zeroTimestamp := &session.Event{ID: "bad", Author: "agent"}
+	if err := s.AppendEvent(t.Context(), loaded.Session, zeroTimestamp); err == nil {
+		t.Fatal("append with zero timestamp succeeded")
+	}
+	if got := local.Usage(); got.Session.Steps != 1 {
+		t.Fatalf("failed append counted: %+v", got.Session)
+	}
+}
+
+func TestUsageRebuiltAfterSplice(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, text := range []string{"one", "two"} {
+		event := modelTextEvent(t, "m"+string(rune('1'+i)), "inv1", text)
+		event.Timestamp = time.Now().UTC().Add(time.Duration(i) * time.Millisecond)
+		if err := s.AppendEvent(t.Context(), created.Session, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local := created.Session.(*localSession)
+	if got := local.Usage(); got.Session.Steps != 2 {
+		t.Fatalf("steps = %d, want 2", got.Session.Steps)
+	}
+
+	spliced, err := s.Splice(t.Context(), created.Session, 0, 1, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local = spliced.(*localSession)
+	if got := local.Usage(); got.Session.Steps != 1 {
+		t.Fatalf("steps after splice = %d, want 1", got.Session.Steps)
+	}
+}
+
+var _ = model.LLMResponse{}
