@@ -74,6 +74,8 @@ Each hook receives an `agent.Context` (a wrapper over the invocation context). T
 
 Tools are real Go functions with a typed input and output (e.g. `FilesysRead`, `Exec` in `pkg/agent/tools/filesys` and `pkg/agent/tools/exec`). A tool call is where side effects happen: reading files, running scripts, writing files. Tools already model outcomes with a status vocabulary: `ExecResult.Status` includes `ok`, `error`, `not_run`, `running`, `interrupted`, and handlers return `(Result, error)`.
 
+<!-- I would like to add vocab for limits and permissions too -->
+
 ### 2.4 What limits are
 
 Limits are configured in CUE (`schemas/agentic/agent.cue`) and resolved by `config.ResolveLimits` / `config.ResolveGuidance` (`pkg/agent/config/limits.go:110`, `:113`). They come in four families:
@@ -208,6 +210,16 @@ Because there is no ownership boundary per level, each check reaches across leve
 
 ## 5. The proposed design
 
+<!-- (human)
+
+Can we work in permissions, so it's all one thing, or would that be re-tangling things that do actually work a bit differently and should remain separate?
+
+I'm not against changing the shape of the config/cue, it is still very early for both policy types.
+Treating and handling them together would also generally reduce cognitive load on humans and bots.
+
+Regardless the decision, we should make it clear before implementation.
+ -->
+
 ### 5.1 `limits` becomes an immutable rule set
 
 Replace `Policy` with a value that holds only what `Compile` produces:
@@ -218,9 +230,9 @@ Replace `Policy` with a value that holds only what `Compile` produces:
 // Compiled is a validated, immutable limit rule set. Every check is a pure
 // function of this value and the inputs passed to it.
 type Compiled struct {
-	config    config.Limits
+	config    config.Limits     // (human): should this field be 'limit'?
 	guidance  config.Guidance
-	tokens    Truncator
+	tokens    Truncator         // (human): should this field be 'truncator'?
 	selectors map[string]*selector
 }
 
@@ -393,7 +405,41 @@ These are currently encoded in the scan/guard logic and its tests; the new desig
 ## 9. Open questions
 
 1. **Where exactly the outcome owner lives.** Recommended: at the session service boundary (`AppendEvent` plus a small outcome resolution step), since every event passes through it and it already owns canonical memory and atomic commit. The runtime event stream is the alternative, but it misses direct writes unless every append site is routed through a helper.
+
+<!-- (human)
+AppendEvent seems the natural point, it's where we make decisions about what to keep and discard, where we persist and decide what the client will eventually see as truth (after optimistic updates are settled)
+-->
+
 2. **Where the per-invocation (turn) counter reset lives.** It becomes an accounting concern keyed by `InvocationID`; the natural place is the same owner, reset on first event of a new invocation.
+
+<!-- (human)
+It seems like the intent of the limits may be unclear.
+- Each is a per-* not accumulative
+- The scope determines an amount of agglomeration
+- but we don't want to limit numbers of reads or exec output across calls, only per
+- we limit the individual tools as a whole through turn / message level scopes
+ -->
+
 3. **Per-turn tool-output budget semantics.** Today the remaining turn budget subtracts locally tokenized tool output from provider-reported model output. Should those share one budget, or should tool-result sizing be bounded only by `event.maxOutputTokens` with its own turn-scoped counter? The new separation makes either easy; pick one and document it.
+
+<!-- (human)
+- we really shouldn't need subtract anything from anything, this sounds like backwards handling
+- I think this gets back to the point that you are inferring limit intent to be things I do not intend
+- event may be a bad choice of word for scoping, what I really mean is that there are requests to the llm between tool calls, thinking, responding - where ADK can call multiple tools from a response (and veg van batch inside them for sequential) 
+- each tool call has limits (and other policies) on output and batch size
+- each batch element has to be checked for permissions, it's output should be bounded by the same limit, and after each has run, the tool call can check at the end how we want to trim them up for return to get the partial limit under the turn max (or maybe we cut each one off significantly? something I think should be configurable, sort of like guidance, peer spec nested as the same tree) - for now, let's take the first N tokens or N lines as available configuration options
+-->
+
+
 4. **ADK patch.** Forwarding `ctx.Session()` through the callback/tool wrapper (`adk/agent/callback_context_wrapper.go:125`, `tool_context_wrapper.go:123`) removes the need to retain handles manually. Useful, optional, and independent of the accounting ownership decision.
+
+<!-- (human)
+I would prefer not to patch. I assume this also means less code change?
+-->
+
+
 5. **Canonical session handle on `agents.Session`.** Needed to remove the `Get` in `injectProjectContext` and to let callbacks reach the accounting snapshot. Low-risk addition; decide whether to do it in this pass or separately.
+
+<!-- (human)
+Is this about not throwing away one of the session handles, so we don't need to Get the generic version to get to the real version?
+-->
