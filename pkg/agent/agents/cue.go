@@ -366,6 +366,14 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			// A filtered batch is applied here, at the hook that owns the effect:
 			// denied elements never run and are merged back into the result by
 			// the AfterTool hook below.
+			// When every element was filtered out there is nothing left to run,
+			// so the refusal result is returned from here instead of letting
+			// the tool execute an empty batch.
+			if plan != nil && len(plan.Kept) == 0 && len(plan.Denied) > 0 {
+				result := map[string]any{}
+				policy.ApplyBatchPlan(t.Name(), args, result, plan)
+				return result, nil
+			}
 			policy.ApplyBatchPlan(t.Name(), args, nil, plan)
 			return nil, nil
 		},

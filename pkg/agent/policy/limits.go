@@ -144,6 +144,20 @@ func ResponseUsage(resp *model.LLMResponse) ScopeUsage {
 	return delta
 }
 
+// callCount reports how many tool calls a model response requests.
+func callCount(resp *model.LLMResponse) int {
+	if resp == nil || resp.Content == nil {
+		return 0
+	}
+	n := 0
+	for _, part := range resp.Content.Parts {
+		if part != nil && part.FunctionCall != nil {
+			n++
+		}
+	}
+	return n
+}
+
 // CheckModelResponse checks a complete model response against the session and
 // turn scopes, given the usage committed so far. Individual tool calls and
 // their results are assumed to have been bounded when they ran.
@@ -165,7 +179,9 @@ func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict {
 	if !allowed(u.Turn.OutputTokens+delta.OutputTokens, l.Turn.MaxOutputTokens) {
 		return p.stop("turn", "maxOutputTokens", "", fmt.Sprintf("turn output exceeds %d tokens", limitValue(l.Turn.MaxOutputTokens)))
 	}
-	if delta.Calls > 0 && !allowed(u.Session.Calls+delta.Calls, l.Session.MaxToolCalls) {
+	// Pending tool calls are counted here, before they run: ResponseUsage
+	// counts completed response pairs, so it cannot measure a request.
+	if pending := callCount(resp); pending > 0 && !allowed(u.Session.Calls+pending, l.Session.MaxToolCalls) {
 		return p.stop("session", "maxToolCalls", "", fmt.Sprintf("session reached its %d tool call/response pair budget", limitValue(l.Session.MaxToolCalls)))
 	}
 	return allowVerdict()
@@ -221,8 +237,9 @@ func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 	if !allowed(u.Turn.ToolCalls[tool]+1, limits.MaxToolCalls) {
 		return p.deny("tools", "maxToolCalls", tool, fmt.Sprintf("%s call %d exceeds the %d per-tool limit", tool, u.Turn.ToolCalls[tool]+1, limitValue(limits.MaxToolCalls)))
 	}
-	if !allowed(u.Turn.ToolCalls[tool]+1, p.limits.limits.Turn.MaxToolCalls) {
-		return p.deny("turn", "maxToolCalls", tool, fmt.Sprintf("%s call/response pair %d exceeds the %d per-turn limit", tool, u.Turn.ToolCalls[tool]+1, limitValue(p.limits.limits.Turn.MaxToolCalls)))
+	// The turn limit is on all tool calls in the turn, not just this tool's.
+	if !allowed(u.Turn.Calls+1, p.limits.limits.Turn.MaxToolCalls) {
+		return p.deny("turn", "maxToolCalls", tool, fmt.Sprintf("%s call/response pair %d exceeds the %d per-turn limit", tool, u.Turn.Calls+1, limitValue(p.limits.limits.Turn.MaxToolCalls)))
 	}
 	return allowVerdict()
 }

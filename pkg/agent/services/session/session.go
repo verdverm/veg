@@ -106,6 +106,11 @@ func (v *sessionView) AppName() string           { return v.core.AppName() }
 func (v *sessionView) UserID() string            { return v.core.UserID() }
 func (v *sessionView) State() session.State      { return v.core.State() }
 func (v *sessionView) LastUpdateTime() time.Time { return v.core.LastUpdateTime() }
+
+// Usage forwards to the canonical session: the view only narrows events, so
+// accounting must read the same on any handle the service hands out.
+func (v *sessionView) Usage() policy.Usage { return v.core.Usage() }
+
 func (v *sessionView) Events() session.Events {
 	all := v.core.Events()
 	filtered := make([]*session.Event, 0, all.Len())
@@ -120,7 +125,17 @@ func (v *sessionView) Events() session.Events {
 	return events(filtered)
 }
 
-var _ session.Session = (*sessionView)(nil)
+// usageReader is the Usage() contract every session handle must satisfy, so a
+// callback holding any of them can read accounting instead of seeing zero.
+type usageReader interface {
+	Usage() policy.Usage
+}
+
+var (
+	_ session.Session = (*sessionView)(nil)
+	_ usageReader     = (*localSession)(nil)
+	_ usageReader     = (*sessionView)(nil)
+)
 
 func (s *localSession) appendEvent(event *session.Event) error {
 	s.mu.Lock()

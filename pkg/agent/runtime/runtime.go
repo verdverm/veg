@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"cuelang.org/go/cue"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"google.golang.org/adk/v2/model"
@@ -347,107 +346,8 @@ func (r *Runtime) initServer() error {
 
 func (r *Runtime) BackfillAgentic() error {
 	cfg := agentconfig.NewConfig()
-
-	// fmt.Println("Agentics", len(r.Agentics))
-	for _, a := range r.Agentics {
-		switch a.Veg.Agentic.Kind {
-		case "agent":
-			var m agentconfig.Agent
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Agents[name] = m
-		case "provider":
-			var m agentconfig.Model
-			if err := a.Value.Decode(&m); err != nil {
-				return err
-			}
-			name := m.Provider
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Providers[name] = m
-		case "model":
-			var m agentconfig.Model
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Models[name] = m
-		case "tool":
-			var m agentconfig.Tool
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Tools[name] = m
-		case "environ":
-			var m agentconfig.Environ
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Environs[name] = m
-
-		case "defaults":
-			var d agentconfig.SessionDefaults
-			err := a.Value.Decode(&d)
-			if err != nil {
-				return err
-			}
-			cfg.Defaults = d
-
-		case "policy":
-			var p agentconfig.Policy
-			if err := a.Value.Decode(&p); err != nil {
-				return err
-			}
-			cfg.Policy = p
-
-		case "tokenizer":
-			var t agentconfig.TokenizerConfig
-			if err := a.Value.Decode(&t); err != nil {
-				return err
-			}
-			cfg.Tokenizer = t
-
-		case "embed":
-			switch a.Value.IncompleteKind() {
-			// a path->content map
-			case cue.StructKind:
-				m := make(map[string]string)
-				err := a.Value.Decode(&m)
-				if err != nil {
-					return err
-				}
-				for k, v := range m {
-					t, err := templates.CreateFromString(k, v, templates.Delims{})
-					if err != nil {
-						fmt.Println("ERROR.RenderInstructions.Create", err)
-						return err
-					}
-					cfg.Templates[k] = t
-				}
-			}
-
-		}
+	if err := decodeAgentics(cfg, r.Agentics); err != nil {
+		return err
 	}
 	prepareTemplates(cfg)
 

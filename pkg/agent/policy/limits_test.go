@@ -169,9 +169,39 @@ func TestCheckToolCallCountsPairsBeforeRunning(t *testing.T) {
 	if v := p.CheckToolLimits("exec", 1, Usage{Turn: ScopeUsage{ToolCalls: map[string]int{}}}); v.Kind != Allow {
 		t.Fatalf("first call rejected: %+v", v)
 	}
-	v := p.CheckToolLimits("exec", 1, Usage{Turn: ScopeUsage{ToolCalls: map[string]int{"exec": 1}}})
+	v := p.CheckToolLimits("exec", 1, Usage{Turn: ScopeUsage{Calls: 1, ToolCalls: map[string]int{"exec": 1}}})
 	if v.Kind != Deny || v.Limit != "maxToolCalls" {
 		t.Fatalf("verdict = %+v", v)
+	}
+}
+
+func TestCheckToolCallTurnLimitCountsDifferentTools(t *testing.T) {
+	p := compileLimits(t, config.Limits{Turn: config.TurnLimits{MaxToolCalls: intp(2)}})
+	u := Usage{Turn: ScopeUsage{Calls: 2, ToolCalls: map[string]int{"fs_list": 1, "exec": 1}}}
+	v := p.CheckToolLimits("fs_read", 1, u)
+	if v.Kind != Deny || v.Scope != "turn" || v.Limit != "maxToolCalls" {
+		t.Fatalf("third call of a different tool was not denied by the turn limit: %+v", v)
+	}
+	u.Turn.Calls = 1
+	if v := p.CheckToolLimits("fs_read", 1, u); v.Kind != Allow {
+		t.Fatalf("second call rejected: %+v", v)
+	}
+}
+
+func TestCheckModelResponseSessionToolCallBudget(t *testing.T) {
+	p := compileLimits(t, config.Limits{Session: config.SessionLimits{MaxToolCalls: intp(1)}})
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		callPart("1", "fs_read"),
+		callPart("2", "fs_read"),
+	}}}
+	v := p.CheckModelResponse(resp, Usage{Session: ScopeUsage{Calls: 1, ToolCalls: map[string]int{}}})
+	if v.Kind != Stop || v.Scope != "session" || v.Limit != "maxToolCalls" {
+		t.Fatalf("session call budget not enforced on a response with pending calls: %+v", v)
+	}
+	// One pending call fits under the same cap.
+	single := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{callPart("1", "fs_read")}}}
+	if v := p.CheckModelResponse(single, Usage{Session: ScopeUsage{Calls: 0, ToolCalls: map[string]int{}}}); v.Kind != Allow {
+		t.Fatalf("unexpected stop: %+v", v)
 	}
 }
 

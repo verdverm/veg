@@ -7,6 +7,8 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
+
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
 func userTextEvent(t *testing.T, id, invocation, text string) *session.Event {
@@ -192,6 +194,42 @@ func TestUsageRebuiltAfterSplice(t *testing.T) {
 	local = spliced.(*localSession)
 	if got := local.Usage(); got.Session.Steps != 1 {
 		t.Fatalf("steps after splice = %d, want 1", got.Session.Steps)
+	}
+}
+
+// A windowed Get returns a sessionView. Accounting must still be readable
+// through it; otherwise every limit reads zero usage.
+func TestSessionViewReportsUsage(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, modelTextEvent(t, "m1", "inv1", "reply")); err != nil {
+		t.Fatal(err)
+	}
+
+	windowed, err := s.Get(t.Context(), &session.GetRequest{
+		AppName: "app", UserID: "user", SessionID: "s1", NumRecentEvents: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := windowed.Session.(*sessionView); !ok {
+		t.Fatalf("windowed Get returned %T, want *sessionView", windowed.Session)
+	}
+	reader, ok := windowed.Session.(interface{ Usage() policy.Usage })
+	if !ok {
+		t.Fatal("sessionView does not expose Usage()")
+	}
+	got := reader.Usage()
+	if got.Session.Turns != 1 || got.Session.Steps != 1 {
+		t.Fatalf("windowed usage = %+v", got.Session)
 	}
 }
 

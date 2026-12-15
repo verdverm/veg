@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -56,6 +57,40 @@ func TestPermissionCallbacksPreserveFilteredResults(t *testing.T) {
 	}
 	if after["permission"] != "filtered" || after["deniedCount"] != 1 {
 		t.Fatalf("metadata = %#v", after)
+	}
+}
+
+// When every batch element is filtered out, the refusal must still reach the
+// model. BeforeTool has no result map yet, so it has to return one itself
+// instead of letting the tool run an empty batch.
+func TestBeforeToolCallbackReportsAllFilteredBatch(t *testing.T) {
+	pol, err := policy.Compile(config.Policy{Permissions: config.Permissions{
+		"fs_*":    {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: config.PermissionAllow}}},
+		"fs_read": {Patterns: []config.PermissionPattern{{Pattern: ".env*", Effect: config.PermissionDenyFilter}}},
+	}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}, map[string]any{"path": ".env.local"}}}
+	before, err := c.BeforeToolCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, namedTool("fs_read"), args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == nil {
+		t.Fatal("all-filtered batch ran with an empty request list")
+	}
+	if before["permission"] != "filtered" || before["deniedCount"] != 2 || before["allowedCount"] != 0 {
+		t.Fatalf("result = %#v", before)
+	}
+	items, ok := before["results"].([]any)
+	if !ok || len(items) != 2 {
+		t.Fatalf("denied results missing: %#v", before)
+	}
+	first := items[0].(map[string]any)
+	if !strings.Contains(first["error"].(string), "permission denied") {
+		t.Fatalf("denial reason missing: %#v", first)
 	}
 }
 
