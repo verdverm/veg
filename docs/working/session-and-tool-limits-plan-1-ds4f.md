@@ -10,7 +10,7 @@ Document structure:
 - **4. The core problems** — checks entangled with state and with history; checks doing effects; inconsistent handling of error/interrupt/limit/permission outcomes.
 - **5. The proposed design** — one consolidated policy package for limits and permissions; pure checks scoped to their own level; one higher-level component at `AppendEvent` that decides accounting, resolution, and persistence; immutable compiled rules; `Policy` removed as a stateful object.
 - **6. Deletions vs. additions** — what goes away and what replaces it, with an expected net reduction.
-- **7. Migration order** — six independently testable steps.
+- **7. Migration order** — independently testable steps, CUE first.
 - **8. Behavioral invariants** — the semantics that must survive the rewrite.
 - **9. Resolved decisions and remaining questions** — what the review settled and what is still open.
 
@@ -230,7 +230,7 @@ This section starts with the shape of the consolidation, then the pieces: compil
 
 Limits and permissions are consolidated into one package (working name `pkg/agent/tools/policy` or a reshaped `pkg/agent/tools/limits`) — one rule set, compiled once per agent, with checks that ask either family's kind of question. Justification: both are static configured rules over tool input and output; both are checked at the same points in the loop; both produce the same class of verdict and need the same higher-level handling. Keeping them apart duplicates the compile/select/notice/verdict scaffolding and forces every call site to thread two pointers that behave identically.
 
-There are two candidate shapes for the configuration and code. Either can be reconciled with the rest of this section; the choice should be made explicitly before implementation.
+The configuration shape is decided: **Shape A**, one policy config block with two rule groups. Users will want much more variability in permissions — different projects, different directories, different agents, different access — while limits are not tied to a specific project or agent. Keeping the two groups separately authored reflects that difference, while still compiling and checking them together as one policy.
 
 **Shape A — one policy config, two rule groups.**
 
@@ -256,26 +256,9 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool string, out string) V
 func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict
 ```
 
-**Shape B — one selector/rules tree, each selector carries both rule kinds.**
+Shape A keeps the two authored config blocks recognizable: the limits tree stays as it is, permissions stay as they are, both under one `policy` block with one agent-level override that replaces the project policy. At `Compile` they become one object with one check API. (The rejected alternative was Shape B — one selector tree where each selector carries both rule kinds. It removes the duplicated selector precedence logic, but makes the limits config harder to read as a whole and does not match how the two policies are actually configured: permissions per project/agent, limits globally.)
 
-```cue
-// schematic
-policy: {
-    "*":       { limits: {...}, permissions: [...] }
-    "fs_ro":   { limits: {...}, permissions: [...] }
-    "exec":    { limits: {...}, permissions: [...], features: [...] }
-}
-// plus the non-tool scopes session/turn/event alongside
-```
-
-```go
-// one compiled rule set; selectors are resolved once and merged per tool
-type Policy struct { ... } // same exported check methods as Shape A
-```
-
-Shape A keeps the two authored config blocks recognizable (the limits tree stays as it is; permissions stay as they are). Shape B merges the selector trees, which matches the intent "per tool, here is everything that governs it" and removes the duplicated selector precedence logic, but makes the limits config harder to read as a whole. Either gives the same compiled object and the same check API; Shape A is the smaller migration, Shape B the cleaner end state. **Both are acceptable; Shape A is recommended to start**, with the option to let the CUE source be B-shaped while the compiled object stays A-shaped.
-
-Compatibility note: `config.Limits`, `config.Guidance`, `config.Permissions` and `config.Resolve*` are how the rest of the code addresses these today. The consolidation can keep those Go types unchanged and combine at `Compile`, or reshape them in `schemas/agentic/agent.cue` + `pkg/agent/config` at the same time. Since both policies are early, reshaping the schema in the same pass is cheap; it is not required for the effect-handling and accounting changes to proceed.
+The CUE schema reshape happens in this same pass, and it comes first: CUE is the foundation of veg, so the schema is updated first and the Go code is built up from it (see §7).
 
 ### 5.2 Compiled rules are immutable
 
@@ -341,9 +324,13 @@ type Verdict struct {
     Notice     string    // Detail + guidance suffix
     Keep       int       // for Trim: tokens or lines to retain; -1 = unchanged
     KeepUnit   string    // "tokens" or "lines" (see §5.5)
+    Remaining  int       // how much of the limit is left beyond what was kept; -1 = unknown/unbounded
+    Offset     int       // where the next page starts (units consumed so far)
     Truncate   bool      // for Trim on event output
 }
 ```
+
+`Keep`, `Remaining`, and `Offset` form a paging triple: how much is retained, how much budget is left, and where to resume. A consumer that wants to continue later (a follow-up call, a later batch element, the next response) knows exactly what is left and where to pick up, without re-deriving anything.
 
 Rules:
 
@@ -360,7 +347,7 @@ Only part of a policy is checked at a time. Each check is scoped to the level it
 | Level | Check | Limits in scope | Permissions in scope | Assumes |
 | --- | --- | --- | --- | --- |
 | invocation admission | `CheckSession` | `session.*`, `turn.*` (turns/steps/tokens already used) | none | nothing has run yet in this invocation |
-| model response | `CheckModelResponse` | `session.*`, `turn.*`, `event.*` (response tool-call count, part size) | none | each tool call and tool result was already checked when it ran |
+| model response | `CheckModelResponse` | `session.*`, `turn.*`, `event.*` (parallel tool-call count, part size) | none | each tool call and tool result was already checked when it ran |
 | tool call | `CheckToolCall` | per-tool `maxBatchSize`, per-tool `maxToolCalls`, `event.maxToolCalls` | every batch element's resource authorized | the model response that requested it was already checked |
 | tool result | `CheckToolResult` | per-tool and per-element output size; result-level trim to the tool/element cap | none | the call was already authorized; no session-wide budget is rebuilt here |
 
@@ -371,22 +358,23 @@ Consequences of the per-scope rule:
 - A tool result check does not compute a "remaining turn budget" by subtracting the model's usage from the turn cap. If the turn scope wants a cap on total returned tool mass, that is enforced when the turn's events are assembled/accepted (the owner has the numbers), not by asking each result how much is left.
 - Per-scope limits are **not accumulated across calls** unless the scope says so: `tools.maxOutputTokens` bounds one call/element; `event` bounds one response; `turn` bounds the aggregate of one invocation; `session` bounds the aggregate of the conversation.
 
-**Trimming is its own check, not a side effect of the size check.** After a batch has run, the tool call decides how to present the results for return: keep them all if under the cap, or trim. How to trim should be configurable in the same tree as guidance, a peer spec:
+**Trimming is its own check, not a side effect of the size check.** After a batch has run, the tool call decides how to present the results for return: keep them all if under the cap, or trim. How to trim should be configured in the same tree as guidance, a peer spec:
 
 ```cue
-// schematic: trimming configuration, one of these options
+// schematic: trimming configuration
 policy: {
     limits: {
         trim: {
             unit:  "lines"   // or "tokens"
             first: 200       // keep the first N lines/tokens
-            // aggregate: keep the first N across all elements, or per element
         }
     }
 }
 ```
 
-For now two units suffice: first N tokens or first N lines, selectable by configuration. Elements are each bounded by the same per-call limit (`tools.maxOutputTokens`), and the call-level presentation (concatenate, trim the largest, drop trailing ones to fit, etc.) is a parameter of that trim spec, not logic scattered in callbacks.
+For now two units suffice: first N tokens or first N lines, selectable by configuration. Each batch element is bounded by the per-call limit (`tools.maxOutputTokens`), and the call-level presentation (concatenate, trim the largest, drop trailing ones to fit, etc.) is a parameter of that trim spec, not logic scattered in callbacks. Each trim verdict also reports what remains and where to resume (`Keep`/`Remaining`/`Offset` in §5.4), so a caller can page through a large result rather than drop it or push it all through.
+
+**Trimming applies at every level, inherited like a tree.** Trimming is needed above the tool call too: a model response may request several tool calls in parallel, and the response as a whole needs the same kind of bound as the elements of one call; the turn and session scopes bound the aggregate that goes back to a model request. Rather than force every level to declare a trim policy, resolution walks from the most specific level up to the session: if a level does not set a trim policy, it uses the level above it, until the session. This mirrors how the limits themselves inherit a default, and keeps the config minimal — set it once at the scope where it matters, or at the session as a catch-all. Keep the first pass simple and minimal: one `unit` + `first` pair, inherited up the tree.
 
 ### 5.6 One higher-level component owns outcomes, accounting, resolution, and persistence
 
@@ -462,7 +450,7 @@ Expected removals:
 
 Expected additions:
 
-- One consolidated `policy` package: compiled rule set (limits + permissions + selectors), pure check functions, `Verdict`/`Usage` types, trimming spec.
+- One consolidated `policy` package: compiled rule set (limits + permissions + selectors), pure check functions, `Verdict`/`Usage` types, trimming spec with tree inheritance and paging fields.
 - An outcome/accounting component at the session boundary: usage fold (event → delta), outcome resolution (deny, trim, drop, stop), and a `Usage` accessor.
 - A canonical session handle field on `agents.Session`.
 
@@ -474,14 +462,15 @@ Tell-tale sign the change succeeded: the policy package has no `sync` import, no
 
 Each step is independently testable and reduces code before the next.
 
-1. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
-2. **Move accounting and outcome handling to the `AppendEvent` boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
-3. **Convert limit and permission checks to pure functions returning verdicts.** Replace `Policy` methods with compiled-rule functions taking `Usage` and inputs, returning `Verdict`. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
-4. **Consolidate limits and permissions into one policy package.** Combine the compiled rule sets and the check API (Shape A first, §5.1). Keep the existing `config.*` types unless the schema reshape is done in the same pass.
-5. **Rewire callbacks and tools.** Callbacks read usage from the kept handle, call pure checks, and hand verdicts to the outcome owner; one compiled pointer replaces the two policies in `buildTools`, `addCallbacks`, `injectProjectContext`, `filesys`, `exec`. Keep the canonical session handle on `agents.Session` and drop the `Get` in context injection. Extend the tool status vocabulary with `denied`/`limited`.
-6. **Add the trimming spec.** Per-scope trim configuration (unit: tokens/lines, first N, per-element vs. aggregate) as a peer of guidance, applied by the owner/result check.
+1. **Reshape the CUE schema first.** CUE is the foundation of veg. Update `schemas/agentic/agent.cue` (and the config resolution code) to the consolidated Shape A `policy` block with `limits` and `permissions` groups, the `event`→response rename, and the trim spec as a peer of guidance (with per-level inheritance to the session). Resolve the Go config types from it.
+2. **Extract accounting from history scanning.** Add the per-event fold function and its `Usage` struct, with table-driven tests matching today's `eventUsage` semantics (turn dedup, call/response pairing, partial skipping, metadata tokens). No behavior change yet.
+3. **Move accounting and outcome handling to the `AppendEvent` boundary.** Initialize usage on session create/load; fold on successful `AppendEvent`; apply outcome effects (deny, trim, drop, stop) there; expose a snapshot. Verify via tests that replay the same events as today's scan.
+4. **Convert limit and permission checks to pure functions returning verdicts.** Replace `Policy` methods with compiled-rule functions taking `Usage` and inputs, returning `Verdict`. Delete the fetcher, the scan, the lock, and the in-check shaping. Rewrite `limits_test.go` around supplied usage.
+5. **Consolidate limits and permissions into one policy package.** Combine the compiled rule sets and the check API per Shape A (§5.1).
+6. **Rewire callbacks and tools.** Callbacks read usage from the kept handle, call pure checks, and hand verdicts to the outcome owner; one compiled pointer replaces the two policies in `buildTools`, `addCallbacks`, `injectProjectContext`, `filesys`, `exec`. Keep the canonical session handle on `agents.Session` and drop the `Get` in context injection. Extend the tool status vocabulary with `denied`/`limited`.
+7. **Wire the trim spec through the levels.** Apply the inherited trim policy at the tool-element, parallel-response, turn, and session levels, reporting `Keep`/`Remaining`/`Offset` for paging.
 
-After step 4 the `SessionFetcher` concept, the stateful `Policy`, and the duplicate policy package are gone. Steps 5–6 realize the verdict vocabulary and trimming.
+After step 5 the `SessionFetcher` concept, the stateful `Policy`, and the duplicate policy package are gone. Steps 6–7 realize the verdict vocabulary and trimming. Everything goes in one pass, starting from CUE.
 
 ---
 
@@ -505,16 +494,17 @@ The review answered the questions this plan was originally opened with. They are
 
 ### 9.1 Resolved
 
-- **Consolidate limits and permissions.** Yes. They are the same kind of policy and should be one package with one compiled rule set and one verdict vocabulary (§5.1, §5.4). The CUE shape may change; both are early. Shape A (one config block with `limits` and `permissions` groups) is the smaller start; Shape B (one selector tree carrying both rule kinds) is the cleaner end state.
+- **Consolidate limits and permissions.** Yes. They are the same kind of policy and should be one package with one compiled rule set and one verdict vocabulary (§5.1, §5.4). The config uses **Shape A** — one `policy` block with separate `limits` and `permissions` groups — because permissions vary far more across projects, directories, and agents, while limits are not tied to any specific project or agent; they are still compiled and checked together.
+- **One pass, CUE first.** The CUE schema reshape happens in this same pass, as the foundation everything else builds on (§7).
 - **The outcome owner is the `AppendEvent` boundary.** It is where decisions about what to keep or discard are made, where persistence happens, and where the canonical truth the client eventually sees is settled (§5.6).
 - **Limit intent is per-scope, not cross-scope budgets.** A limit is a per-* cap whose scope names what is counted together; there is no subtracting one measurement from another. Individual tools are bounded per call and per batch element; turn/message scopes bound the aggregate mass that goes back to the model (§2.4, §5.5).
 - **`event` is a poor scope name.** It means the model response, not an arbitrary persisted event; rename when the schema is reshaped.
-- **Trimming is configured, not inferred.** Keep the first N tokens or N lines, selectable, configured as a peer of guidance; elements are each bounded by the same limit, and how the call presents them is part of that spec (§5.5).
+- **Trimming is configured, not inferred, and inherited like a tree.** Keep the first N tokens or N lines, selectable, configured as a peer of guidance; applied at the tool-element, parallel-response, turn, and session levels, with each level falling back to the level above until the session (§5.5). First pass stays minimal: one `unit` + `first` pair.
+- **Trim verdicts support paging.** `Keep`, `Remaining`, and `Offset` report how much is retained, how much budget is left, and where to resume (§5.4).
 - **No ADK patch.** Keep the canonical session handle on `agents.Session` from `PreparePrompt` so no callback needs to re-`Get` by identity (§5.8).
 
 ### 9.2 Remaining
 
-1. **Shape A or Shape B for the CUE/config tree** (§5.1). Shape A is recommended to start. Either way the compiled object and check API are the same.
-2. **Whether the CUE schema reshape happens in this pass or after the accounting/verdict work.** The Go-side changes can proceed with `config.Limits` / `config.Guidance` / `config.Permissions` unchanged.
-3. **Exact turn-scope behavior for tool output mass.** If `turn` caps aggregate returned tool output, the owner has the numbers to enforce it at accept time; whether that is also surfaced as a per-result trim is a policy decision to pin down with the trim spec (§5.5).
-4. **Tool status vocabulary specifics** — whether `denied` and `limited` are added to each tool's `Status` enum individually or expressed through a shared result/verdict type straddling all tools.
+1. **Tool status vocabulary specifics** — whether `denied` and `limited` are added to each tool's `Status` enum individually or expressed through a shared result/verdict type straddling all tools.
+2. **Whether the turn scope also surfaces a per-result trim** when it caps aggregate returned tool mass, or only enforces it at accept time using the numbers the owner has (§5.5).
+3. **Exact CUE naming** for the `policy` block and the renamed `event` scope (response), to be settled when the schema is written.
