@@ -65,6 +65,9 @@ policy: agentic.#Policy & {
 		}
 		exec: {
 			patterns: [
+				// deny inline Node evaluation used to bypass dedicated tools
+				["^node .* ?(-e|--eval)(=| )", "deny"]
+
 				// deny dedicated tool workarounds commonly used
 				["^awk ", "deny"]
 				["^cat ", "deny"]
