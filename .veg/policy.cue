@@ -52,7 +52,7 @@ policy: agentic.#Policy & {
 				["^awk ", "deny"]
 				["^cat ", "deny"]
 				["^sed ", "deny"]
-				["^python3 .* -c (\"|')", "deny"]
+				["^python3 .* -c [\"']", "deny"]
 
 				// generally allow things
 				[".*", "allow"]
