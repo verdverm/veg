@@ -24,24 +24,26 @@ models: [string]~(n,_): {
 
 models: {
 	[string]: {
-		baseurl: "http://192.168.4.26:31604/v1"
+		baseurl:    "http://192.168.4.26:31604/v1"
 		authHeader: "Authorization"
 		authPrefix: "Bearer "
 		authEnvVar: "GOMODEL_API_KEY"
 	}
 
-	"primary":       {id: "primary"}
-	"qwen4-35b":     {id: "qwen4-35b"}
-	"qwen-flash":    {id: "qwen-flash"}
-	"qwen-max":      {id: "opencode_go/qwen4-max"}
-	"glm-5.3":       {id: "opencode_go/glm-5.3"}
-	"glm-5.4":       {id: "opencode_go/glm-5.4"}
-	"glm-5.3-flash": {id: "opencode_go/glm-5.3-flash"}
-	"kimi-k3.1-pro": {id: "opencode_go/kimi-k3.1-pro"}
+	"primary":            {id: "primary"}
+	"qwen4-35b":          {id: "qwen4-35b"}
+	"qwen-flash":         {id: "qwen-flash"}
+	"qwen-max":           {id: "opencode_go/qwen4-max"}
+	"glm-5.3":            {id: "opencode_go/glm-5.3"}
+	"glm-5.4":            {id: "opencode_go/glm-5.4"}
+	"glm-5.3-flash":      {id: "opencode_go/glm-5.3-flash"}
+	"kimi-k3.1-pro":      {id: "opencode_go/kimi-k3.1-pro"}
+	"deepseek-4.1-flash": {id: "opencode_go/deepseek-v4.1-flash"}
 
 	// aliases
-	"qwen":      {id: "opencode_go/qwen4-max"}
-	"glm":       {id: "opencode_go/glm-5.3"}
+	"qwen": {id: "opencode_go/qwen4-max"}
+	"glm":  {id: "opencode_go/glm-5.3"}
 	"glmf": {id: "opencode_go/glm-5.3-flash"}
 	"kimi": {id: "opencode_go/kimi-k3.1-pro"}
+	"ds4f": {id: "opencode_go/deepseek-v4.1-flash"}
 }
