@@ -118,16 +118,19 @@ func TestAfterToolTrimKeepsResultShape(t *testing.T) {
 	}
 }
 
-func TestApplyResultTrimKeepsFirstLineWhenLineUnit(t *testing.T) {
+// applyResultTrim shortens a flat result with no results array on the token
+// path, keeping whatever of the JSON still decodes and recording the notice.
+func TestApplyResultTrimShortensFlatResult(t *testing.T) {
 	pol := trimPolicy(t, 500)
-	out := strings.Join([]string{"a", "b", "c", "d"}, "\n")
-	v := policy.Verdict{Kind: policy.Trim, Keep: 2, KeepUnit: "lines", Notice: "trimmed"}
-	got := applyResultTrim(t.Context(), pol, "exec", map[string]any{"content": out}, v, out)
-	if got["content"] != "a\nb\n" {
-		t.Fatalf("content = %q", got["content"])
-	}
+	out := strings.Repeat("word ", 80)
+	v := policy.Verdict{Kind: policy.Trim, Keep: 2, KeepUnit: "tokens", Notice: "trimmed"}
+	got := applyResultTrim(t.Context(), pol, "exec", map[string]any{"output": out}, v, out)
 	if got["truncated"] != true || got["note"] != "trimmed" {
 		t.Fatalf("metadata = %#v", got)
+	}
+	trimmed, _ := got["content"].(string)
+	if len(trimmed) >= len(out) {
+		t.Fatalf("flat content not shortened: %q", got)
 	}
 }
 

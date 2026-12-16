@@ -55,10 +55,11 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 	}
 	sort.Strings(paths)
 	// Injection is a batch of whole-file reads of its own, so it is bounded by
-	// the batch limit and the per-turn output budget. Excess files are simply
-	// not injected; the model never learns of them.
-	maxBatch := pol.BatchSize("fs_read", len(paths))
-	if len(paths) > maxBatch {
+	// the batch limit. Files past the cap are not injected, and the model is
+	// told how many matched so it can read the rest itself.
+	total := len(paths)
+	maxBatch := pol.BatchSize("fs_read", total)
+	if total > maxBatch {
 		paths = paths[:maxBatch]
 	}
 	if len(paths) == 0 {
@@ -73,6 +74,12 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 	responseMap, err := toolResponseMap(results)
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
+	}
+	if len(paths) < total {
+		// Say what was left out so the model can page the rest itself rather
+		// than believe it has seen every matching file.
+		responseMap["droppedCount"] = total - len(paths)
+		responseMap["note"] = fmt.Sprintf("%d matching files were not injected: the fs_read maxBatchSize limit is %d", total-len(paths), maxBatch)
 	}
 	if trimmed := trimToolResult(ctx, pol, "fs_read", responseMap); trimmed != nil {
 		responseMap = trimmed

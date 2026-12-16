@@ -232,11 +232,9 @@ type Guidance struct {
 
 // --- trim: how to cut when a limit is hit; inherits upward to session ------
 
-// TrimSpec says how to cut an over-limit result: keep the first N tokens or
-// the first N lines.
+// TrimSpec says how to cut an over-limit result: keep the first N tokens.
 type TrimSpec struct {
-	Unit  string `json:"unit"`  // "tokens" or "lines"
-	First int    `json:"first"` // keep the first N units
+	First int `json:"first"` // keep the first N tokens
 }
 
 // Trim is optional at every scope. A scope without a trim spec uses the level
@@ -485,9 +483,6 @@ func ValidateTrim(t Trim) error {
 	} {
 		if spec == nil {
 			continue
-		}
-		if spec.Unit != "tokens" && spec.Unit != "lines" {
-			return fmt.Errorf("trim.%s.unit must be tokens or lines, got %q", scope, spec.Unit)
 		}
 		if spec.First <= 0 {
 			return fmt.Errorf("trim.%s.first must be greater than zero", scope)

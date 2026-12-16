@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -183,20 +182,19 @@ func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
 	}
 }
 
-// A lines trim must fire on the real AfterTool input: a result map whose
-// items carry multi-line text. The aggregate JSON encoding is one line, so the
-// line count has to be taken from the item text, not from the blob.
-func TestAfterToolTrimLineUnitThroughCallback(t *testing.T) {
+// A trim spec must fire on the real AfterTool input: a result map whose
+// items carry long text is bounded by the token spec and the item notes it.
+func TestAfterToolTrimSpecThroughCallback(t *testing.T) {
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
 		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	}), policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := &llmagent.Config{}
 	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
-	content := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	content := strings.Repeat("word ", 80)
 	result := map[string]any{"results": []any{
 		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "content": content},
 	}}
@@ -206,48 +204,42 @@ func TestAfterToolTrimLineUnitThroughCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	if after == nil {
-		t.Fatal("line trim did not fire on the real AfterTool input")
+		t.Fatal("trim did not fire on the real AfterTool input")
 	}
 	item := after["results"].([]any)[0].(map[string]any)
-	if item["content"] != "a\nb\n" {
-		t.Fatalf("content = %q, want first two lines", item["content"])
-	}
 	if item["truncated"] != true || item["note"] == "" {
 		t.Fatalf("trim metadata = %#v", item)
 	}
+	if trimmed, _ := item["content"].(string); trimmed == "" || len(trimmed) >= len(content) {
+		t.Fatalf("content = %q, want a shortened token prefix", item["content"])
+	}
 }
 
-// A Trim verdict is decision data, not just a notice: Remaining says how much
-// was discarded and Offset where the next page starts. The model must see
-// both, or a trimmed read cannot be resumed in one follow-up call.
-func TestTrimToolResultReportsResumePoint(t *testing.T) {
+// A Trim verdict is decision data, not just a notice: the note reports how
+// many tokens were discarded so the model can size a follow-up request.
+func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
 		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	}), policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	content := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	content := strings.Repeat("word ", 80)
 	result := map[string]any{"results": []any{
-		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "startLine": 3, "content": content},
+		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "content": content},
 	}}
 	trimmed := trimToolResult(t.Context(), pol, "fs_read", result)
 	if trimmed == nil {
-		t.Fatal("line trim did not fire")
+		t.Fatal("trim did not fire")
 	}
 	item := trimmed["results"].([]any)[0].(map[string]any)
 	if item["truncated"] != true {
 		t.Fatalf("item = %#v", item)
 	}
 	note, _ := item["note"].(string)
-	// 5 lines in, 2 kept, 3 discarded; the next read resumes at line 5
-	// (startLine 3 + 2 kept) and 3 lines remain.
-	if !strings.Contains(note, "3 lines remaining") {
+	if !strings.Contains(note, "tokens remaining") {
 		t.Fatalf("notice does not report what remains: %q", note)
-	}
-	if !strings.Contains(note, "Resume with startLine 5") {
-		t.Fatalf("notice does not report the resume point: %q", note)
 	}
 }
 
@@ -302,19 +294,5 @@ func TestTrimToolResultBoundsItemAggregate(t *testing.T) {
 	}
 	if item["truncated"] != true || item["note"] == nil {
 		t.Fatalf("trim metadata missing: %#v", item)
-	}
-}
-
-// markTruncatedAtLine must read startLine from a JSON-decoded item, where
-// every number is a float64. Falling back to start 1 reports the wrong resume
-// line for any continuation read.
-func TestMarkTruncatedAtLineReadsJSONNumbers(t *testing.T) {
-	item := map[string]any{}
-	if err := json.Unmarshal([]byte(`{"startLine": 201, "content": "x"}`), &item); err != nil {
-		t.Fatal(err)
-	}
-	markTruncatedAtLine(item, 200)
-	if got := item["truncatedAtLine"]; got != 400 {
-		t.Fatalf("truncatedAtLine = %v, want 400 (start 201 + kept 200 - 1)", got)
 	}
 }

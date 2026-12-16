@@ -135,14 +135,14 @@ func TestExecDenialCarriesDeniedStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["status"] != environ.StatusDenied {
+	if got["status"] != policy.StatusDenied {
 		t.Fatalf("batch status = %v, want denied: %#v", got["status"], got)
 	}
 	items, _ := got["results"].([]any)
 	if len(items) == 0 {
 		t.Fatalf("results missing: %#v", got)
 	}
-	if item := items[0].(map[string]any); item["status"] != environ.StatusDenied {
+	if item := items[0].(map[string]any); item["status"] != policy.StatusDenied {
 		t.Fatalf("item status = %v, want denied: %#v", item["status"], item)
 	}
 }
@@ -204,7 +204,7 @@ func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Results[0].Status != environ.StatusDenied || got.Results[1].Status != environ.StatusNotRun {
+	if got.Results[0].Status != policy.StatusDenied || got.Results[1].Status != environ.StatusNotRun {
 		t.Fatalf("results = %+v", got)
 	}
 	if !slices.Contains(events, "0:denied") || state.values["currEnv"] != "v0" {

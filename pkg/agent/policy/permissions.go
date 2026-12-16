@@ -462,7 +462,7 @@ func ApplyBatchPlan(toolName string, args, result map[string]any, plan *BatchPla
 		if !ok {
 			continue
 		}
-		req["permission"], req["status"], req["index"] = "denied", "denied", denied.Index
+		req["permission"], req["status"], req["index"] = StatusDenied, StatusDenied, denied.Index
 		req["error"] = DenialMessage(denied.Decision, "this request was filtered before execution")
 		deniedMaps = append(deniedMaps, req)
 	}

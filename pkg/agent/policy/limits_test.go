@@ -44,16 +44,17 @@ func compilePolicy(t *testing.T, c config.Policy) *Policy {
 	return p
 }
 
-func TestBatchHierarchyAndUnlimited(t *testing.T) {
+// The batch limit has one presentation: CheckToolLimits in the BeforeTool hook.
+func TestBatchLimitVerdictAndUnlimited(t *testing.T) {
 	p := compileLimits(t, config.Limits{
 		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: intp(1)}},
 	})
-	if err := p.CheckBatch("fs_read", 2); err == nil {
-		t.Fatal("tool batch limit should apply")
+	if v := p.CheckToolLimits("fs_read", 2, Usage{}); v.Kind != Deny {
+		t.Fatalf("tool batch limit should apply: %+v", v)
 	}
 	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: intp(-1)}}})
-	if err := p.CheckBatch("fs_read", 10000); err != nil {
-		t.Fatalf("-1 must disable limit: %v", err)
+	if v := p.CheckToolLimits("fs_read", 10000, Usage{}); v.Kind != Allow {
+		t.Fatalf("-1 must disable limit: %+v", v)
 	}
 }
 
@@ -313,35 +314,26 @@ func TestCheckToolResultReportsTrim(t *testing.T) {
 	}
 }
 
-func TestCheckToolResultLineTrim(t *testing.T) {
+func TestCheckToolResultTrimSpecApplies(t *testing.T) {
+	// Trim is token-only: the spec caps the kept prefix in tokens.
 	p := compilePolicy(t, config.Policy{
 		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	})
-	out := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	out := "one two three four five six seven eight nine ten"
 	v := p.CheckToolResult(context.Background(), "exec", out)
-	if v.Keep != 2 || v.KeepUnit != "lines" || v.Remaining != 3 || v.Offset != 2 {
-		t.Fatalf("verdict = %+v", v)
+	if v.Kind != Trim || v.KeepUnit != "tokens" || v.Keep == 0 || v.Offset != v.Keep {
+		t.Fatalf("verdict = %+v, want a token trim from the spec", v)
+	}
+	if v.Remaining <= 0 {
+		t.Fatalf("remaining = %d, want the discarded token count", v.Remaining)
 	}
 }
 
 // Remaining means one thing everywhere: how many units of the result were
 // dropped beyond the kept prefix. Keep is the retained prefix and Offset is
-// where the next page starts, in whatever unit KeepUnit names.
+// where the next page starts, in tokens.
 func TestCheckToolResultRemainingIsDiscardedUnits(t *testing.T) {
-	lines := compilePolicy(t, config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
-	})
-	out := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
-	v := lines.CheckToolResult(context.Background(), "exec", out)
-	if v.KeepUnit != "lines" || v.Keep != 2 || v.Offset != 2 {
-		t.Fatalf("line verdict = %+v", v)
-	}
-	if v.Remaining != 3 {
-		t.Fatalf("lines remaining = %d, want 3 discarded", v.Remaining)
-	}
-
 	tokens := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
 	tv := tokens.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
 	if tv.KeepUnit != "tokens" || tv.Keep == 0 {
@@ -358,20 +350,20 @@ func TestCheckToolResultRemainingIsDiscardedUnits(t *testing.T) {
 	}
 }
 
-// When both a line trim and a token cap are armed, the line trim wins. The
-// choice is precedence, not a comparison between lines and tokens.
-func TestCheckToolResultLineTrimWinsWhenBothArmed(t *testing.T) {
+// When a trim spec and a token cap are both armed, the more aggressive keep
+// wins: both are tokens, so the smaller prefix satisfies both caps.
+func TestCheckToolResultTrimSpecAndCapTakeSmallerKeep(t *testing.T) {
 	p := compilePolicy(t, config.Policy{
 		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 50}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 50}},
 	})
 	out := strings.Join(strings.Split(strings.Repeat("word ", 60), " "), "\n")
 	v := p.CheckToolResult(context.Background(), "exec", out)
-	if v.KeepUnit != "lines" || v.Keep != 50 {
-		t.Fatalf("verdict = %+v, want the line trim to win", v)
+	if v.KeepUnit != "tokens" {
+		t.Fatalf("verdict = %+v, want token units", v)
 	}
-	if v.Keep <= 2 {
-		t.Fatalf("line keep fell back to the token keep: %+v", v)
+	if v.Keep > 2 {
+		t.Fatalf("keep = %d, want the smaller keep to win: %+v", v.Keep, v)
 	}
 }
 
@@ -385,11 +377,11 @@ func TestCheckParallelCallsAllowHasNoNegativeRemaining(t *testing.T) {
 func TestTrimInheritsUpwardToSession(t *testing.T) {
 	p := compilePolicy(t, config.Policy{
 		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
-		Trim:   config.Trim{Session: &config.TrimSpec{Unit: "lines", First: 50}},
+		Trim:   config.Trim{Session: &config.TrimSpec{First: 50}},
 	})
 	for _, scope := range []string{"session", "turn", "step", "tools"} {
 		spec, ok := p.TrimSpec(scope)
-		if !ok || spec.Unit != "lines" || spec.First != 50 {
+		if !ok || spec.First != 50 {
 			t.Fatalf("scope %s trim = %+v, ok=%v", scope, spec, ok)
 		}
 	}

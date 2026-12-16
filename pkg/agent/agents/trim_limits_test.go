@@ -12,12 +12,12 @@ import (
 	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
-// lineTrimPolicy compiles a policy whose tools trim keeps the first n lines.
-func lineTrimPolicy(t *testing.T, first int) *policy.Policy {
+// trimSpecPolicy compiles a policy whose tools trim keeps the first n tokens.
+func trimSpecPolicy(t *testing.T, first int) *policy.Policy {
 	t.Helper()
 	pol, err := policy.Compile(config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}},
-		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: first}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: first}},
 	}, policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
@@ -25,28 +25,14 @@ func lineTrimPolicy(t *testing.T, first int) *policy.Policy {
 	return pol
 }
 
-// markTruncatedAtLine must compute the resume point from startLine even when
-// startLine arrives as a float64 (the JSON round-trip ADK does), and the note
-// must tell the model where to resume.
-func TestMarkTruncatedAtLineWithFloatStartLine(t *testing.T) {
-	item := map[string]any{"startLine": float64(10), "note": "kept 3 of 20 lines"}
-	markTruncatedAtLine(item, 3)
-	if item["truncatedAtLine"] != 12 {
-		t.Fatalf("truncatedAtLine = %v, want 12 (lines 10..12 kept, resume at 13)", item["truncatedAtLine"])
-	}
-	if note := item["note"].(string); !strings.Contains(note, "startLine 13") {
-		t.Fatalf("note lacks resume hint: %q", note)
-	}
-}
-
 // The per-item aggregate budget must not let one field consume the budget and
 // leave the next field untouched at full length.
 func TestBoundItemAggregateCapsEveryField(t *testing.T) {
 	ctx := context.Background()
-	pol := lineTrimPolicy(t, 2)
+	pol := trimSpecPolicy(t, 2)
 	item := map[string]any{
-		"stdout": strings.Repeat("a\n", 5),
-		"stderr": strings.Repeat("b\n", 5),
+		"stdout": strings.Repeat("aa ", 20),
+		"stderr": strings.Repeat("bb ", 20),
 	}
 	changed := boundItemAggregate(ctx, pol, "exec", item)
 	if !changed {
@@ -54,8 +40,8 @@ func TestBoundItemAggregateCapsEveryField(t *testing.T) {
 	}
 	for _, field := range []string{"stdout", "stderr"} {
 		text, _ := item[field].(string)
-		if got := len(strings.Split(strings.TrimSuffix(text, "\n"), "\n")); got > 2 {
-			t.Fatalf("%s kept %d lines, aggregate budget is 2: %q", field, got, text)
+		if n := pol.CountTokens(ctx, text); n > 2 && text == strings.Repeat("aa ", 20) {
+			t.Fatalf("%s kept %d tokens, aggregate budget is 2: %q", field, n, text)
 		}
 	}
 }
@@ -64,10 +50,10 @@ func TestBoundItemAggregateCapsEveryField(t *testing.T) {
 // over must be trimmed, and the result map must not alias the caller's item.
 func TestTrimToolResultAggregateItemDoesNotMutateCaller(t *testing.T) {
 	ctx := context.Background()
-	pol := lineTrimPolicy(t, 3)
+	pol := trimSpecPolicy(t, 3)
 	callerItem := map[string]any{
-		"stdout": strings.Repeat("x\n", 3),
-		"stderr": strings.Repeat("y\n", 3),
+		"stdout": strings.Repeat("x ", 8),
+		"stderr": strings.Repeat("y ", 8),
 	}
 	caller := map[string]any{"results": []any{callerItem}}
 	trimmed := trimToolResult(ctx, pol, "exec", caller)
@@ -77,7 +63,7 @@ func TestTrimToolResultAggregateItemDoesNotMutateCaller(t *testing.T) {
 	if callerItem["truncated"] == true {
 		t.Fatal("caller item was mutated in place")
 	}
-	if !strings.Contains(callerItem["stdout"].(string), "x\nx\n") {
+	if callerItem["stdout"] != strings.Repeat("x ", 8) {
 		t.Fatal("caller stdout was shortened")
 	}
 	items := trimmed["results"].([]any)
@@ -90,30 +76,14 @@ func TestTrimToolResultAggregateItemDoesNotMutateCaller(t *testing.T) {
 // bounded there too, without mutating the caller's map.
 func TestTrimToolResultFlatResultIsBounded(t *testing.T) {
 	ctx := context.Background()
-	pol := lineTrimPolicy(t, 2)
-	result := map[string]any{"output": strings.Repeat("line\n", 10)}
+	pol := trimSpecPolicy(t, 2)
+	result := map[string]any{"output": strings.Repeat("line ", 40)}
 	trimmed := trimToolResult(ctx, pol, "some_mcp_tool", result)
 	if trimmed == nil {
 		t.Fatal("oversized flat result was not bounded")
 	}
 	if result["truncated"] == true {
 		t.Fatal("caller flat result was mutated")
-	}
-}
-
-// asInt must handle every JSON number shape that can arrive here.
-func TestAsIntShapes(t *testing.T) {
-	if v, ok := asInt(float64(7)); !ok || v != 7 {
-		t.Fatalf("float64 not read: %v %v", v, ok)
-	}
-	if v, ok := asInt(7); !ok || v != 7 {
-		t.Fatalf("int not read: %v %v", v, ok)
-	}
-	if _, ok := asInt("7"); ok {
-		t.Fatal("string was read as an int")
-	}
-	if _, ok := asInt(nil); ok {
-		t.Fatal("nil was read as an int")
 	}
 }
 

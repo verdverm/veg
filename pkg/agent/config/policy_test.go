@@ -10,7 +10,7 @@ import (
 
 func TestLimitsDecodeAndValidate(t *testing.T) {
 	var p Policy
-	input := `{"limits":{"session":{"maxTurns":-1},"turn":{"maxBatchSize":4},"step":{"maxToolCalls":3},"tools":{"maxOutputTokens":-1,"fs_read":{"maxBatchSize":2}}},"trim":{"session":{"unit":"lines","first":200}}}`
+	input := `{"limits":{"session":{"maxTurns":-1},"turn":{"maxBatchSize":4},"step":{"maxToolCalls":3},"tools":{"maxOutputTokens":-1,"fs_read":{"maxBatchSize":2}}},"trim":{"session":{"first":200}}}`
 	if err := json.Unmarshal([]byte(input), &p); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func TestLimitsDecodeAndValidate(t *testing.T) {
 	if got := p.Limits.Tools.Limits.MaxOutputTokens; got == nil || *got != -1 {
 		t.Fatalf("tools maxOutputTokens = %v", got)
 	}
-	if p.Trim.Session == nil || p.Trim.Session.Unit != "lines" || p.Trim.Session.First != 200 {
+	if p.Trim.Session == nil || p.Trim.Session.First != 200 {
 		t.Fatalf("trim = %+v", p.Trim.Session)
 	}
 	if err := ValidatePolicy(p); err != nil {
@@ -189,13 +189,13 @@ func TestToolLimitSelectorRejectsMalformedScalar(t *testing.T) {
 }
 
 func TestValidateTrimRejectsBadSpecs(t *testing.T) {
-	if err := ValidateTrim(Trim{Session: &TrimSpec{Unit: "chars", First: 1}}); err == nil {
-		t.Fatal("bad unit accepted")
-	}
-	if err := ValidateTrim(Trim{Tools: &TrimSpec{Unit: "lines", First: 0}}); err == nil {
+	if err := ValidateTrim(Trim{Session: &TrimSpec{First: 0}}); err == nil {
 		t.Fatal("non-positive first accepted")
 	}
-	if err := ValidateTrim(Trim{Step: &TrimSpec{Unit: "tokens", First: 10}}); err != nil {
+	if err := ValidateTrim(Trim{Tools: &TrimSpec{First: -2}}); err == nil {
+		t.Fatal("negative first accepted")
+	}
+	if err := ValidateTrim(Trim{Step: &TrimSpec{First: 10}}); err != nil {
 		t.Fatalf("valid trim rejected: %v", err)
 	}
 }

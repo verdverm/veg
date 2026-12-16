@@ -82,13 +82,11 @@ func ruleGuidance(g config.ToolGuidanceRule, limit string) string {
 	}
 }
 
-// notice is the one place a limit notice is formatted: the default guidance
-// plus any configured per-limit guidance suffix.
+// notice is the one place a limit notice is formatted: the fixed detail plus
+// any configured per-limit guidance suffix. All guidance text comes from the
+// policy config; there is no built-in fallback sentence.
 func (p *Policy) notice(scope, limit, tool, detail string) string {
 	msg := "limit exceeded (" + limit + "): " + detail + "."
-	if g := defaultGuidanceFor(scope, limit); g != "" {
-		msg += " " + g
-	}
 	if custom := strings.TrimSpace(p.customGuidance(scope, limit, tool)); custom != "" {
 		msg += " " + custom
 	}
@@ -122,34 +120,17 @@ func (p *Policy) stop(scope, limit, tool, detail string) Verdict {
 
 // --- trimming: how to cut when a limit is hit -------------------------------
 
-// TrimUnits keeps the first keep tokens or lines of out, per unit. It is the
-// effect a caller applies after a Trim verdict told it how much to retain.
+// TrimUnits keeps the first keep units of out. It is the effect a caller applies
+// after a Trim verdict told it how much to retain. Only UnitTokens is a text
+// trim; a UnitCalls verdict cuts a parallel burst and its caller reads Keep
+// directly, so anything else leaves the text unchanged.
 func (p *Policy) TrimUnits(ctx context.Context, out string, keep int, unit string) string {
-	switch unit {
-	case "lines":
-		return FirstLines(out, keep)
-	case "tokens":
-		if p.truncator == nil || keep < 0 {
-			return out
-		}
-		kept, _, _, err := p.truncator.Truncate(ctx, out, keep)
-		if err != nil {
-			return out
-		}
-		return kept
-	default:
+	if unit != UnitTokens || p.truncator == nil || keep < 0 {
 		return out
 	}
-}
-
-// FirstLines keeps the first n lines of text, including their newlines.
-func FirstLines(text string, n int) string {
-	if n <= 0 {
-		return ""
+	kept, _, _, err := p.truncator.Truncate(ctx, out, keep)
+	if err != nil {
+		return out
 	}
-	lines := strings.SplitAfter(text, "\n")
-	if len(lines) <= n {
-		return text
-	}
-	return strings.Join(lines[:n], "")
+	return kept
 }

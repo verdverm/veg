@@ -66,12 +66,12 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		item.Index = i
 		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {
-			item.Status = environ.StatusDenied
+			item.Status = policy.StatusDenied
 			item.Error = policy.DenialMessage(denied[0], "filesystem changes were not published; later scripts were not executed")
 			results.Results[i] = item
-			results.Status = environ.StatusDenied
+			results.Status = policy.StatusDenied
 			results.Error = fmt.Sprintf("exec stopped at request %d; last published environment is %q", i, current)
-			emit(i, environ.StatusDenied)
+			emit(i, policy.StatusDenied)
 			return results, nil
 		}
 		results.Results[i] = item

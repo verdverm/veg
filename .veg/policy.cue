@@ -21,21 +21,38 @@ policy: agentic.#Policy & {
 			maxOutputTokens: 5000
 			maxBatchSize:    10
 			fs_read: maxOutputTokens: 10000
-			exec:    maxOutputTokens: 10000
+			exec: maxOutputTokens:    10000
 		}
 	}
 
-	// How to cut an over-limit result. Inherits upward to session.
+	// How many tokens to keep when an over-limit result is cut. Inherits
+	// upward to session.
 	trim: session: {
-		unit:  "lines"
-		first: 200
+		first: 4000
 	}
 
+	// Free-text suffix appended to a limit notice, per scope and limit.
 	guidance: {
-		session: {}
-		turn:    {}
-		step:    {}
-		tools:   {}
+		session: {
+			maxTurns:        "The session turn budget is spent; finish with what you have and tell the user what remains."
+			maxSteps:        "The session step budget is spent; finish with what you have and tell the user what remains."
+			maxOutputTokens: "The session output budget is spent; finish with what you have and tell the user what remains."
+			maxToolCalls:    "The session tool call budget is spent; finish with what you have and tell the user what remains."
+		}
+		turn: {
+			maxSteps:        "This turn reached its step budget; summarize and stop."
+			maxOutputTokens: "This turn reached its output budget; summarize and stop."
+			maxToolCalls:    "This turn reached its tool call budget; summarize and stop."
+		}
+		step: {
+			maxOutputTokens: "Reply with a shorter message: one focused step of reasoning or a small answer."
+			maxToolCalls:    "Request fewer tool calls in one response; batch fewer items or do the rest next step."
+		}
+		tools: {
+			maxOutputTokens: "Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchSize items, and read line ranges (startLine/endLine) instead of whole files."
+			maxBatchSize:    "Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchSize items, and read line ranges (startLine/endLine) instead of whole files."
+			maxToolCalls:    "That tool has used its call budget for this turn; use another tool or finish up."
+		}
 	}
 
 	permissions: {
@@ -44,7 +61,7 @@ policy: agentic.#Policy & {
 				["**", "allow"]
 				[".git/**", "deny"]
 				[".extern/**", "deny"]
-			]	
+			]
 		}
 		exec: {
 			patterns: [
@@ -59,11 +76,11 @@ policy: agentic.#Policy & {
 			]
 			features: {
 				// deny common clanker shenanigans
-				allowHeredocs: false
-				allowEvaluation: false
-				allowBackground: false
-				allowSubshells: false
-				allowOutputRedirects: false
+				allowHeredocs:            false
+				allowEvaluation:          false
+				allowBackground:          false
+				allowSubshells:           false
+				allowOutputRedirects:     false
 				allowCommandSubstitution: false
 				allowProcessSubstitution: false
 			}

@@ -14,6 +14,7 @@ import (
 // an error: a silently dropped "permissions" node would leave an existing
 // deny list compiling to no selectors, which allows everything.
 func decodeAgentics(cfg *agentconfig.Config, nodes []*agent.Agentic) error {
+	policySeen := false
 	for _, a := range nodes {
 		switch a.Veg.Agentic.Kind {
 		case "agent":
@@ -83,11 +84,17 @@ func decodeAgentics(cfg *agentconfig.Config, nodes []*agent.Agentic) error {
 			}
 			cfg.Presets[name] = p
 		case "policy":
+			// Two policy nodes would silently let the last one win, which is
+			// a config mistake rather than an override.
+			if policySeen {
+				return fmt.Errorf("duplicate @agentic(policy) node: policy is declared once per project, see .veg/policy.cue")
+			}
 			var p agentconfig.Policy
 			if err := a.Value.Decode(&p); err != nil {
 				return err
 			}
 			cfg.Policy = p
+			policySeen = true
 		case "tokenizer":
 			var t agentconfig.TokenizerConfig
 			if err := a.Value.Decode(&t); err != nil {
@@ -95,20 +102,21 @@ func decodeAgentics(cfg *agentconfig.Config, nodes []*agent.Agentic) error {
 			}
 			cfg.Tokenizer = t
 		case "embed":
-			switch a.Value.IncompleteKind() {
-			// a path->content map
-			case cue.StructKind:
-				m := make(map[string]string)
-				if err := a.Value.Decode(&m); err != nil {
+			// an embed node is a path->content map; any other value would be
+			// dropped and take the agent's templates with it.
+			if a.Value.IncompleteKind() != cue.StructKind {
+				return fmt.Errorf("@agentic(embed) must be a path->content map, got %s", a.Value.IncompleteKind())
+			}
+			m := make(map[string]string)
+			if err := a.Value.Decode(&m); err != nil {
+				return err
+			}
+			for k, v := range m {
+				t, err := templates.CreateFromString(k, v, templates.Delims{})
+				if err != nil {
 					return err
 				}
-				for k, v := range m {
-					t, err := templates.CreateFromString(k, v, templates.Delims{})
-					if err != nil {
-						return err
-					}
-					cfg.Templates[k] = t
-				}
+				cfg.Templates[k] = t
 			}
 		case "limits", "guidance", "permissions":
 			return fmt.Errorf("@agentic(%s) was moved under @agentic(policy), see .veg/policy.cue", a.Veg.Agentic.Kind)

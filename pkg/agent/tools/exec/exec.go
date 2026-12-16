@@ -102,9 +102,6 @@ type batchRunner func(context.Context, string, []string, func(int, string)) (env
 
 func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ExecResults{}, err
-		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return ExecResults{}, err
@@ -144,9 +141,9 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 			// The scripts ran, but their changes were refused: every element's
 			// outcome is a denial, not a success.
 			for j := range results.Results {
-				results.Results[j].Status = environ.StatusDenied
+				results.Results[j].Status = policy.StatusDenied
 			}
-			results.Status = environ.StatusDenied
+			results.Status = policy.StatusDenied
 			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
 		}

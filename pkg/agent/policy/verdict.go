@@ -41,14 +41,30 @@ type Verdict struct {
 	Resource  string // path, command, ... for permissions
 	Detail    string // human-readable reason
 	Notice    string // Detail + guidance suffix
-	Keep      int    // for Trim: tokens or lines to retain; -1 = unchanged
-	KeepUnit  string // "tokens" or "lines"
-	Remaining int    // for Trim: units of the result discarded beyond the kept prefix; -1 = unknown
+	Keep      int    // for Trim: units to retain; -1 = unchanged
+	KeepUnit  string // UnitTokens for text trims, UnitCalls for a parallel-call trim
+	Remaining int    // for Trim: units discarded beyond the kept prefix; -1 = unknown
 	Offset    int    // where the next page starts (units consumed so far)
 }
 
+// Trim units: the only two `Verdict.KeepUnit` values. tokens cuts text, calls
+// cuts a parallel burst; TrimUnits applies tokens, while a calls trim is applied
+// by the caller reading Keep (tests drop tool-call parts).
+const (
+	UnitTokens = "tokens"
+	UnitCalls  = "calls"
+)
+
 // Allowed reports whether the verdict permits the operation.
 func (v Verdict) Allowed() bool { return v.Kind == Allow }
+
+// Tool result status vocabulary for the two policy refusals. Both are
+// first-class non-success outcomes, siblings of "error" and "interrupted", so
+// the model sees a denial or a limit in the same shape as any other refusal.
+const (
+	StatusDenied  = "denied"
+	StatusLimited = "limited"
+)
 
 func allowVerdict() Verdict { return Verdict{Kind: Allow, Keep: -1, Remaining: -1} }
 

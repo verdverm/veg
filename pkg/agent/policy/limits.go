@@ -3,28 +3,11 @@ package policy
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"google.golang.org/adk/v2/model"
 
 	"github.com/verdverm/veg/pkg/agent/config"
 )
-
-// defaultGuidance is the guidance suffix for limits the model can answer by
-// changing what it requests. Stops on session/turn budgets are not that kind
-// of limit: the model cannot make a spent budget cheaper by paging, so those
-// notices carry no default guidance.
-const defaultGuidance = "Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchSize items, and read line ranges (startLine/endLine) instead of whole files."
-
-func defaultGuidanceFor(scope, limit string) string {
-	if limit == "maxTurns" || limit == "maxSteps" {
-		return ""
-	}
-	if scope == "tools" && limit == "maxToolCalls" {
-		return ""
-	}
-	return defaultGuidance
-}
 
 func allowed(n int, max *int) bool { return max == nil || *max < 0 || n <= *max }
 
@@ -64,15 +47,6 @@ func (p *Policy) BatchSize(tool string, n int) int {
 		return n
 	}
 	return max
-}
-
-// CheckBatch reports whether a batch of n elements is permitted.
-func (p *Policy) CheckBatch(tool string, n int) error {
-	max := p.toolLimits(tool).MaxBatchSize
-	if allowed(n, max) {
-		return nil
-	}
-	return fmt.Errorf("%s", p.notice("tools", "maxBatchSize", tool, fmt.Sprintf("%s received %d requests, max is %d", tool, n, *max)))
 }
 
 // OutputResult retains the bounded prefix and describes what was removed.
@@ -213,12 +187,14 @@ func (p *Policy) CheckParallelCalls(n int) Verdict {
 	if keep < 0 {
 		keep = 0
 	}
-	v := p.deny("step", "maxToolCalls", "", fmt.Sprintf("response requested %d tool calls, max is %d; kept %d, %d dropped", n, limitValue(max), keep, n-keep))
+	v := p.deny("step", "maxToolCalls", "", "")
 	v.Kind = Trim
 	v.Keep = keep
-	v.KeepUnit = "calls"
+	v.KeepUnit = UnitCalls
 	v.Remaining = n - keep
 	v.Offset = keep
+	v.Detail = fmt.Sprintf("response requested %d tool calls, max is %d; kept %d, %d dropped", n, limitValue(max), v.Keep, v.Remaining)
+	v.Notice = p.notice("step", "maxToolCalls", "", v.Detail)
 	return v
 }
 
@@ -269,40 +245,36 @@ func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 // against the tool-scope output limit and reports the trim. It never mutates
 // the result; the caller applies the trim with TrimUnits.
 //
-// Two limits can bite here: the token cap (maxOutputTokens) and, when the
-// inherited trim spec says so, a line count. When both are armed the line trim
-// wins: lines are the unit the configured trim names, and it is the more
-// aggressive cut. The paging fields are in whatever unit KeepUnit names.
+// Two token caps can bite here: the tool's maxOutputTokens, and a configured
+// trim spec's first N tokens. Both are tokens, so the more aggressive keep
+// wins. The paging fields are in tokens.
 func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict {
 	max := p.toolLimits(tool).MaxOutputTokens
-	tokenOver := false
-	keptTokens, original := 0, 0
+	keptTokens, original := -1, 0
 	if p.truncator != nil && max != nil && *max >= 0 {
 		_, count, total, err := p.truncator.Truncate(ctx, out, *max)
 		if err == nil && total > count {
-			tokenOver, keptTokens, original = true, count, total
+			keptTokens, original = count, total
 		}
 	}
-	lines := len(strings.Split(strings.TrimSuffix(out, "\n"), "\n"))
-	lineSpec, hasLines := p.TrimSpec("tools")
-	lineOver := hasLines && lineSpec.Unit == "lines" && lines > lineSpec.First
-	if !tokenOver && !lineOver {
+	if spec, ok := p.TrimSpec("tools"); ok && p.truncator != nil {
+		_, count, total, err := p.truncator.Truncate(ctx, out, spec.First)
+		if err == nil && total > count {
+			if keptTokens < 0 || count < keptTokens {
+				keptTokens, original = count, total
+			}
+		}
+	}
+	if keptTokens < 0 {
 		return allowVerdict()
 	}
-	if lineOver {
-		v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d lines, %d lines remaining", tool, lineSpec.First, lines, lines-lineSpec.First))
-		v.Kind = Trim
-		v.Keep = lineSpec.First
-		v.KeepUnit = "lines"
-		v.Offset = lineSpec.First
-		v.Remaining = lines - lineSpec.First
-		return v
-	}
-	v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining", tool, keptTokens, original, original-keptTokens))
+	v := p.deny("tools", "maxOutputTokens", tool, "")
 	v.Kind = Trim
 	v.Keep = keptTokens
-	v.KeepUnit = "tokens"
+	v.KeepUnit = UnitTokens
 	v.Offset = keptTokens
 	v.Remaining = original - keptTokens
+	v.Detail = fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining", tool, v.Keep, original, v.Remaining)
+	v.Notice = p.notice("tools", "maxOutputTokens", tool, v.Detail)
 	return v
 }

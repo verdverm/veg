@@ -148,8 +148,10 @@ func (s *localSession) appendEvent(event *session.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	processedEvent := trimTempDeltaState(event)
-	if err := updateSessionState(s, processedEvent); err != nil {
+	// trimTempDeltaState filters the event's temp state delta in place and
+	// returns the same pointer, so there is one event, not two.
+	trimTempDeltaState(event)
+	if err := updateSessionState(s, event); err != nil {
 		return fmt.Errorf("failed to update localSession state: %w", err)
 	}
 

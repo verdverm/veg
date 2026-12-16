@@ -33,13 +33,13 @@ func emptyUsage() policy.Usage {
 // values alongside the notice, so the model sees them as first-class
 // non-success outcomes the same way it sees a tool error.
 func verdictResult(v policy.Verdict) map[string]any {
-	status := "limited"
+	status := policy.StatusLimited
 	if v.Scope == "permission" {
-		status = "denied"
+		status = policy.StatusDenied
 	}
 	result := map[string]any{"status": status, "error": v.Notice, "limit": v.Limit, "scope": v.Scope}
 	if v.Scope == "permission" {
-		result["permission"] = "denied"
+		result["permission"] = policy.StatusDenied
 	}
 	if v.Tool != "" {
 		result["tool"] = v.Tool
@@ -151,13 +151,12 @@ func toolResultText(result map[string]any) (string, bool) {
 // multi-line tool text, and so are the ones a size cap applies to.
 var itemStringFields = []string{"content", "output", "stdout", "stderr"}
 
-// trimToolResult bounds one tool result map. Each results item's string fields
-// are checked on their own, which is where multi-line text lives and where a
-// lines trim can fire; the item is then checked again as a whole, because
-// per-field caps let one item hold as many fields as it has times the cap.
-// Results without a results array (external and MCP tools) fall back to the
-// aggregate JSON text. The original result is never mutated, and nil means
-// nothing was shortened.
+// trimToolResult bounds one tool result map. Each results item's long string
+// fields are checked on their own, which is where tool text lives; the item is
+// then checked again as a whole, because per-field caps let one item hold as
+// many fields as it has times the cap. Results without a results array
+// (external and MCP tools) fall back to the aggregate JSON text. The original
+// result is never mutated, and nil means nothing was shortened.
 func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result map[string]any) map[string]any {
 	if items, ok := result["results"].([]any); ok {
 		trimmed := make([]any, len(items))
@@ -185,9 +184,6 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 				copy[field] = pol.TrimUnits(ctx, text, verdict.Keep, verdict.KeepUnit)
 				copy["truncated"] = true
 				copy["note"] = verdict.Notice
-				if verdict.KeepUnit == "lines" && field == "content" {
-					markTruncatedAtLine(copy, verdict.Keep)
-				}
 				itemChanged = true
 			}
 			if boundItemAggregate(ctx, pol, tool, copy) {
@@ -242,7 +238,7 @@ func boundItemAggregate(ctx context.Context, pol *policy.Policy, tool string, it
 	changed := false
 	for _, field := range fields {
 		text := item[field].(string)
-		units := fieldUnits(ctx, pol, text, verdict.KeepUnit)
+		units := pol.CountTokens(ctx, text)
 		if units <= budget {
 			budget -= units
 			continue
@@ -250,39 +246,10 @@ func boundItemAggregate(ctx context.Context, pol *policy.Policy, tool string, it
 		item[field] = pol.TrimUnits(ctx, text, budget, verdict.KeepUnit)
 		item["truncated"] = true
 		item["note"] = verdict.Notice
-		if verdict.KeepUnit == "lines" && field == "content" {
-			markTruncatedAtLine(item, budget)
-		}
 		budget = 0
 		changed = true
 	}
 	return changed
-}
-
-// fieldUnits measures one field in the unit a trim verdict names.
-func fieldUnits(ctx context.Context, pol *policy.Policy, text, unit string) int {
-	if unit == "lines" {
-		return len(strings.Split(strings.TrimSuffix(text, "\n"), "\n"))
-	}
-	return pol.CountTokens(ctx, text)
-}
-
-// markTruncatedAtLine records where a line-trimmed read resumes: the last line
-// kept, given the item's startLine, and appends that resume point to the note
-// so the model can page the rest of the file in one follow-up read.
-func markTruncatedAtLine(item map[string]any, kept int) {
-	// startLine arrives as a float64: the tool handler's typed result is
-	// marshalled and decoded into map[string]any by ADK, so every JSON number
-	// comes back as float64 here.
-	start, ok := asInt(item["startLine"])
-	if !ok || start < 1 {
-		start = 1
-	}
-	last := start + kept - 1
-	item["truncatedAtLine"] = last
-	if note, ok := item["note"].(string); ok && note != "" {
-		item["note"] = fmt.Sprintf("%s Resume with startLine %d.", note, last+1)
-	}
 }
 
 // asInt reads a JSON number that may be a Go int or a float64 after a

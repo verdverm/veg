@@ -112,8 +112,7 @@ package agentic
 // --- trim: how to cut when a limit is hit; inherits upward to session ------
 
 #TrimSpec: {
-	unit:  "tokens" | "lines"
-	first: int & >0 // keep the first N units of the result
+	first: int & >0 // keep the first N tokens of the result
 }
 
 #Trim: {
