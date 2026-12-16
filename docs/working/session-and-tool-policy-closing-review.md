@@ -201,23 +201,3 @@ Gaps that remain (from the coverage doc, rechecked): `runtime/backfill.go` other
 `Allowed()` (dead); `CountTokens` only reached with a configured tokenizer;
 `config/policy.go` `MarshalJSON` now covered by the round-trip test; `tools/filesys` still
 ~1.7% overall (only `readResultFromRange` tested).
-
----
-
-## 7. Verdict
-
-The architecture the plan asked for is in place and the close-out commits fixed every
-enforcement hole the three review rounds found, including the ones the earlier commit
-messages prematurely claimed fixed. The human review's six points are all addressed.
-
-The review documents are the weak part: they were written at different commits, several
-describe state that a later commit already fixed, and two assert defects that do not exist
-at HEAD (`Denial`/`CheckAuthorization` remain; `defaultGuidance` still global). Read them as
-a timeline, not as a description of HEAD.
-
-Close-out needs: the three `pkg/agent/runtime` holes fixed (or the tests moved to a
-`t.Skip` with a tracking note — but they are cheap fixes), and the unfinished wiring
-finished: `LimitItemOutput` called from the tool handlers, `Remaining`/`Offset` consumed by
-a caller, `KeepUnit="calls"` given a `TrimUnits` branch, plus the stale plan prose
-(`TrimText`, the guidance `maxBatchSize` note) corrected. None of the unfinished pieces is
-a defect to delete.
