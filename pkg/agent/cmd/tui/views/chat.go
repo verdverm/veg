@@ -2,12 +2,14 @@ package views
 
 import (
 	"fmt"
-	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/dialogs"
-	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/dialogs"
+	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
+	"github.com/verdverm/veg/pkg/agent/consts"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
@@ -310,7 +312,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
-		} else if msg.Status == agents.StatusCreate {
+		} else if msg.Status == consts.StatusCreate {
 			m.activity = activityStyle.Render(m.root.processingMarker() + " " + msg.Message)
 		} else {
 			m.activity = activityStyle.Render("… " + msg.Message)

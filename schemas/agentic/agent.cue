@@ -30,61 +30,12 @@ Agent: {
 	mcp:       [...string]
 	subagents: [...string]
 
-	// Replaces the project defaults when present, including with an empty map.
-	permissions?: #Permissions
+	// Replaces the project policy entirely when present, including its
+	// permissions and guidance. An agent that sets only limits also drops the
+	// project's permissions. Unset inherits the project policy.
+	policy?: #Policy
 
 	// name of an agentic environment
 	environ?: string
 
-}
-
-#PermissionEffect: "allow" | "deny" | "deny-strict" | "deny-filter"
-
-#Permissions: {
-	[string]~(tool,_): {
-		patterns: [...[string, #PermissionEffect]]
-	}
-
-	// exec-only permission extension
-	exec: {
-		features?:             #ShellFeatures
-		enforceFSPermissions?: bool
-	}
-}
-
-#ShellFeatures: {
-	// Value used for feature flags omitted from this configuration.
-	allowDefault: bool | *true
-	// Permit << and <<- inline document input.
-	allowHeredocs: bool | *allowDefault
-	// Permit $(...) and legacy backtick command substitution.
-	allowCommandSubstitution: bool | *allowDefault
-	// Permit <(...) and >(...) process substitution.
-	allowProcessSubstitution: bool | *allowDefault
-	// Permit parenthesized subshells and brace command groups.
-	allowSubshells: bool | *allowDefault
-	// Permit if, for, while, and case statements.
-	allowControlFlow: bool | *allowDefault
-	// Permit shell function declarations.
-	allowFunctions: bool | *allowDefault
-	// Permit commands ending in &.
-	allowBackground: bool | *allowDefault
-	// Permit | and |& command pipelines.
-	allowPipelines: bool | *allowDefault
-	// Permit && and || conditional command lists.
-	allowAndOr: bool | *allowDefault
-	// Permit multiple commands separated by semicolons or newlines.
-	allowSequences: bool | *allowDefault
-	// Permit $((...)) arithmetic expansion.
-	allowArithmetic: bool | *allowDefault
-	// Convenience flag permitting both input and output redirection.
-	allowRedirections: bool | *allowDefault
-	// Permit < and <> input redirection independently.
-	allowInputRedirects: bool | *allowDefault
-	// Permit >, >>, and related output redirection independently.
-	allowOutputRedirects: bool | *allowDefault
-	// Permit $VAR and ${...} parameter expansion.
-	allowExpansions: bool | *allowDefault
-	// Permit eval, exec, source, and . commands.
-	allowEvaluation: bool | *allowDefault
 }

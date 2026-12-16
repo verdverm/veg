@@ -214,9 +214,23 @@ func mergePartialEvent(previous, delta *session.Event) *session.Event {
 			}
 		}
 		replaced := false
-		if part.FunctionCall != nil && part.FunctionCall.ID != "" {
+		if part.FunctionCall != nil {
+			// A call without an ID is matched by name: it cannot be matched to
+			// a response, so appending a second copy per streaming delta would
+			// leave the model with two calls and one response.
 			for i, existing := range parts {
-				if existing != nil && existing.FunctionCall != nil && existing.FunctionCall.ID == part.FunctionCall.ID {
+				if existing == nil || existing.FunctionCall == nil {
+					continue
+				}
+				if part.FunctionCall.ID != "" {
+					if existing.FunctionCall.ID == part.FunctionCall.ID {
+						parts[i] = part
+						replaced = true
+						break
+					}
+					continue
+				}
+				if existing.FunctionCall.ID == "" && existing.FunctionCall.Name == part.FunctionCall.Name {
 					parts[i] = part
 					replaced = true
 					break

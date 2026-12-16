@@ -7,11 +7,11 @@ import (
 
 	"google.golang.org/adk/v2/agent"
 
-	"github.com/verdverm/veg/pkg/agent/services/environ"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
+	"github.com/verdverm/veg/pkg/agent/consts"
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
-func execFiltered(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, policy *permissions.Policy, progress func(string, int, int, string), run batchRunner) (ExecResults, error) {
+func execFiltered(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (ExecResults, error) {
 	execCtx, cancel := context.WithTimeout(ctx, batchTimeout(timeoutSeconds))
 	defer cancel()
 	results := ExecResults{Results: make([]ExecResult, len(scripts))}
@@ -23,16 +23,16 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		}
 	}
 	for i := range scripts {
-		results.Results[i] = ExecResult{Index: i, Status: environ.StatusNotRun}
-		emit(i, environ.StatusNotRun)
+		results.Results[i] = ExecResult{Index: i, Status: consts.StatusNotRun}
+		emit(i, consts.StatusNotRun)
 	}
 	interrupted := func() (ExecResults, error) {
 		for i := range results.Results {
-			if results.Results[i].Status == environ.StatusNotRun {
-				emit(i, environ.StatusNotRun)
+			if results.Results[i].Status == consts.StatusNotRun {
+				emit(i, consts.StatusNotRun)
 			}
 		}
-		results.Status = environ.StatusInterrupted
+		results.Status = consts.StatusInterrupted
 		results.Error = fmt.Sprintf("exec was interrupted: %v", execCtx.Err())
 		return results, nil
 	}
@@ -40,38 +40,38 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		if execCtx.Err() != nil {
 			return interrupted()
 		}
-		emit(i, environ.StatusRunning)
+		emit(i, consts.StatusRunning)
 		resp, err := run(execCtx, current, []string{script}, nil)
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			if len(resp.Results) > 0 {
-				item := execResultsFromResponse(name, resp).Results[0]
+				item := execResultsFromResponse(resp).Results[0]
 				item.Index = i
-				item.Status = environ.StatusInterrupted
+				item.Status = consts.StatusInterrupted
 				results.Results[i] = item
 			} else {
-				results.Results[i].Status = environ.StatusInterrupted
+				results.Results[i].Status = consts.StatusInterrupted
 			}
-			emit(i, environ.StatusInterrupted)
+			emit(i, consts.StatusInterrupted)
 			return interrupted()
 		}
 		if err != nil {
-			emit(i, environ.StatusError)
+			emit(i, consts.StatusError)
 			return ExecResults{}, err
 		}
 		if len(resp.Results) != 1 {
-			emit(i, environ.StatusError)
+			emit(i, consts.StatusError)
 			return ExecResults{}, fmt.Errorf("exec runner returned %d results for one request", len(resp.Results))
 		}
-		item := execResultsFromResponse(name, resp).Results[0]
+		item := execResultsFromResponse(resp).Results[0]
 		item.Index = i
-		denied, _ := policy.AuthorizeExecPaths(resp.ChangedPaths)
+		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {
-			item.Status = environ.StatusError
-			item.Error = permissions.Denial(denied[0], "filesystem changes were not published; later scripts were not executed")["error"].(string)
+			item.Status = consts.StatusDenied
+			item.Error = policy.DenialMessage(denied[0], "filesystem changes were not published; later scripts were not executed")
 			results.Results[i] = item
-			results.Status = environ.StatusError
+			results.Status = consts.StatusDenied
 			results.Error = fmt.Sprintf("exec stopped at request %d; last published environment is %q", i, current)
-			emit(i, environ.StatusError)
+			emit(i, consts.StatusDenied)
 			return results, nil
 		}
 		results.Results[i] = item

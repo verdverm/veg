@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	"cuelang.org/go/cue"
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
 	"google.golang.org/adk/v2/model"
@@ -20,6 +19,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/agents"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/models"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/api"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
@@ -270,7 +270,7 @@ func (R *Runtime) initModels() (err error) {
 
 			case "openai", "":
 				headers := models.NewHeaderConfig(m)
-				// limits.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
+				// policy.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
 					return fmt.Errorf("while init'n model %q: %w", m, err)
@@ -346,115 +346,21 @@ func (r *Runtime) initServer() error {
 
 func (r *Runtime) BackfillAgentic() error {
 	cfg := agentconfig.NewConfig()
-
-	// fmt.Println("Agentics", len(r.Agentics))
-	for _, a := range r.Agentics {
-		switch a.Veg.Agentic.Kind {
-		case "agent":
-			var m agentconfig.Agent
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Agents[name] = m
-		case "provider":
-			var m agentconfig.Model
-			if err := a.Value.Decode(&m); err != nil {
-				return err
-			}
-			name := m.Provider
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Providers[name] = m
-		case "model":
-			var m agentconfig.Model
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Models[name] = m
-		case "tool":
-			var m agentconfig.Tool
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Tools[name] = m
-		case "environ":
-			var m agentconfig.Environ
-			err := a.Value.Decode(&m)
-			if err != nil {
-				return err
-			}
-			name := m.Name
-			if name == "" {
-				name = a.Veg.Agentic.Name
-			}
-			cfg.Environs[name] = m
-
-		case "defaults":
-			var d agentconfig.SessionDefaults
-			err := a.Value.Decode(&d)
-			if err != nil {
-				return err
-			}
-			cfg.Defaults = d
-
-		case "permissions":
-			var p agentconfig.Permissions
-			if err := a.Value.Decode(&p); err != nil {
-				return err
-			}
-			cfg.Permissions = p
-
-		case "limits":
-			var l agentconfig.ToolLimits
-			err := a.Value.Decode(&l)
-			if err != nil {
-				return err
-			}
-			cfg.Limits = agentconfig.MergeToolLimits(cfg.Limits, l)
-
-		case "embed":
-			switch a.Value.IncompleteKind() {
-			// a path->content map
-			case cue.StructKind:
-				m := make(map[string]string)
-				err := a.Value.Decode(&m)
-				if err != nil {
-					return err
-				}
-				for k, v := range m {
-					t, err := templates.CreateFromString(k, v, templates.Delims{})
-					if err != nil {
-						fmt.Println("ERROR.RenderInstructions.Create", err)
-						return err
-					}
-					cfg.Templates[k] = t
-				}
-			}
-
-		}
+	if err := decodeAgentics(cfg, r.Agentics); err != nil {
+		return err
 	}
 	prepareTemplates(cfg)
 
 	r.Agentic = cfg
-	// limits.Configure(cfg.Limits)
 	if err := r.initModels(); err != nil {
 		return fmt.Errorf("while init'n models: %w", err)
+	}
+	resolved := make(map[string]agentconfig.Model, len(cfg.Models))
+	for name, m := range cfg.Models {
+		resolved[name] = agents.ResolveModel(cfg.Defaults, cfg.Providers, m)
+	}
+	if err := policy.ConfigureTokenizer(cfg.Tokenizer, resolved); err != nil {
+		return err
 	}
 
 	// rich per-model metadata (context window, pricing, thinking levels)

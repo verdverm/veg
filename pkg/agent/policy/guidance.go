@@ -1,0 +1,135 @@
+package policy
+
+import (
+	"context"
+	"strings"
+
+	"github.com/verdverm/veg/pkg/agent/config"
+)
+
+// --- guidance: free-text per limit, resolved most-specific-first -----------
+
+func (p *Policy) customGuidance(scope, limit, tool string) string {
+	var out string
+	if tool != "" {
+		out = guidanceForLimit(p.guidance.guidance.Tools.Guidance, limit)
+		for _, name := range config.OrderedToolSelectors(tool, p.guidance.selectors) {
+			if sel := p.guidance.selectors[name]; sel != nil {
+				if custom := ruleGuidance(sel.guidance, limit); custom != "" {
+					out = custom
+				}
+			}
+		}
+	}
+	switch scope {
+	case "session":
+		if limit == "maxTurns" {
+			return p.guidance.guidance.Session.MaxTurns
+		}
+		if limit == "maxSteps" {
+			return p.guidance.guidance.Session.MaxSteps
+		}
+		if custom := guidanceForLimit(config.GuidanceSet{
+			MaxOutputTokens: p.guidance.guidance.Session.MaxOutputTokens,
+			MaxToolCalls:    p.guidance.guidance.Session.MaxToolCalls,
+		}, limit); custom != "" {
+			out = custom
+		}
+	case "turn":
+		if limit == "maxSteps" {
+			return p.guidance.guidance.Turn.MaxSteps
+		}
+		if custom := guidanceForLimit(config.GuidanceSet{
+			MaxOutputTokens: p.guidance.guidance.Turn.MaxOutputTokens,
+			MaxToolCalls:    p.guidance.guidance.Turn.MaxToolCalls,
+		}, limit); custom != "" {
+			out = custom
+		}
+	case "step":
+		if custom := guidanceForLimit(config.GuidanceSet{
+			MaxOutputTokens: p.guidance.guidance.Step.MaxOutputTokens,
+			MaxToolCalls:    p.guidance.guidance.Step.MaxToolCalls,
+		}, limit); custom != "" {
+			out = custom
+		}
+	}
+	return out
+}
+
+func guidanceForLimit(g config.GuidanceSet, limit string) string {
+	switch limit {
+	case "maxOutputTokens":
+		return g.MaxOutputTokens
+	case "maxBatchSize":
+		return g.MaxBatchSize
+	case "maxToolCalls":
+		return g.MaxToolCalls
+	default:
+		return ""
+	}
+}
+
+func ruleGuidance(g config.ToolGuidanceRule, limit string) string {
+	switch limit {
+	case "maxOutputTokens":
+		return g.MaxOutputTokens
+	case "maxBatchSize":
+		return g.MaxBatchSize
+	case "maxToolCalls":
+		return g.MaxToolCalls
+	default:
+		return ""
+	}
+}
+
+// notice is the one place a limit notice is formatted: the fixed detail plus
+// any configured per-limit guidance suffix. All guidance text comes from the
+// policy config; there is no built-in fallback sentence.
+func (p *Policy) notice(scope, limit, tool, detail string) string {
+	msg := "limit exceeded (" + limit + "): " + detail + "."
+	if custom := strings.TrimSpace(p.customGuidance(scope, limit, tool)); custom != "" {
+		msg += " " + custom
+	}
+	return msg
+}
+
+// Notice formats the limit notice for a scope, limit, tool, and detail. It is
+// the exported form of the one notice formatter.
+func (p *Policy) Notice(scope, limit, tool, detail string) string {
+	return p.notice(scope, limit, tool, detail)
+}
+
+func (p *Policy) deny(scope, limit, tool, detail string) Verdict {
+	return Verdict{
+		Kind:      Deny,
+		Scope:     scope,
+		Limit:     limit,
+		Tool:      tool,
+		Detail:    detail,
+		Notice:    p.notice(scope, limit, tool, detail),
+		Keep:      -1,
+		Remaining: -1,
+	}
+}
+
+func (p *Policy) stop(scope, limit, tool, detail string) Verdict {
+	verdict := p.deny(scope, limit, tool, detail)
+	verdict.Kind = Stop
+	return verdict
+}
+
+// --- trimming: how to cut when a limit is hit -------------------------------
+
+// TrimTokens keeps the first keep tokens of out. It is the effect a caller
+// applies after a Trim verdict told it how much to retain. A parallel-call trim
+// is not text: its caller reads Keep directly.
+func (p *Policy) TrimTokens(ctx context.Context, out string, keep int) string {
+	if p.truncator == nil || keep < 0 {
+		return out
+	}
+	kept, _, _, err := p.truncator.Truncate(ctx, out, keep)
+	if err != nil {
+		return out
+	}
+	return kept
+}

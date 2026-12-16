@@ -18,11 +18,10 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/tools/exec"
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
 	"github.com/verdverm/veg/pkg/agent/tools/mcp"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 	"github.com/verdverm/veg/pkg/templates"
 )
 
@@ -170,11 +169,10 @@ func buildAgentWithPrompt(
 	}
 
 	prompt := systemPrompt
-	policy, err := permissions.Compile(cfg.Permissions, agt.Permissions)
+	pol, err := policy.Compile(config.ResolvePolicy(cfg.Policy, agt.Policy), policy.Tokenizer())
 	if err != nil {
-		return nil, fmt.Errorf("while compiling permissions for %q: %w", agt.Name, err)
+		return nil, fmt.Errorf("while compiling policy for %q: %w", agt.Name, err)
 	}
-	limits.Configure(config.MergeToolLimits(cfg.Limits, agt.Limits))
 	c := llmagent.Config{
 		Name:        agt.Name,
 		Model:       mdl,
@@ -187,7 +185,7 @@ func buildAgentWithPrompt(
 		},
 	}
 
-	ts, err := buildTools(cfg, agt, models, environMDs, sess, policy)
+	ts, err := buildTools(cfg, agt, models, environMDs, sess, pol)
 	if err != nil {
 		return nil, fmt.Errorf("while building tools for %q: %w", agt.Name, err)
 	}
@@ -199,7 +197,7 @@ func buildAgentWithPrompt(
 	}
 	c.Toolsets = append(c.Toolsets, mcp...)
 
-	addCallbacks(cfg, agt, environMDs, sess, policy, &c)
+	addCallbacks(cfg, agt, environMDs, sess, pol, &c)
 	for _, sa := range agt.SubAgents {
 		if subagent, found := strings.CutPrefix(sa, "@"); found {
 			A, aerr := BuildAgent(cfg, subagent, "default", models, environMDs)
@@ -240,7 +238,7 @@ func buildMcp(cfg *config.Config, agt config.Agent, models map[string]model.LLM)
 	return ts, nil
 }
 
-func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session, policy *permissions.Policy) ([]tool.Tool, error) {
+func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LLM, environMDs map[string]string, sess *Session, pol *policy.Policy) ([]tool.Tool, error) {
 	var ts []tool.Tool
 	for _, t := range agt.Tools {
 		// fmt.Printf("%s.tool: %q\n", agt.Name, t)
@@ -271,25 +269,25 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 		// fs query
 		case "fs_read":
-			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description, pol)
 		case "fs_list":
-			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, pol)
 		case "fs_glob":
-			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, pol)
 		case "fs_grep":
-			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, policy)
+			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, pol)
 
 		// fs mutate
 		case "fs_edit":
-			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description, pol)
 		case "fs_write":
-			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description, pol)
 		case "fs_del":
-			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description)
+			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description, pol)
 
 		// doThings
 		case "exec":
-			T, err = exec.Exec(tcfg.Name, tcfg.Description, policy, func(callID string, index, _ int, status string) {
+			T, err = exec.Exec(tcfg.Name, tcfg.Description, pol, func(callID string, index, _ int, status string) {
 				if sess != nil {
 					sess.Emit(Activity{Stage: StageExec, CallID: callID, Index: index, Status: status})
 				}
@@ -313,7 +311,7 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 	return ts, nil
 }
 
-func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, policy *permissions.Policy, c *llmagent.Config) {
+func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, pol *policy.Policy, c *llmagent.Config) {
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
 		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
@@ -325,7 +323,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeAgentCallbacks = []agent.BeforeAgentCallback{
 		func(ctx agent.Context) (*genai.Content, error) {
-			// fmt.Printf("\nBAC.%s\n", ctx.AgentName())
+			verdict := pol.CheckSession(sessionUsage(sess))
+			if verdict.Kind != policy.Allow {
+				return genai.NewContentFromText(verdict.Notice, genai.RoleModel), nil
+			}
 			return nil, nil
 		},
 	}
@@ -334,7 +335,7 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 		func(ctx agent.Context, req *model.LLMRequest) (*model.LLMResponse, error) {
 			// fmt.Printf("\nBMC.%s\n", ctx.AgentName())
 
-			if err := injectProjectContext(ctx, agt, sess, req); err != nil {
+			if err := injectProjectContext(ctx, pol, agt, sess, req); err != nil {
 				return nil, err
 			}
 
@@ -358,12 +359,23 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
 		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
-			if result := policy.GuardToolCall(t.Name(), args); result != nil {
+			verdict, plan := pol.CheckToolCall(t.Name(), args, sessionUsage(sess))
+			if verdict.Kind != policy.Allow {
+				return verdictResult(verdict), nil
+			}
+			// A filtered batch is applied here, at the hook that owns the effect:
+			// denied elements never run and are merged back into the result by
+			// the AfterTool hook below.
+			// When every element was filtered out there is nothing left to run,
+			// so the refusal result is returned from here instead of letting
+			// the tool execute an empty batch.
+			if plan != nil && len(plan.Kept) == 0 && len(plan.Denied) > 0 {
+				result := map[string]any{}
+				policy.ApplyBatchPlan(t.Name(), args, result, plan)
 				return result, nil
 			}
-			// Batch tools are bounded generically, so a tool that forgets to
-			// check its own requests array cannot be handed an oversized one.
-			return limits.GuardBatchArgs(t.Name(), args), nil
+			policy.ApplyBatchPlan(t.Name(), args, nil, plan)
+			return nil, nil
 		},
 	}
 
@@ -376,10 +388,15 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if err != nil {
 				return nil, err
 			}
-			policy.MergeFilteredResults(t.Name(), args, result)
-			// Bounding the whole result is the last chance to keep oversized
-			// output out of the context, since tools report their own items.
-			return limits.GuardToolResult(ctx.InvocationID(), result), nil
+			// Restore filtered elements and their original indices.
+			pol.MergeFilteredResults(t.Name(), args, result)
+			// Bounding the result is the last chance to keep oversized output out
+			// of the context. Each item is checked on its own text, where line
+			// structure exists; nothing is shortened means nothing changes.
+			if trimmed := trimToolResult(ctx, pol, t.Name(), result); trimmed != nil {
+				return trimmed, nil
+			}
+			return nil, nil
 		},
 	}
 
@@ -388,9 +405,19 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if err != nil {
 				return nil, err
 			}
+			if verdict := pol.CheckModelResponse(res, sessionUsage(sess)); verdict.Kind == policy.Stop {
+				return terminalResponse(verdict.Notice), nil
+			}
+			// Bound each response part before it becomes history.
+			if trimmed := trimResponseParts(ctx, pol, res); trimmed != nil {
+				res = trimmed
+			}
 			// Drop excess tool calls before the flow runs any of them, so they
 			// neither execute nor land in the session history.
-			return limits.LimitToolCalls(res), nil
+			if verdict := pol.CheckParallelCalls(parallelCallCount(res)); verdict.Kind == policy.Trim {
+				return trimResponseCalls(ctx, pol, res, verdict.Keep), nil
+			}
+			return res, nil
 		},
 	}
 

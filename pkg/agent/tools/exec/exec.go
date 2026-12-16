@@ -11,21 +11,23 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
 
+	"github.com/verdverm/veg/pkg/agent/consts"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
-	"github.com/verdverm/veg/pkg/agent/tools/permissions"
 )
 
 type ExecRequest struct {
 	Script string `json:"script"`
 }
 type ExecResult struct {
-	Index    int    `json:"index"`
-	ExitCode int    `json:"exitCode"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	Status   string `json:"status"`
-	Error    string `json:"error,omitempty"`
+	Index     int    `json:"index"`
+	ExitCode  int    `json:"exitCode"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
+	Status    string `json:"status"`
+	Error     string `json:"error,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Note      string `json:"note,omitempty"`
 }
 type ExecArgs struct {
 	Requests       []ExecRequest `json:"requests"`
@@ -49,15 +51,15 @@ func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults
 	results := make([]ExecResult, 0, len(resp.Results))
 	for i, result := range resp.Results {
 		status := result.Status
-		if status == environ.StatusRunning {
-			status = environ.StatusInterrupted
+		if status == consts.StatusRunning {
+			status = consts.StatusInterrupted
 		}
-		if status != environ.StatusOK && status != environ.StatusError && status != environ.StatusInterrupted {
-			status = environ.StatusNotRun
+		if status != consts.StatusOK && status != consts.StatusError && status != consts.StatusInterrupted {
+			status = consts.StatusNotRun
 		}
 		results = append(results, ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status})
 	}
-	return ExecResults{Results: results, Status: environ.StatusInterrupted, Error: fmt.Sprintf("exec was interrupted: %v", cause)}
+	return ExecResults{Results: results, Status: consts.StatusInterrupted, Error: fmt.Sprintf("exec was interrupted: %v", cause)}
 }
 func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	v, err := ctx.State().Get("currEnv")
@@ -73,37 +75,35 @@ func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	}
 	return s, nil
 }
-func execResultsFromResponse(name string, resp environ.ExecBatchResponse) ExecResults {
+
+// execResultsFromResponse reports what ran and what it emitted. It does not
+// trim: deciding what the model sees belongs to the AfterTool hook, which
+// still has the full result shape and the caller's limits.
+func execResultsFromResponse(resp environ.ExecBatchResponse) ExecResults {
 	results := ExecResults{Results: make([]ExecResult, len(resp.Results))}
 	for i, result := range resp.Results {
 		status := result.Status
 		if status == "" {
-			status = environ.StatusOK
+			status = consts.StatusOK
 			if result.ExitCode != 0 {
-				status = environ.StatusError
+				status = consts.StatusError
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
-		if err := limits.CheckItemOutput(name, result.Stdout+result.Stderr); err != nil {
-			results.Results[i].Stdout = ""
-			results.Results[i].Stderr = ""
-			results.Results[i].Status = environ.StatusError
-			results.Results[i].Error = err.Error()
-		}
 	}
 	return results
 }
-func Exec(name, description string, policy *permissions.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
-	return execWithRunner(name, description, policy, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
+func Exec(name, description string, pol *policy.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
+	return execWithRunner(name, description, pol, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.Client().ExecBatch(ctx, env, scripts, progress)
 	})
 }
 
 type batchRunner func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error)
 
-func execWithRunner(name, description string, policy *permissions.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := limits.CheckBatch(name, len(input.Requests)); err != nil {
+		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
 			return ExecResults{}, err
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -114,8 +114,8 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 		for i, r := range input.Requests {
 			scripts[i] = r.Script
 		}
-		if policy.HasFilterRules() {
-			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, policy, progress, run)
+		if pol.HasFilterRules() {
+			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, pol, progress, run)
 		}
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
@@ -126,7 +126,7 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 			}
 		}
 		for i := range scripts {
-			emit(i, len(scripts), environ.StatusNotRun)
+			emit(i, len(scripts), consts.StatusNotRun)
 		}
 		resp, err := run(execCtx, currUri, scripts, func(index int, status string) { emit(index, len(scripts), status) })
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
@@ -135,21 +135,26 @@ func execWithRunner(name, description string, policy *permissions.Policy, progre
 		if err != nil {
 			return ExecResults{}, err
 		}
-		denied, _ := policy.AuthorizeExecPaths(resp.ChangedPaths)
+		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {
 			paths := make([]string, len(denied))
 			for i, d := range denied {
 				paths[i] = d.Resource
 			}
-			results := execResultsFromResponse(name, resp)
-			results.Status = environ.StatusError
-			results.Error = permissions.Denial(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))["error"].(string)
+			results := execResultsFromResponse(resp)
+			// The scripts ran, but their changes were refused: every element's
+			// outcome is a denial, not a success.
+			for j := range results.Results {
+				results.Results[j].Status = consts.StatusDenied
+			}
+			results.Status = consts.StatusDenied
+			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
 		}
 		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
 			return ExecResults{}, err
 		}
-		return execResultsFromResponse(name, resp), nil
+		return execResultsFromResponse(resp), nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

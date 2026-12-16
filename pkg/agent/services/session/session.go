@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"google.golang.org/adk/v2/session"
+
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
 // TODO localSession is identical to session.session. Move to sessioninternal
@@ -24,6 +26,23 @@ type localSession struct {
 	events    []*session.Event
 	state     map[string]any
 	updatedAt time.Time
+	// account owns the session's usage. It is updated once per accepted
+	// event, after the commit succeeds, and read back as a snapshot. The
+	// pointer is only assigned under s.mu (appendEvent, replace).
+	account *policy.Account
+}
+
+// Usage reports the session's accumulated usage. The account pointer is guarded
+// by s.mu: it is allocated on first use by whichever goroutine appends first,
+// and callbacks read it from other goroutines.
+func (s *localSession) Usage() policy.Usage {
+	s.mu.RLock()
+	account := s.account
+	s.mu.RUnlock()
+	if account == nil {
+		return policy.Usage{Session: policy.ScopeUsage{ToolCalls: map[string]int{}}, Turn: policy.ScopeUsage{ToolCalls: map[string]int{}}}
+	}
+	return account.Snapshot()
 }
 
 func (s *localSession) ID() string {
@@ -62,12 +81,23 @@ func (s *localSession) LastUpdateTime() time.Time {
 	return s.updatedAt.UTC()
 }
 
+// replace swaps the whole event set (load, clone, splice) and recomputes usage
+// from it. A handle whose events were never loaded (nil) keeps whatever
+// accounting it already had: zero usage for a session with history is a wrong
+// number, not a safe default.
 func (s *localSession) replace(state map[string]any, events []*session.Event, updatedAt time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = state
-	s.events = events
 	s.updatedAt = updatedAt
+	if events == nil {
+		return
+	}
+	s.events = events
+	if s.account == nil {
+		s.account = policy.NewAccount()
+	}
+	s.account.Rebuild(events)
 }
 
 // sessionView exposes a filtered event history without copying any mutable
@@ -83,6 +113,11 @@ func (v *sessionView) AppName() string           { return v.core.AppName() }
 func (v *sessionView) UserID() string            { return v.core.UserID() }
 func (v *sessionView) State() session.State      { return v.core.State() }
 func (v *sessionView) LastUpdateTime() time.Time { return v.core.LastUpdateTime() }
+
+// Usage forwards to the canonical session: the view only narrows events, so
+// accounting must read the same on any handle the service hands out.
+func (v *sessionView) Usage() policy.Usage { return v.core.Usage() }
+
 func (v *sessionView) Events() session.Events {
 	all := v.core.Events()
 	filtered := make([]*session.Event, 0, all.Len())
@@ -97,7 +132,17 @@ func (v *sessionView) Events() session.Events {
 	return events(filtered)
 }
 
-var _ session.Session = (*sessionView)(nil)
+// usageReader is the Usage() contract every session handle must satisfy, so a
+// callback holding any of them can read accounting instead of seeing zero.
+type usageReader interface {
+	Usage() policy.Usage
+}
+
+var (
+	_ session.Session = (*sessionView)(nil)
+	_ usageReader     = (*localSession)(nil)
+	_ usageReader     = (*sessionView)(nil)
+)
 
 func (s *localSession) appendEvent(event *session.Event) error {
 	s.mu.Lock()
@@ -110,6 +155,13 @@ func (s *localSession) appendEvent(event *session.Event) error {
 
 	s.events = append(s.events, event)
 	s.updatedAt = event.Timestamp
+	// Count the event exactly once, and only now that it was accepted and
+	// persisted: the AppendEvent boundary is the one owner of accounting.
+	if s.account == nil {
+		s.account = policy.NewAccount()
+		s.account.Rebuild(s.events[:len(s.events)-1])
+	}
+	s.account.Observe(event)
 	return nil
 }
 

@@ -13,24 +13,25 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
-type contextTestSession struct{}
+type contextTestSessionImpl struct{}
 
-func (s *contextTestSession) ID() string      { return "session" }
-func (s *contextTestSession) AppName() string { return "app" }
-func (s *contextTestSession) UserID() string  { return "user" }
-func (s *contextTestSession) State() session.State {
+func (s *contextTestSessionImpl) ID() string      { return "session" }
+func (s *contextTestSessionImpl) AppName() string { return "app" }
+func (s *contextTestSessionImpl) UserID() string  { return "user" }
+func (s *contextTestSessionImpl) State() session.State {
 	return contextTestState{}
 }
 
 // Events panics: injection reads history from the assembled request, so it
 // must never traverse a session object.
-func (s *contextTestSession) Events() session.Events {
+func (s *contextTestSessionImpl) Events() session.Events {
 	panic("Events() must not be used for project context injection")
 }
 
-func (s *contextTestSession) LastUpdateTime() time.Time { return time.Time{} }
+func (s *contextTestSessionImpl) LastUpdateTime() time.Time { return time.Time{} }
 
 type contextTestState struct{}
 
@@ -93,19 +94,30 @@ func testAgent() config.Agent {
 	}}}
 }
 
+// testPolicy compiles an unrestricted policy for context injection tests.
+func testPolicy(t *testing.T) *policy.Policy {
+	t.Helper()
+	pol, err := policy.Compile(config.Policy{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pol
+}
+
 func TestInjectProjectContextReadsRequestContents(t *testing.T) {
-	service := &contextTestService{current: &contextTestSession{}}
+	service := &contextTestService{current: &contextTestSessionImpl{}}
 	ctx := &contextTestAgentContext{ContextMock: &agent.ContextMock{}}
 	request := &model.LLMRequest{Contents: []*genai.Content{
 		{Role: genai.RoleUser, Parts: []*genai.Part{{Text: "hi"}}},
 		toolResponseContent("fs_read", "docs/guide.md"),
 	}}
+	sess := &Session{Service: service, CanonicalSession: &contextTestSessionImpl{}}
 
-	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
+	if err := injectProjectContext(ctx, testPolicy(t), testAgent(), sess, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
-	if service.got != 1 {
-		t.Fatalf("service.Get calls = %d, want 1", service.got)
+	if service.got != 0 {
+		t.Fatalf("service.Get calls = %d, want 0 (the kept handle is used)", service.got)
 	}
 	if len(service.events) != 2 {
 		t.Fatalf("appended event count = %d, want 2", len(service.events))
@@ -121,13 +133,14 @@ func TestInjectProjectContextReadsRequestContents(t *testing.T) {
 }
 
 func TestInjectProjectContextSkipsServiceWithoutSelection(t *testing.T) {
-	service := &contextTestService{current: &contextTestSession{}}
+	service := &contextTestService{current: &contextTestSessionImpl{}}
 	ctx := &contextTestAgentContext{ContextMock: &agent.ContextMock{}}
 	request := &model.LLMRequest{Contents: []*genai.Content{
 		toolResponseContent("fs_read", "src/main.go"),
 	}}
+	sess := &Session{Service: service, CanonicalSession: &contextTestSessionImpl{}}
 
-	if err := injectProjectContext(ctx, testAgent(), &Session{Service: service}, request); err != nil {
+	if err := injectProjectContext(ctx, testPolicy(t), testAgent(), sess, request); err != nil {
 		t.Fatalf("injectProjectContext failed: %v", err)
 	}
 	if service.got != 0 {

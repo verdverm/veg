@@ -11,6 +11,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/runtime"
@@ -82,6 +83,9 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 	s.Service = cr.GetSessionService()
 	s.Agentic = *cfg
 	s.InjectedContextFiles = injectedContextFiles
+	// Keep the canonical session handle so callbacks read accounting from it
+	// without re-fetching by identity.
+	s.CanonicalSession = sess
 	cr.SetSession(s)
 
 	agentName, err := sessionString(sess, "agent")
@@ -120,7 +124,7 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 		emit := func(stage, msg string, done bool, err error) {
 			activity := agents.Activity{Stage: stage, Message: msg, Done: done, Err: err}
 			if !done && stage == "environ" {
-				activity.Status = agents.StatusCreate
+				activity.Status = consts.StatusCreate
 			}
 			s.Emit(activity)
 			if p.OnActivity != nil {

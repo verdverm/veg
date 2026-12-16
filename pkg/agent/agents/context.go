@@ -15,14 +15,14 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/tools/filesys"
-	"github.com/verdverm/veg/pkg/agent/tools/limits"
 )
 
 // injectProjectContext handles file paths touched by the latest tool response.
 // Document contents are returned in tool history, not session key-value state.
-func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, req *model.LLMRequest) error {
-	if sess == nil || sess.Service == nil || req == nil {
+func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agent, sess *Session, req *model.LLMRequest) error {
+	if sess == nil || sess.CanonicalSession == nil || req == nil {
 		return nil
 	}
 	if sess.InjectedContextFiles == nil {
@@ -55,10 +55,12 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	}
 	sort.Strings(paths)
 	// Injection is a batch of whole-file reads of its own, so it is bounded by
-	// the batch limit and the per-turn output budget. Excess files are simply
-	// not injected; the model never learns of them.
-	if err := limits.CheckBatch("context_injection", len(paths)); err != nil {
-		paths = paths[:limits.Get().MaxBatchRequests]
+	// the batch limit. Files past the cap are not injected, and the model is
+	// told how many matched so it can read the rest itself.
+	total := len(paths)
+	maxBatch := pol.BatchSize("fs_read", total)
+	if total > maxBatch {
+		paths = paths[:maxBatch]
 	}
 	if len(paths) == 0 {
 		return nil
@@ -67,18 +69,20 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 	for i, name := range paths {
 		requests[i] = filesys.ReadRequest{Path: name}
 	}
-	results := filesys.ReadFilesForContext(ctx, "fs_read", requests)
+	results := filesys.ReadFilesForContext(ctx, pol, "fs_read", requests)
 
 	responseMap, err := toolResponseMap(results)
 	if err != nil {
 		return fmt.Errorf("while encoding project context response: %w", err)
 	}
-	size, err := json.Marshal(responseMap)
-	if err != nil {
-		return fmt.Errorf("while sizing project context response: %w", err)
+	if len(paths) < total {
+		// Say what was left out so the model can page the rest itself rather
+		// than believe it has seen every matching file.
+		responseMap["droppedCount"] = total - len(paths)
+		responseMap["note"] = fmt.Sprintf("%d matching files were not injected: the fs_read maxBatchSize limit is %d", total-len(paths), maxBatch)
 	}
-	if err := limits.RecordOutput(ctx.InvocationID(), len(size)); err != nil {
-		return nil
+	if trimmed := trimToolResult(ctx, pol, "fs_read", responseMap); trimmed != nil {
+		responseMap = trimmed
 	}
 
 	callID := uuid.NewString()
@@ -99,41 +103,32 @@ func injectProjectContext(ctx agent.Context, agt config.Agent, sess *Session, re
 		}}},
 	}
 
-	// Persisting injected files is the only reason this callback touches the
-	// session service, and it is rare. A callback context carries no session,
-	// so fetch a fresh one: it also carries the current update time that
-	// AppendEvent's stale-session check compares against.
-	resp, err := sess.Service.Get(ctx, &session.GetRequest{
-		AppName:   ctx.AppName(),
-		UserID:    ctx.UserID(),
-		SessionID: ctx.SessionID(),
-	})
-	if err != nil {
-		return fmt.Errorf("while fetching session for project context: %w", err)
-	}
-	if resp == nil || resp.Session == nil {
-		return fmt.Errorf("while fetching session for project context: session not found")
-	}
-	agentSession := resp.Session
+	// The canonical session handle was kept by PreparePrompt, so there is no
+	// Get-by-identity here: the service appends through the kept handle.
+	agentSession := sess.CanonicalSession
 
+	// Tagged as injected so accounting does not bill veg's own context reads
+	// as model steps or tool calls. The model never requested them.
 	callEvent := &session.Event{
-		ID:           uuid.NewString(),
-		InvocationID: ctx.InvocationID(),
-		Author:       ctx.AgentName(),
-		Branch:       ctx.Branch(),
-		Timestamp:    time.Now().UTC(),
-		Content:      callContent,
+		ID:             uuid.NewString(),
+		InvocationID:   ctx.InvocationID(),
+		Author:         ctx.AgentName(),
+		Branch:         ctx.Branch(),
+		Timestamp:      time.Now().UTC(),
+		Content:        callContent,
+		CustomMetadata: map[string]any{policy.InjectedContextKey: true},
 	}
 	if err := sess.Service.AppendEvent(ctx, agentSession, callEvent); err != nil {
 		return fmt.Errorf("while appending project context call: %w", err)
 	}
 	responseEvent := &session.Event{
-		ID:           uuid.NewString(),
-		InvocationID: ctx.InvocationID(),
-		Author:       "user",
-		Branch:       ctx.Branch(),
-		Timestamp:    time.Now().UTC(),
-		Content:      responseContent,
+		ID:             uuid.NewString(),
+		InvocationID:   ctx.InvocationID(),
+		Author:         "user",
+		Branch:         ctx.Branch(),
+		Timestamp:      time.Now().UTC(),
+		Content:        responseContent,
+		CustomMetadata: map[string]any{policy.InjectedContextKey: true},
 	}
 	if err := sess.Service.AppendEvent(ctx, agentSession, responseEvent); err != nil {
 		return fmt.Errorf("while appending project context response: %w", err)
