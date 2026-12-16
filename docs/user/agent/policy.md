@@ -119,10 +119,9 @@ Built-in defaults are:
 
 | Limit | Default |
 | --- | ---: |
-| `turn.maxSteps` | 100 |
-| `turn.maxOutputTokens` | 62500 |
+| `turn.maxSteps` | 200 |
 | `step.maxToolCalls` | 10 |
-| `tools.maxOutputTokens` | 10500 |
+| `tools.maxOutputTokens` | 5000 |
 | `tools.maxBatchSize` | 10 |
 
 All other limits default to unlimited. Project configuration overrides these values, and an agent policy can override them again.
@@ -161,7 +160,7 @@ agents: reviewer: {
 The reviewer does not inherit project permissions or guidance. Setting only `limits` in an agent policy also drops project permissions. Use CUE references when agents should share a complete policy:
 
 ```cue
-let readOnly = agentic.#Policy & {
+policies: readOnly: agentic.#Policy & {
 	limits: {
 		session: {}
 		turn:    {}
@@ -182,7 +181,7 @@ let readOnly = agentic.#Policy & {
 	}
 }
 
-agents: reviewer: policy: readOnly
+agents: reviewer: policy: policies.readOnly
 ```
 
 An explicitly empty agent `policy` means built-in limit defaults and unrestricted permissions; it does not mean deny everything or inherit the project.
@@ -339,8 +338,8 @@ Features do not arm pattern matching. The example above does not turn exec into 
 | `allowControlFlow` | `if`, `for`, `while`, and `case`. |
 | `allowFunctions` | Shell function declarations. |
 | `allowBackground` | Commands ending in `&`. |
-| `allowPipelines` | `|` and `|&`. |
-| `allowAndOr` | `&&` and `||`. |
+| `allowPipelines` | `\|` and `\|&`. |
+| `allowAndOr` | `&&` and `\|\|`. |
 | `allowSequences` | Multiple commands separated by semicolons or newlines. |
 | `allowArithmetic` | `$((...))`. |
 | `allowRedirections` | Input and output redirection together. |

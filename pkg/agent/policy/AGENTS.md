@@ -43,4 +43,8 @@ Compiled agent rules, pure limit/permission checks, usage accounting, and the ru
 
 `limits_test.go`, `permissions_test.go`, `precedence_test.go`, `scope_test.go`, and `shell_test.go` cover checks and precedence. `accounting_test.go` plus `accounting_invariants_test.go` pin event folding and rebuild equivalence. `trim_test.go` covers token-prefix application. Callback, exec-publication, and session-boundary tests live in their consuming packages.
 
-Detailed internals: [`docs/devs/agent/policy.md`](../../../docs/devs/agent/policy.md). Configuration guide: [`docs/user/agent/policy.md`](../../../docs/user/agent/policy.md).
+## Related
+
+Detailed internals: [`docs/devs/agent/policy.md`](../../../docs/devs/agent/policy.md).
+
+Configuration guide: [`docs/user/agent/policy.md`](../../../docs/user/agent/policy.md).

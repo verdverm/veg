@@ -82,6 +82,7 @@ type TokenizerConfig struct {
 	} `json:"http,omitempty"`
 }
 
+// THIS IS SOME REAL GOOD SLOP...
 func intp(v int) *int { return &v }
 
 func mergeLimitSet(base, override LimitSet) LimitSet {
@@ -158,14 +159,14 @@ func MergeLimits(base, override Limits) Limits {
 func DefaultLimits() Limits {
 	return Limits{
 		Turn: TurnLimits{
-			MaxSteps:        intp(100),
-			MaxOutputTokens: intp(62500),
+			MaxSteps:        intp(200),
+			MaxOutputTokens: intp(-1),
 		},
 		Step: StepLimits{
 			MaxToolCalls: intp(10),
 		},
 		Tools: ToolLimitConfig{
-			Limits: LimitSet{MaxOutputTokens: intp(10500), MaxBatchSize: intp(10)},
+			Limits: LimitSet{MaxOutputTokens: intp(5000), MaxBatchSize: intp(10)},
 		},
 	}
 }
