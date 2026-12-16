@@ -248,8 +248,8 @@ Features do not arm pattern matching. The example above does not turn exec into 
 | `allowControlFlow` | `if`, `for`, `while`, and `case`. |
 | `allowFunctions` | Shell function declarations. |
 | `allowBackground` | Commands ending in `&`. |
-| `allowPipelines` | `|` and `|&`. |
-| `allowAndOr` | `&&` and `||`. |
+| `allowPipelines` | `\|` and `\|&`. |
+| `allowAndOr` | `&&` and `\|\|`. |
 | `allowSequences` | Multiple commands separated by semicolons or newlines. |
 | `allowArithmetic` | `$((...))`. |
 | `allowRedirections` | Input and output redirection together. |

@@ -38,5 +38,35 @@ policy: agentic.#Policy & {
 		tools:   {}
 	}
 
-	permissions: {}
+	permissions: {
+		fs_rw: {
+			patterns: [
+				["**", "allow"]
+				[".git/**", "deny"]
+				[".extern/**", "deny"]
+			]	
+		}
+		exec: {
+			patterns: [
+				// deny dedicated tool workarounds commonly used
+				["^awk ", "deny"]
+				["^cat ", "deny"]
+				["^sed ", "deny"]
+				["^python3 .* -c (\"|')", "deny"]
+
+				// generally allow things
+				[".*", "allow"]
+			]
+			features: {
+				// deny common clanker shenanigans
+				allowHeredocs: false
+				allowEvaluation: false
+				allowBackground: false
+				allowSubshells: false
+				allowOutputRedirects: false
+				allowCommandSubstitution: false
+				allowProcessSubstitution: false
+			}
+		}
+	}
 }
