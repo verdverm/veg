@@ -6,6 +6,12 @@ Do not edit or commit this file.
 
 ## Prompt scratch space
 
+I'm trying to get lean in the env for you to work with. Look at the last commit for my start towards this.
+1. We are trying to do this through `veg env sync agent`, which you can use to verify
+2. We are following the manual install found (not really), here https://lean-lang.org/install/manual/
+3. I believe there is some issue with shared libraries, the actual lean download (not elan) is a dir with (bin, shared, include, etc)
+4. I do not want to install everything, but I do not think it's being done right
+5. You can install in your current env by hand (via `exec`) to test things out and see what they look like
 
 
 ## Current

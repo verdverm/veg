@@ -1,8 +1,9 @@
 package lang
 
 import (
+	"strings"
+
 	"github.com/verdverm/veg/catalogs/env/bases"
-	// "github.com/verdverm/veg/catalogs/env/utils"
 	"github.com/verdverm/veg/schemas/env"
 )
 
@@ -12,9 +13,25 @@ lean: {
 	#goos:   string | *flags.goos
 	#goarch: string | *flags.arch
 
+	// the release tarball is a full prefix (bin, lib/lean, include, share) and
+	// bin/lean has RUNPATH $ORIGIN/../lib:$ORIGIN/../lib/lean, so the binaries
+	// must stay in the prefix rather than being moved to /usr/local/bin
+	_prefix: "/opt/lean/lean-\(#ver)"
+
+	// user facing CLIs, symlinked into /usr/local/bin. clang, ld.lld, llvm-ar
+	// and the rest stay in the prefix so they never shadow a system install;
+	// lake invokes them by absolute prefix path.
+	_bins: [
+		"lean",
+		"lake",
+		"lean-beam",
+		"lean-beam-mcp",
+		"leanc",
+		"leanchecker",
+		"leanmake",
+	]
+
 	defaultSteps: [
-		// any env vars?
-		// with cache
 		install.tools,
 	]
 
@@ -33,21 +50,19 @@ lean: {
 
 				_src: "https://github.com/leanprover/lean4/releases/download/v\(#ver)/\(_file)"
 
+				_bin: strings.Join(_bins, " ")
+
 				script: """
+					set -euo pipefail
 					cd /tmp
 					wget -q \(_src)
-					tar -xf \(_file)
-					cd \(_name)/bin
-					mv \
-						lake \
-						lean \
-						lean-beam \
-						lean-beam-mcp \
-						leanc \
-						leanchecker \
-						leanmake \
-						/usr/local/bin/
-					rm -rf /tmp/*
+					mkdir -p \(_prefix)
+					tar --zstd -xf \(_file) -C \(_prefix) --strip-components=1
+					for b in \(_bin); do
+						ln -sf \(_prefix)/bin/$b /usr/local/bin/$b
+					done
+					rm -f \(_file)
+					lean --version
 					"""
 			},
 		]
@@ -55,7 +70,7 @@ lean: {
 
 	ctr: {
 
-		// base container with cue binary
+		// base container with lean toolchain
 		base: env.#Container & {
 			@env(pack-lang-lean-ctr-base)
 			from:  bases.debian13.minimal

@@ -29,10 +29,10 @@ debian13: {
 
 			// need to update once at the beginning
 			utils.apt.update,
-			utils.apt.upgrade,                                                // upgrade should really happen in the base image from SCRATCH, perhaps we'll make some of those
+			utils.apt.upgrade,                                                        // upgrade should really happen in the base image from SCRATCH, perhaps we'll make some of those
 
 			// just certs
-			utils.apt.install & {#pkgs: ["ca-certificates", "wget", "curl"]}, // shouldn't need wget/curl, we can do that at this level
+			utils.apt.install & {#pkgs: ["ca-certificates", "wget", "curl", "zstd"]}, // shouldn't need wget/curl, we can do that at this level
 		]
 	}
 
