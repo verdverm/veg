@@ -6,19 +6,6 @@ Do not edit or commit this file.
 
 ## Prompt scratch space
 
-...
-
-Initial sources:
-
-- We recently introduced tool permissions in cfb64d0 (2 commits ago).
-- Look at the schema changes in the diff (schemas/agentic/agent.cue).
-
-I want to build these limits ideas in with this system, they are very related.
-
-Investigate what was done, then write up ./docs/working/session-and-tool-limits-research.md - much like the other reports found there.
-Include details sufficient for an implementation agent to get up to speed, understand the problem and systems it will be working with,
-generally through minimal prose and commentary, more factual with full path references and pseudo/snippet code.
-Do not plan or design implementation for limits in this document.
 
 ## Current
 
@@ -26,9 +13,9 @@ Explicitly excluding anything with vscode extensions
 
 Selected for Development:
 
-- [x] improve chat interface
-- [@] permissions and limits
+- [x] permissions and limits
 - [@] new tui setup
+- [@] improve chat interface
 - [ ] QoL features
   - [ ] auto title with $title <no-args>
   - [ ] filesystem & diff browser
@@ -39,33 +26,6 @@ Selected for Development:
   - [ ] move/port agent/tui
   - [~] port gmd
   - [ ] search & wiki interface
-
-### Current: Chat interface improvements
-
-This is in parallel with the refactor work, but still separate.
-The goal is to both enhance the chat module while preparing for
-migration to the new refactored tui
-
-- [ ] chat history
-  - [ ] refactor into own dir ./pkg/agents/cmd/tui/components/chat-history/...
-  - [ ] session and event detail level
-  - [ ] can we make it so events only render once? (move rerender check to per-event/component (maybe this is update check?)) - ideally updated/rendered once when created/processing, but once in history, only user verbosity changes and direct interactions would cause any expensive calculations - i.e. a smart caching system
-
-- [ ] status line
-- [ ] info/list table
-- [ ] input (basic vim)
-- [ ] config and verbosity for session and chat history
-  - [ ] defaults config'd by user
-  - [ ] our current verbosity for tool's and thinking
-  - [ ] session verbosity (compact,normal,expanded)
-  - [ ] per-event state for user changes in, per session verbosity (bookkeeping while live, persisted? (later if so))
-
-Relevant dirs:
-
-- ./refs/charm
-- ./pkg/agent/cmd/tui
-- ./pkg/config
-
 
 ### Current: tui refactor
 
@@ -91,8 +51,40 @@ Relevant docs:
 - docs/working/tui-cmd-and-refactor-report-b.md
 - docs/working/tui-cmd-and-refactor-report-c.md
 
+### Current: Chat interface improvements
+
+*Note*, a significant change has been merged now, keeping this section because it has items yet to do.
+Want to get the TUI refresh in first, port chat over, then move forward on improvements.
+A few minor rendering nits may be knocked out along the way.
+
+This is in parallel with the refactor work, but still separate.
+The goal is to both enhance the chat module while preparing for
+migration to the new refactored tui
+
+- [ ] chat history
+  - [x] refactor into own dir ./pkg/agents/cmd/tui/components/chat-history/...
+  - [ ] session and event detail level
+  - [ ] can we make it so events only render once? (move rerender check to per-event/component (maybe this is update check?)) - ideally updated/rendered once when created/processing, but once in history, only user verbosity changes and direct interactions would cause any expensive calculations - i.e. a smart caching system
+
+- [ ] status line
+- [ ] info/list table
+- [ ] input (basic vim)
+- [ ] config and verbosity for session and chat history
+  - [ ] defaults config'd by user
+  - [ ] our current verbosity for tool's and thinking
+  - [ ] session verbosity (compact,normal,expanded)
+  - [ ] per-event state for user changes in, per session verbosity (bookkeeping while live, persisted? (later if so))
+
+Relevant dirs:
+
+- ./refs/charm
+- ./pkg/agent/cmd/tui
+- ./pkg/config
+
+
 
 ---
+
 ---
 
 ## Backlog and Notes

@@ -73,6 +73,7 @@ policy: agentic.#Policy & {
 				["^cat ", "deny"]
 				["^sed ", "deny"]
 				["^python3 .* -c [\"']", "deny"]
+				["^node .* (-e|--eval) [\"']", "deny"]
 
 				// generally allow things
 				[".*", "allow"]
