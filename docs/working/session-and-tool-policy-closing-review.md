@@ -98,8 +98,9 @@ Correct on inspection:
    `ReadResult` carries `Content`, `StartLine`, `EndLine`, `Truncated`, `TruncatedAtLine`.
    The hook computes the resume line again after its own trim (`markTruncatedAtLine`).
 
-All six are addressed. The one thing not quite as stated: `LimitItemOutput` is still exported
-and tested but has no production caller — all trimming now lives in the AfterTool hook.
+All six are addressed. `LimitItemOutput` is exported and tested and has no production caller
+yet — that is deliberate, not dead code. It is the per-item tool-side bound the human asked
+for; calling it from the tool handlers is unfinished follow-up work. It stays.
 
 ---
 
@@ -137,11 +138,10 @@ and tested but has no production caller — all trimming now lives in the AfterT
 - **§2.3 of glmf/qfsh** (`sessionView` has no `Usage`) is fixed, with assertions in
   `session.go`.
 - **qfsh §1.3 / ds4f §1.D** (retired config nodes fail open) is fixed by the error cases.
-- What the bots got right and stays open: `Remaining`/`Offset` are consumed only in the
-  notices by `e2325a1`'s claim, but `grep` shows `Verdict.Remaining`/`.Offset` are still
-  written and read nowhere outside tests. `KeepUnit: "calls"` is still a third unit value
-  `TrimUnits` does not implement. Sub-agents still get `emptyUsage()` (documented as a
-  decision, not a bug). `LimitText`/`LimitItemOutput` are one-caller/zero-caller API.
+- What the bots got right and stays open: `Remaining`/`Offset` are the paging triple's remaining
+  two fields and are not consumed yet. `KeepUnit: "calls"` has no `TrimUnits` branch.
+  Sub-agents still get `emptyUsage()` (documented as a decision, not a bug). These are
+  unfinished wiring, not dead code — the bot reviews that proposed deleting them are wrong.
 
 ---
 
@@ -157,10 +157,11 @@ and tested but has no production caller — all trimming now lives in the AfterT
      appended twice. Pre-existing in `prompt_execution.go`, not introduced here, but the
      test records it.
    These are the next three fixes. Leaving them red blocks `go test ./pkg/agent/...`.
-2. **`LimitItemOutput` has no production caller.** Tools return originals; the hook trims.
-   Either delete it and its tests or note it as the tool-side API for a future caller.
-3. **`Remaining`/`Offset` write-only.** Either the notices use them (lines dropped / resume
-   point are already in the text) and the fields become test-only, or a consumer reads them.
+2. **`LimitItemOutput` is not yet called from the tool handlers — unfinished intended work.**
+   Tools return originals and the AfterTool hook trims; wiring the per-item bound into the
+   handlers is the remaining piece. The function and its tests stay.
+3. **`Remaining`/`Offset` are not yet consumed — unfinished intended work.** They are the rest
+   of the paging triple (`Keep` is read). Wire them into the notices/consumers; do not delete.
 4. **`CheckBatch` errors** (tool-internal batch guard) still surface as a Go error from the
    tool handler, which ADK maps to an error response — a different shape from the
    `status: "limited"` refusal in `BeforeTool`. It is the same check, so the two paths
@@ -215,6 +216,8 @@ at HEAD (`Denial`/`CheckAuthorization` remain; `defaultGuidance` still global). 
 a timeline, not as a description of HEAD.
 
 Close-out needs: the three `pkg/agent/runtime` holes fixed (or the tests moved to a
-`t.Skip` with a tracking note — but they are cheap fixes), `LimitItemOutput` and the
-write-only `Remaining`/`Offset`/`KeepUnit="calls"` either wired or deleted, and the stale
-plan prose (`TrimText`, the guidance `maxBatchSize` note) corrected.
+`t.Skip` with a tracking note — but they are cheap fixes), and the unfinished wiring
+finished: `LimitItemOutput` called from the tool handlers, `Remaining`/`Offset` consumed by
+a caller, `KeepUnit="calls"` given a `TrimUnits` branch, plus the stale plan prose
+(`TrimText`, the guidance `maxBatchSize` note) corrected. None of the unfinished pieces is
+a defect to delete.
