@@ -123,6 +123,11 @@ func TestCheckSessionUsesSuppliedUsage(t *testing.T) {
 	if v.Kind != Stop || v.Limit != "maxTurns" || v.Scope != "session" {
 		t.Fatalf("verdict = %+v", v)
 	}
+	// The paging guidance only makes sense for limits the model can answer by
+	// changing what it requests. A spent turn budget cannot be paged around.
+	if strings.Contains(v.Notice, "startLine") {
+		t.Fatalf("maxTurns notice carries paging guidance: %q", v.Notice)
+	}
 }
 
 func TestCheckSessionRejectsOverTokenBudget(t *testing.T) {

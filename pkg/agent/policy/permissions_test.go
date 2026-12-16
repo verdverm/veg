@@ -2,7 +2,6 @@ package policy
 
 import (
 	"encoding/json"
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -261,6 +260,27 @@ func TestCheckToolCallPrecedence(t *testing.T) {
 	}
 }
 
+// A denial is one shape whether it came from the hook or from a tool's own
+// pre-execution filter: status "denied", never a generic "error".
+func TestFilteredDeniedItemsCarryDeniedStatus(t *testing.T) {
+	p := mustCompile(t,
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
+		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: ".env*", Effect: "deny-filter"}},
+	)
+	args := map[string]any{"requests": []any{map[string]any{"path": ".env"}}}
+	_, plan := p.CheckToolCall("fs_read", args, Usage{})
+	result := map[string]any{}
+	ApplyBatchPlan("fs_read", args, result, plan)
+	items := result["results"].([]any)
+	denied := items[0].(map[string]any)
+	if denied["status"] != "denied" {
+		t.Fatalf("denied item status = %v, want denied: %#v", denied["status"], denied)
+	}
+	if denied["permission"] != "denied" {
+		t.Fatalf("denied item permission = %v: %#v", denied["permission"], denied)
+	}
+}
+
 func TestCheckToolCallFilteringAndMerge(t *testing.T) {
 	p := mustCompile(t,
 		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
@@ -415,17 +435,13 @@ func TestAuthorizeExecPaths(t *testing.T) {
 	}
 }
 
-func TestDenial(t *testing.T) {
+func TestDenialMessage(t *testing.T) {
 	d := Decision{Tool: "fs_write", Resource: ".env", Rule: config.PermissionRule{Pattern: ".env*", Effect: "deny"}}
-	got := Denial(d, "batch withheld")
-	msg := got["error"].(string)
+	msg := DenialMessage(d, "batch withheld")
 	for _, part := range []string{"fs_write", ".env", ".env*", "batch withheld", "change the policy"} {
 		if !strings.Contains(msg, part) {
 			t.Errorf("missing %q: %s", part, msg)
 		}
-	}
-	if fmt.Sprint(got["status"]) != "error" || got["permission"] != "denied" {
-		t.Fatal(got)
 	}
 }
 

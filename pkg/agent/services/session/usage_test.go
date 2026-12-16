@@ -197,6 +197,64 @@ func TestUsageRebuiltAfterSplice(t *testing.T) {
 	}
 }
 
+// Injected project context must still be excluded from usage after the
+// session is reloaded from storage: the tag travels in CustomMetadata, which
+// survives the JSON round trip. A lost tag would bill veg's own context reads
+// as model steps and tool calls again.
+func TestUsageRebuiltAfterReloadSkipsInjectedContext(t *testing.T) {
+	s := emptyService(t)
+	created, err := s.Create(t.Context(), &session.CreateRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, userTextEvent(t, "u1", "inv1", "hello")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(t.Context(), created.Session, modelTextEvent(t, "m1", "inv1", "reply")); err != nil {
+		t.Fatal(err)
+	}
+
+	call := modelTextEvent(t, "c1", "inv1", "context")
+	call.CustomMetadata = map[string]any{policy.InjectedContextKey: true}
+	if err := s.AppendEvent(t.Context(), created.Session, call); err != nil {
+		t.Fatal(err)
+	}
+	response := session.NewEvent(t.Context(), "inv1")
+	response.ID = "r1"
+	response.Author = "user"
+	response.Content = &genai.Content{Role: genai.RoleUser, Parts: []*genai.Part{
+		{FunctionResponse: &genai.FunctionResponse{Name: "fs_read"}},
+	}}
+	response.CustomMetadata = map[string]any{policy.InjectedContextKey: true}
+	if err := s.AppendEvent(t.Context(), created.Session, response); err != nil {
+		t.Fatal(err)
+	}
+	local := created.Session.(*localSession)
+	if got := local.Usage(); got.Session.Steps != 1 || got.Session.Calls != 0 {
+		t.Fatalf("before reload: session=%+v", got.Session)
+	}
+
+	loaded, err := s.Get(t.Context(), &session.GetRequest{
+		AppName: "app", UserID: "user", SessionID: "s1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reloaded, ok := loaded.Session.(*localSession)
+	if !ok {
+		t.Fatalf("unexpected session type %T", loaded.Session)
+	}
+	got := reloaded.Usage()
+	if got.Session.Turns != 1 || got.Session.Steps != 1 || got.Session.Calls != 0 {
+		t.Fatalf("reloaded usage = %+v; the injected context tag was lost", got.Session)
+	}
+	if got.Session.ToolCalls["fs_read"] != 0 {
+		t.Fatalf("injected read billed as a tool call: %+v", got.Session.ToolCalls)
+	}
+}
+
 // A windowed Get returns a sessionView. Accounting must still be readable
 // through it; otherwise every limit reads zero usage.
 func TestSessionViewReportsUsage(t *testing.T) {

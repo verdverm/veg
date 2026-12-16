@@ -16,6 +16,12 @@ const (
 	StatusNotRun      = "not_run"
 	StatusRunning     = "running"
 	StatusInterrupted = "interrupted"
+	// StatusDenied is a refusal by the permission policy, and StatusLimited a
+	// refusal by a limit. They are first-class tool outcomes, siblings of
+	// error and interrupted, so the model sees a denial in the same shape as
+	// any other non-success result.
+	StatusDenied  = "denied"
+	StatusLimited = "limited"
 )
 
 type ExecRequest struct {

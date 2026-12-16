@@ -3,6 +3,8 @@ package agents
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
@@ -123,7 +125,8 @@ func trimResponseCalls(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 		parts = append(parts, part)
 	}
 	if dropped > 0 {
-		parts = append(parts, &genai.Part{Text: pol.Notice("step", "maxToolCalls", "", "extra tool calls were dropped")})
+		detail := fmt.Sprintf("kept %d of %d tool calls, %d dropped", keep, seen, dropped)
+		parts = append(parts, &genai.Part{Text: pol.Notice("step", "maxToolCalls", "", detail)})
 	}
 	content := *resp.Content
 	content.Parts = parts
@@ -144,11 +147,17 @@ func toolResultText(result map[string]any) (string, bool) {
 	return string(encoded), true
 }
 
+// itemStringFields are the string fields of a results item that carry
+// multi-line tool text, and so are the ones a size cap applies to.
+var itemStringFields = []string{"content", "output", "stdout", "stderr"}
+
 // trimToolResult bounds one tool result map. Each results item's string fields
 // are checked on their own, which is where multi-line text lives and where a
-// lines trim can fire; results without a results array (external and MCP
-// tools) fall back to the aggregate JSON text. The original result is never
-// mutated, and nil means nothing was shortened.
+// lines trim can fire; the item is then checked again as a whole, because
+// per-field caps let one item hold as many fields as it has times the cap.
+// Results without a results array (external and MCP tools) fall back to the
+// aggregate JSON text. The original result is never mutated, and nil means
+// nothing was shortened.
 func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result map[string]any) map[string]any {
 	if items, ok := result["results"].([]any); ok {
 		trimmed := make([]any, len(items))
@@ -163,7 +172,8 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 			for k, val := range m {
 				copy[k] = val
 			}
-			for _, field := range []string{"content", "output", "stdout", "stderr"} {
+			itemChanged := false
+			for _, field := range itemStringFields {
 				text, ok := copy[field].(string)
 				if !ok || text == "" {
 					continue
@@ -178,8 +188,12 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 				if verdict.KeepUnit == "lines" && field == "content" {
 					markTruncatedAtLine(copy, verdict.Keep)
 				}
-				changed = true
+				itemChanged = true
 			}
+			if boundItemAggregate(ctx, pol, tool, copy) {
+				itemChanged = true
+			}
+			changed = changed || itemChanged
 			trimmed[i] = copy
 		}
 		if !changed {
@@ -202,14 +216,86 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 	return nil
 }
 
+// boundItemAggregate enforces the tool output cap on a results item as a whole,
+// after the per-field pass. Per-field caps let an item with N text fields hold
+// N times the cap, so the fields share one budget here: they are granted it in
+// order and anything past it is trimmed. It reports whether it shortened the
+// item and mutates it in place, since the caller already copied it.
+func boundItemAggregate(ctx context.Context, pol *policy.Policy, tool string, item map[string]any) bool {
+	fields := make([]string, 0, len(itemStringFields))
+	combined := make([]string, 0, len(itemStringFields))
+	for _, field := range itemStringFields {
+		if text, ok := item[field].(string); ok && text != "" {
+			fields = append(fields, field)
+			combined = append(combined, text)
+		}
+	}
+	// A single field was already checked against the cap on its own.
+	if len(fields) < 2 {
+		return false
+	}
+	verdict := pol.CheckToolResult(ctx, tool, strings.Join(combined, "\n"))
+	if verdict.Kind != policy.Trim {
+		return false
+	}
+	budget := verdict.Keep
+	changed := false
+	for _, field := range fields {
+		text := item[field].(string)
+		units := fieldUnits(ctx, pol, text, verdict.KeepUnit)
+		if units <= budget {
+			budget -= units
+			continue
+		}
+		item[field] = pol.TrimUnits(ctx, text, budget, verdict.KeepUnit)
+		item["truncated"] = true
+		item["note"] = verdict.Notice
+		if verdict.KeepUnit == "lines" && field == "content" {
+			markTruncatedAtLine(item, budget)
+		}
+		budget = 0
+		changed = true
+	}
+	return changed
+}
+
+// fieldUnits measures one field in the unit a trim verdict names.
+func fieldUnits(ctx context.Context, pol *policy.Policy, text, unit string) int {
+	if unit == "lines" {
+		return len(strings.Split(strings.TrimSuffix(text, "\n"), "\n"))
+	}
+	return pol.CountTokens(ctx, text)
+}
+
 // markTruncatedAtLine records where a line-trimmed read resumes: the last line
-// kept, given the item's startLine.
+// kept, given the item's startLine, and appends that resume point to the note
+// so the model can page the rest of the file in one follow-up read.
 func markTruncatedAtLine(item map[string]any, kept int) {
-	start, ok := item["startLine"].(int)
+	// startLine arrives as a float64: the tool handler's typed result is
+	// marshalled and decoded into map[string]any by ADK, so every JSON number
+	// comes back as float64 here.
+	start, ok := asInt(item["startLine"])
 	if !ok || start < 1 {
 		start = 1
 	}
-	item["truncatedAtLine"] = start + kept - 1
+	last := start + kept - 1
+	item["truncatedAtLine"] = last
+	if note, ok := item["note"].(string); ok && note != "" {
+		item["note"] = fmt.Sprintf("%s Resume with startLine %d.", note, last+1)
+	}
+}
+
+// asInt reads a JSON number that may be a Go int or a float64 after a
+// marshal/unmarshal round trip.
+func asInt(value any) (int, bool) {
+	switch v := value.(type) {
+	case int:
+		return v, true
+	case float64:
+		return int(v), true
+	default:
+		return 0, false
+	}
 }
 
 // applyResultTrim shortens a flat result with no results array: the trimmed

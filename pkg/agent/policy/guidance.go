@@ -85,7 +85,10 @@ func ruleGuidance(g config.ToolGuidanceRule, limit string) string {
 // notice is the one place a limit notice is formatted: the default guidance
 // plus any configured per-limit guidance suffix.
 func (p *Policy) notice(scope, limit, tool, detail string) string {
-	msg := "limit exceeded (" + limit + "): " + detail + ". " + defaultGuidance
+	msg := "limit exceeded (" + limit + "): " + detail + "."
+	if g := defaultGuidanceFor(scope, limit); g != "" {
+		msg += " " + g
+	}
 	if custom := strings.TrimSpace(p.customGuidance(scope, limit, tool)); custom != "" {
 		msg += " " + custom
 	}

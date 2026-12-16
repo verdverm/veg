@@ -166,6 +166,17 @@ func TestEventDeltaSkipsInjectedContext(t *testing.T) {
 	if u.Session.Steps != 0 || u.Session.Calls != 0 || u.Turn.Steps != 0 || u.Turn.Calls != 0 {
 		t.Fatalf("injection consumed quotas: session=%+v turn=%+v", u.Session, u.Turn)
 	}
+
+	// The tag round-trips through JSON: a decoder that hands back a string or
+	// number must still be read as injected, or the tag is silently dropped and
+	// veg's context reads are billed to the model.
+	for name, value := range map[string]any{"string": "true", "number": float64(1), "int": 1} {
+		other := modelEvent("inv", textPart("context"))
+		other.CustomMetadata = map[string]any{InjectedContextKey: value}
+		if !IsInjectedContextEvent(other) {
+			t.Fatalf("%s form of the tag was not recognized", name)
+		}
+	}
 }
 
 func TestAccountSnapshotIsACopy(t *testing.T) {

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -216,4 +217,104 @@ func TestAfterToolTrimLineUnitThroughCallback(t *testing.T) {
 	}
 }
 
+// A Trim verdict is decision data, not just a notice: Remaining says how much
+// was discarded and Offset where the next page starts. The model must see
+// both, or a trimmed read cannot be resumed in one follow-up call.
+func TestTrimToolResultReportsResumePoint(t *testing.T) {
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{Unit: "lines", First: 2}},
+	}), policy.Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{"a", "b", "c", "d", "e"}, "\n")
+	result := map[string]any{"results": []any{
+		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "startLine": 3, "content": content},
+	}}
+	trimmed := trimToolResult(t.Context(), pol, "fs_read", result)
+	if trimmed == nil {
+		t.Fatal("line trim did not fire")
+	}
+	item := trimmed["results"].([]any)[0].(map[string]any)
+	if item["truncated"] != true {
+		t.Fatalf("item = %#v", item)
+	}
+	note, _ := item["note"].(string)
+	// 5 lines in, 2 kept, 3 discarded; the next read resumes at line 5
+	// (startLine 3 + 2 kept) and 3 lines remain.
+	if !strings.Contains(note, "3 lines remaining") {
+		t.Fatalf("notice does not report what remains: %q", note)
+	}
+	if !strings.Contains(note, "Resume with startLine 5") {
+		t.Fatalf("notice does not report the resume point: %q", note)
+	}
+}
+
+// A dropped parallel tool call is a Trim on the step scope. The notice must
+// tell the model how many calls were dropped and that it can re-request them.
+func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
+	pol := trimPolicy(t, 500)
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
+		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
+		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
+	}}}
+	out := trimResponseCalls(t.Context(), pol, resp, 1)
+	var note string
+	for _, part := range out.Content.Parts {
+		if part.FunctionCall == nil {
+			note = part.Text
+		}
+	}
+	if !strings.Contains(note, "kept 1 of 3") {
+		t.Fatalf("notice does not report how many calls were dropped: %q", note)
+	}
+}
+
 var _ tool.Tool = namedTool("")
+
+// A results item with two string fields each under the tool cap must still be
+// bounded as a whole: per-field checks alone let N fields hold N times the cap.
+func TestTrimToolResultBoundsItemAggregate(t *testing.T) {
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(20)}}},
+	}), policy.Tokenizer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	big := strings.Repeat("word ", 12) // under the cap on its own, twice the cap together
+	result := map[string]any{"results": []any{
+		map[string]any{"index": 0, "content": big, "output": big},
+	}}
+	trimmed := trimToolResult(t.Context(), pol, "fs_read", result)
+	if trimmed == nil {
+		t.Fatal("item aggregate over the cap was not trimmed")
+	}
+	item := trimmed["results"].([]any)[0].(map[string]any)
+	total := item["content"].(string) + "\n" + item["output"].(string)
+	count, err := policy.Tokenizer().CountTokens(t.Context(), total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count > 20 {
+		t.Fatalf("item fields still %d tokens after aggregate trim: %q", count, total)
+	}
+	if item["truncated"] != true || item["note"] == nil {
+		t.Fatalf("trim metadata missing: %#v", item)
+	}
+}
+
+// markTruncatedAtLine must read startLine from a JSON-decoded item, where
+// every number is a float64. Falling back to start 1 reports the wrong resume
+// line for any continuation read.
+func TestMarkTruncatedAtLineReadsJSONNumbers(t *testing.T) {
+	item := map[string]any{}
+	if err := json.Unmarshal([]byte(`{"startLine": 201, "content": "x"}`), &item); err != nil {
+		t.Fatal(err)
+	}
+	markTruncatedAtLine(item, 200)
+	if got := item["truncatedAtLine"]; got != 400 {
+		t.Fatalf("truncatedAtLine = %v, want 400 (start 201 + kept 200 - 1)", got)
+	}
+}

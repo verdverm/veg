@@ -302,32 +302,6 @@ func DenialMessage(d Decision, detail string) string {
 	return msg
 }
 
-// Denial keeps the historical map shape for callers that still hand a payload
-// straight back to ADK.
-func Denial(d Decision, detail string) map[string]any {
-	return map[string]any{"status": "error", "error": DenialMessage(d, detail), "permission": "denied", "tool": d.Tool, "resource": d.Resource}
-}
-
-// CheckAuthorization answers the permission question for one resource as a
-// verdict.
-func (p *Policy) CheckAuthorization(toolName, resource, detail string) Verdict {
-	d := p.Authorize(toolName, resource)
-	if d.Allowed || d.Filter {
-		return allowVerdict()
-	}
-	msg := DenialMessage(d, detail)
-	return Verdict{
-		Kind:      Deny,
-		Scope:     "permission",
-		Tool:      toolName,
-		Resource:  d.Resource,
-		Detail:    msg,
-		Notice:    msg,
-		Keep:      -1,
-		Remaining: -1,
-	}
-}
-
 // FilterPaths partitions paths into allowed and denied by permission rules.
 func (p *Policy) FilterPaths(toolName string, paths []string) (allowed []string, denied []Decision, strict *Decision) {
 	for _, resource := range paths {
@@ -488,7 +462,7 @@ func ApplyBatchPlan(toolName string, args, result map[string]any, plan *BatchPla
 		if !ok {
 			continue
 		}
-		req["permission"], req["status"], req["index"] = "denied", "error", denied.Index
+		req["permission"], req["status"], req["index"] = "denied", "denied", denied.Index
 		req["error"] = DenialMessage(denied.Decision, "this request was filtered before execution")
 		deniedMaps = append(deniedMaps, req)
 	}
@@ -551,7 +525,9 @@ func (p *Policy) MergeFilteredResults(toolName string, args, result map[string]a
 			continue
 		}
 		if original, ok := req["permissionOriginalIndex"]; ok {
-			m["index"] = original
+			if index, ok := asInt(original); ok {
+				m["index"] = index
+			}
 		}
 	}
 	items = append(items, denied...)

@@ -10,7 +10,21 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
+// defaultGuidance is the guidance suffix for limits the model can answer by
+// changing what it requests. Stops on session/turn budgets are not that kind
+// of limit: the model cannot make a spent budget cheaper by paging, so those
+// notices carry no default guidance.
 const defaultGuidance = "Reply with a more targeted request: narrow glob/grep patterns, name specific paths, batch at most maxBatchSize items, and read line ranges (startLine/endLine) instead of whole files."
+
+func defaultGuidanceFor(scope, limit string) string {
+	if limit == "maxTurns" || limit == "maxSteps" {
+		return ""
+	}
+	if scope == "tools" && limit == "maxToolCalls" {
+		return ""
+	}
+	return defaultGuidance
+}
 
 func allowed(n int, max *int) bool { return max == nil || *max < 0 || n <= *max }
 
@@ -93,6 +107,20 @@ func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *
 // LimitText bounds one model response part to the step-scope output limit.
 func (p *Policy) LimitText(ctx context.Context, text string) OutputResult {
 	return p.truncate(ctx, "step", "model", text, p.limits.limits.Step.MaxOutputTokens, "step")
+}
+
+// CountTokens measures text in the policy's token unit. It returns 0 when no
+// truncator is configured, so callers that budget by count treat the text as
+// free rather than failing.
+func (p *Policy) CountTokens(ctx context.Context, text string) int {
+	if p.truncator == nil {
+		return 0
+	}
+	count, err := p.truncator.CountTokens(ctx, text)
+	if err != nil {
+		return 0
+	}
+	return count
 }
 
 // --- pure cumulative checks -------------------------------------------------
@@ -185,7 +213,7 @@ func (p *Policy) CheckParallelCalls(n int) Verdict {
 	if keep < 0 {
 		keep = 0
 	}
-	v := p.deny("step", "maxToolCalls", "", fmt.Sprintf("response requested %d tool calls, max is %d", n, limitValue(max)))
+	v := p.deny("step", "maxToolCalls", "", fmt.Sprintf("response requested %d tool calls, max is %d; kept %d, %d dropped", n, limitValue(max), keep, n-keep))
 	v.Kind = Trim
 	v.Keep = keep
 	v.KeepUnit = "calls"
@@ -262,7 +290,7 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict 
 		return allowVerdict()
 	}
 	if lineOver {
-		v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d lines", tool, lineSpec.First, lines))
+		v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d lines, %d lines remaining", tool, lineSpec.First, lines, lines-lineSpec.First))
 		v.Kind = Trim
 		v.Keep = lineSpec.First
 		v.KeepUnit = "lines"
@@ -270,7 +298,7 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict 
 		v.Remaining = lines - lineSpec.First
 		return v
 	}
-	v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d tokens", tool, keptTokens, original))
+	v := p.deny("tools", "maxOutputTokens", tool, fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining", tool, keptTokens, original, original-keptTokens))
 	v.Kind = Trim
 	v.Keep = keptTokens
 	v.KeepUnit = "tokens"

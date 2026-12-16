@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"strings"
 	"sync"
 
 	"google.golang.org/adk/v2/session"
@@ -14,12 +15,27 @@ import (
 const InjectedContextKey = "veg.injectedContext"
 
 // IsInjectedContextEvent reports whether the event was injected by veg.
+//
+// The tag is persisted in CustomMetadata as JSON, so the decoded value is
+// usually a Go bool but may arrive as the string "true" or a number from a
+// different encoder. The check is deliberately tolerant: a silently missed tag
+// bills veg's own context reads as model steps and tool calls.
 func IsInjectedContextEvent(event *session.Event) bool {
 	if event == nil {
 		return false
 	}
-	injected, _ := event.CustomMetadata[InjectedContextKey].(bool)
-	return injected
+	switch v := event.CustomMetadata[InjectedContextKey].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true")
+	case float64:
+		return v != 0
+	case int:
+		return v != 0
+	default:
+		return false
+	}
 }
 
 // EventDelta derives the contribution of one persisted event to accounting.

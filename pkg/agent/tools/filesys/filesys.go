@@ -19,7 +19,7 @@ type FilesysPathArgs struct {
 
 type FilesysResult struct {
 	Path   string `json:"path"`            // filesystem path
-	Status string `json:"status"`          // "ok" or "error"
+	Status string `json:"status"`          // "ok", "error", or "denied"
 	Error  string `json:"error,omitempty"` // the error message if present
 }
 
@@ -293,7 +293,7 @@ func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error
 			var output strings.Builder
 			allowed, denied, strict := pol.FilterPaths(name, listEntryPaths(request.Path, dirList.Entries))
 			if strict != nil {
-				results.Results[i].Status = "error"
+				results.Results[i].Status = "denied"
 				results.Results[i].Error = policy.DenialMessage(*strict, "directory results were withheld")
 				continue
 			}
@@ -347,7 +347,7 @@ func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error
 			}
 			matches, denied, strict := pol.FilterPaths(name, matches)
 			if strict != nil {
-				results.Results[i].Status = "error"
+				results.Results[i].Status = "denied"
 				results.Results[i].Error = policy.DenialMessage(*strict, "glob results were withheld")
 				continue
 			}
@@ -394,7 +394,7 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 				fp, _ := match.FilePath(ctx)
 				decision := pol.Authorize(name, fp)
 				if !decision.Allowed && !decision.Filter {
-					results.Results[i].Status = "error"
+					results.Results[i].Status = "denied"
 					results.Results[i].Error = policy.DenialMessage(decision, "grep results were withheld")
 					break
 				}
@@ -406,7 +406,7 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 				text, _ := match.MatchedLines(ctx)
 				fmt.Fprintf(&output, "%s:%d:%s\n", fp, line, text)
 			}
-			if results.Results[i].Status == "error" {
+			if results.Results[i].Status == "denied" {
 				continue
 			}
 			if deniedCount > 0 {

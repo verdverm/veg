@@ -116,6 +116,37 @@ func TestStrictExecDoesNotPublish(t *testing.T) {
 		t.Fatalf("result = %+v", got)
 	}
 }
+
+// A post-exec permission refusal is a denial, not a generic error: the item
+// and the batch carry status "denied" so the model sees the same shape as a
+// hook-caught denial.
+func TestExecDenialCarriesDeniedStatus(t *testing.T) {
+	state := &testState{map[string]any{"currEnv": "v0"}}
+	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
+		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
+	}
+	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, err := invoke(t, built.(interface {
+		Run(agent.Context, any) (map[string]any, error)
+	}), &testCtx{ContextMock: &agent.ContextMock{}, state: state}, ExecArgs{Requests: []ExecRequest{{Script: "a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["status"] != environ.StatusDenied {
+		t.Fatalf("batch status = %v, want denied: %#v", got["status"], got)
+	}
+	items, _ := got["results"].([]any)
+	if len(items) == 0 {
+		t.Fatalf("results missing: %#v", got)
+	}
+	if item := items[0].(map[string]any); item["status"] != environ.StatusDenied {
+		t.Fatalf("item status = %v, want denied: %#v", item["status"], item)
+	}
+}
+
 func TestAllowedExecPublishes(t *testing.T) {
 	state := &testState{map[string]any{"currEnv": "v0"}}
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
@@ -173,10 +204,10 @@ func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Results[0].Status != environ.StatusError || got.Results[1].Status != environ.StatusNotRun {
+	if got.Results[0].Status != environ.StatusDenied || got.Results[1].Status != environ.StatusNotRun {
 		t.Fatalf("results = %+v", got)
 	}
-	if !slices.Contains(events, "0:error") || state.values["currEnv"] != "v0" {
+	if !slices.Contains(events, "0:denied") || state.values["currEnv"] != "v0" {
 		t.Fatalf("events = %v, state = %v", events, state.values)
 	}
 

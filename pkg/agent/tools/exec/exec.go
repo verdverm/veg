@@ -141,7 +141,12 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 				paths[i] = d.Resource
 			}
 			results := execResultsFromResponse(resp)
-			results.Status = environ.StatusError
+			// The scripts ran, but their changes were refused: every element's
+			// outcome is a denial, not a success.
+			for j := range results.Results {
+				results.Results[j].Status = environ.StatusDenied
+			}
+			results.Status = environ.StatusDenied
 			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
 		}
