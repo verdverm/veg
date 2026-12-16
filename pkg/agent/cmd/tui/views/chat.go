@@ -17,7 +17,6 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
-	"github.com/verdverm/veg/pkg/agent/consts"
 	rootconfig "github.com/verdverm/veg/pkg/config"
 )
 
@@ -311,7 +310,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.activity = activityErrStyle.Render("✗ " + msg.Message)
 		} else if msg.Done {
 			m.activity = ""
-		} else if msg.Status == consts.StatusCreate {
+		} else if msg.Status == agents.StatusCreate {
 			m.activity = activityStyle.Render(m.root.processingMarker() + " " + msg.Message)
 		} else {
 			m.activity = activityStyle.Render("… " + msg.Message)
