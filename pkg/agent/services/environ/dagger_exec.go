@@ -8,14 +8,8 @@ import (
 	"strings"
 
 	dagger "dagger.io/dagger/core"
-)
 
-const (
-	StatusOK          = "ok"
-	StatusError       = "error"
-	StatusNotRun      = "not_run"
-	StatusRunning     = "running"
-	StatusInterrupted = "interrupted"
+	"github.com/verdverm/veg/pkg/agent/consts"
 )
 
 type ExecRequest struct {
@@ -56,7 +50,7 @@ func (le *localEnviron) Exec(ctx context.Context, envUri, script string) (ExecRe
 func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []string, onScript func(int, string)) (ExecBatchResponse, error) {
 	resp := ExecBatchResponse{Results: make([]ExecResponse, len(scripts)), NextUri: envUri}
 	for i := range resp.Results {
-		resp.Results[i].Status = StatusNotRun
+		resp.Results[i].Status = consts.StatusNotRun
 	}
 	if len(scripts) == 0 {
 		return resp, nil
@@ -69,9 +63,9 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 	for i, script := range scripts {
 		before := working
 		if onScript != nil {
-			onScript(i, StatusRunning)
+			onScript(i, consts.StatusRunning)
 		}
-		resp.Results[i].Status = StatusRunning
+		resp.Results[i].Status = consts.StatusRunning
 		result, err := working.WithExec([]string{"sh", "-c", script}, dagger.ContainerWithExecOpts{
 			Expect: dagger.ReturnTypeAny, RedirectStdout: "/stdout.txt", RedirectStderr: "/stderr.txt", Expand: true,
 		}).Sync(ctx)
@@ -90,9 +84,9 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 		if err != nil {
 			return resp, fmt.Errorf("exec request %d: while getting stderr: %w", i, err)
 		}
-		resp.Results[i].Status = StatusOK
+		resp.Results[i].Status = consts.StatusOK
 		if resp.Results[i].ExitCode != 0 {
-			resp.Results[i].Status = StatusError
+			resp.Results[i].Status = consts.StatusError
 		}
 		if onScript != nil {
 			onScript(i, resp.Results[i].Status)

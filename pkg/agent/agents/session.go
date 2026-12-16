@@ -66,20 +66,6 @@ const (
 	StageEnviron = "environ"
 )
 
-// Per-script status vocabulary for exec batches and environ creation. The
-// exec-batch states live in pkg/agent/services/environ; they are aliased here
-// so the exec tool and TUI reference a single source.
-const (
-	StatusOK          = environ.StatusOK
-	StatusError       = environ.StatusError
-	StatusNotRun      = environ.StatusNotRun
-	StatusRunning     = environ.StatusRunning
-	StatusInterrupted = environ.StatusInterrupted
-)
-
-// StatusCreate marks an environment being created (environ stage activity).
-const StatusCreate = "creating"
-
 // Activity is a session-level status update, distinct from LLM chat events.
 type Activity struct {
 	Stage   string // machine name, e.g. "environ", "context", "prompt"

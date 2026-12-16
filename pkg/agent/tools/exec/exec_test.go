@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	"google.golang.org/adk/v2/agent"
@@ -135,14 +136,14 @@ func TestExecDenialCarriesDeniedStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["status"] != policy.StatusDenied {
+	if got["status"] != consts.StatusDenied {
 		t.Fatalf("batch status = %v, want denied: %#v", got["status"], got)
 	}
 	items, _ := got["results"].([]any)
 	if len(items) == 0 {
 		t.Fatalf("results missing: %#v", got)
 	}
-	if item := items[0].(map[string]any); item["status"] != policy.StatusDenied {
+	if item := items[0].(map[string]any); item["status"] != consts.StatusDenied {
 		t.Fatalf("item status = %v, want denied: %#v", item["status"], item)
 	}
 }
@@ -184,7 +185,7 @@ func TestFilteredExecStopsAndPublishesOnlyAllowed(t *testing.T) {
 	if state.values["currEnv"] != "v0x" {
 		t.Fatalf("published = %v", state.values["currEnv"])
 	}
-	if got.Results[2].Status != environ.StatusNotRun || !strings.Contains(got.Results[1].Error, "not published") {
+	if got.Results[2].Status != consts.StatusNotRun || !strings.Contains(got.Results[1].Error, "not published") {
 		t.Fatalf("results = %+v", got)
 	}
 }
@@ -204,7 +205,7 @@ func TestFilteredExecProgressAndEmptyResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Results[0].Status != policy.StatusDenied || got.Results[1].Status != environ.StatusNotRun {
+	if got.Results[0].Status != consts.StatusDenied || got.Results[1].Status != consts.StatusNotRun {
 		t.Fatalf("results = %+v", got)
 	}
 	if !slices.Contains(events, "0:denied") || state.values["currEnv"] != "v0" {
@@ -243,7 +244,7 @@ func TestFilteredExecTimeoutAndCancellation(t *testing.T) {
 						t.Fatal("runner did not receive timeout context")
 					}
 				}
-				return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: environ.StatusRunning}}}, ctx.Err()
+				return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: consts.StatusRunning}}}, ctx.Err()
 			}
 			got, err := execFiltered(ctx, "exec", "v0", []string{"wait", "later"}, tc.timeout, testPolicy(t, config.PermissionDenyFilter), func(_ string, index, _ int, status string) {
 				events = append(events, fmt.Sprintf("%d:%s", index, status))
@@ -251,7 +252,7 @@ func TestFilteredExecTimeoutAndCancellation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got.Status != environ.StatusInterrupted || got.Results[0].Status != environ.StatusInterrupted || got.Results[1].Status != environ.StatusNotRun || state.values["currEnv"] != "v0" {
+			if got.Status != consts.StatusInterrupted || got.Results[0].Status != consts.StatusInterrupted || got.Results[1].Status != consts.StatusNotRun || state.values["currEnv"] != "v0" {
 				t.Fatalf("results = %+v, state = %v", got, state.values)
 			}
 			if !slices.Contains(events, "0:interrupted") {

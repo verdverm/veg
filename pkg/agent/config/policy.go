@@ -18,8 +18,8 @@ type Policy struct {
 
 // --- limits: per-scope caps; nil inherits a default, -1 disables a limit ----
 
-// UnitLimits bound output, batch cardinality, and tool call/response pairs.
-type UnitLimits struct {
+// LimitSet bound output, batch cardinality, and tool call/response pairs.
+type LimitSet struct {
 	MaxOutputTokens *int `json:"maxOutputTokens,omitempty"`
 	MaxBatchSize    *int `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    *int `json:"maxToolCalls,omitempty"`
@@ -58,7 +58,7 @@ type ToolLimitRule struct {
 // one flat object in the schema (maxOutputTokens and friends sit beside
 // "*", "fs_*", fs_read, exec, ...).
 type ToolLimitConfig struct {
-	Limits UnitLimits               `json:"-"`
+	Limits LimitSet                 `json:"-"`
 	Rules  map[string]ToolLimitRule `json:"-"`
 }
 
@@ -84,7 +84,7 @@ type TokenizerConfig struct {
 
 func intp(v int) *int { return &v }
 
-func mergeUnit(base, override UnitLimits) UnitLimits {
+func mergeLimitSet(base, override LimitSet) LimitSet {
 	out := base
 	if override.MaxOutputTokens != nil {
 		out.MaxOutputTokens = override.MaxOutputTokens
@@ -142,7 +142,7 @@ func MergeLimits(base, override Limits) Limits {
 	if override.Step.MaxToolCalls != nil {
 		out.Step.MaxToolCalls = override.Step.MaxToolCalls
 	}
-	out.Tools.Limits = mergeUnit(base.Tools.Limits, override.Tools.Limits)
+	out.Tools.Limits = mergeLimitSet(base.Tools.Limits, override.Tools.Limits)
 	if override.Tools.Rules != nil {
 		out.Tools.Rules = make(map[string]ToolLimitRule, len(base.Tools.Rules)+len(override.Tools.Rules))
 		for k, v := range base.Tools.Rules {
@@ -165,7 +165,7 @@ func DefaultLimits() Limits {
 			MaxToolCalls: intp(10),
 		},
 		Tools: ToolLimitConfig{
-			Limits: UnitLimits{MaxOutputTokens: intp(10500), MaxBatchSize: intp(10)},
+			Limits: LimitSet{MaxOutputTokens: intp(10500), MaxBatchSize: intp(10)},
 		},
 	}
 }
@@ -183,8 +183,8 @@ func ResolvePolicy(project Policy, agent *Policy) Policy {
 
 // --- guidance: same scope tree, free-text per limit ------------------------
 
-// UnitGuidance supplements the generated notice for one kind of tool limit.
-type UnitGuidance struct {
+// GuidanceSet supplements the generated notice for one kind of tool limit.
+type GuidanceSet struct {
 	MaxOutputTokens string `json:"maxOutputTokens,omitempty"`
 	MaxBatchSize    string `json:"maxBatchSize,omitempty"`
 	MaxToolCalls    string `json:"maxToolCalls,omitempty"`
@@ -217,7 +217,7 @@ type ToolGuidanceRule struct {
 
 // ToolGuidanceConfig holds the tool-level guidance plus per-selector rules.
 type ToolGuidanceConfig struct {
-	Guidance UnitGuidance                `json:"-"`
+	Guidance GuidanceSet                 `json:"-"`
 	Rules    map[string]ToolGuidanceRule `json:"-"`
 }
 
@@ -407,11 +407,11 @@ func validateLimit(name string, value *int) error {
 	return nil
 }
 
-func validateUnit(name string, unit UnitLimits) error {
+func validateLimitSet(name string, limits LimitSet) error {
 	for field, value := range map[string]*int{
-		"maxOutputTokens": unit.MaxOutputTokens,
-		"maxBatchSize":    unit.MaxBatchSize,
-		"maxToolCalls":    unit.MaxToolCalls,
+		"maxOutputTokens": limits.MaxOutputTokens,
+		"maxBatchSize":    limits.MaxBatchSize,
+		"maxToolCalls":    limits.MaxToolCalls,
 	} {
 		if value != nil && *value < -1 {
 			return fmt.Errorf("%s.%s must be -1 or greater", name, field)
@@ -421,7 +421,7 @@ func validateUnit(name string, unit UnitLimits) error {
 }
 
 func ValidateLimits(l Limits) error {
-	if err := validateUnit("tools", l.Tools.Limits); err != nil {
+	if err := validateLimitSet("tools", l.Tools.Limits); err != nil {
 		return err
 	}
 	for _, field := range []struct {

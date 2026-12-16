@@ -11,6 +11,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/agent/agents"
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 	"github.com/verdverm/veg/pkg/runtime"
@@ -123,7 +124,7 @@ func PreparePrompt(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Prepar
 		emit := func(stage, msg string, done bool, err error) {
 			activity := agents.Activity{Stage: stage, Message: msg, Done: done, Err: err}
 			if !done && stage == "environ" {
-				activity.Status = agents.StatusCreate
+				activity.Status = consts.StatusCreate
 			}
 			s.Emit(activity)
 			if p.OnActivity != nil {

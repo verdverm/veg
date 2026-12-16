@@ -82,7 +82,7 @@ func TestResolvePolicyMergesDefaultsAndReplacesProject(t *testing.T) {
 
 	// An agent policy replaces the project policy entirely; built-in defaults
 	// still apply underneath.
-	agent := Policy{Limits: Limits{Tools: ToolLimitConfig{Limits: UnitLimits{MaxBatchSize: intp(2)}}}}
+	agent := Policy{Limits: Limits{Tools: ToolLimitConfig{Limits: LimitSet{MaxBatchSize: intp(2)}}}}
 	resolved = ResolvePolicy(project, &agent)
 	if resolved.Limits.Turn.MaxSteps == nil || *resolved.Limits.Turn.MaxSteps != 100 {
 		t.Fatalf("project turn limit leaked into agent policy: %v", resolved.Limits.Turn.MaxSteps)
@@ -97,7 +97,7 @@ func TestResolvePolicyMergesDefaultsAndReplacesProject(t *testing.T) {
 
 func TestMergeLimitsKeepsPerSelectorRules(t *testing.T) {
 	base := Limits{Tools: ToolLimitConfig{
-		Limits: UnitLimits{MaxOutputTokens: intp(5000)},
+		Limits: LimitSet{MaxOutputTokens: intp(5000)},
 		Rules:  map[string]ToolLimitRule{"exec": {MaxOutputTokens: intp(10000)}},
 	}}
 	override := Limits{Tools: ToolLimitConfig{

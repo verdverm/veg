@@ -44,23 +44,22 @@ func compilePolicy(t *testing.T, c config.Policy) *Policy {
 	return p
 }
 
-// The batch limit has one presentation: CheckToolLimits in the BeforeTool hook.
-func TestBatchLimitVerdictAndUnlimited(t *testing.T) {
+func TestBatchHierarchyAndUnlimited(t *testing.T) {
 	p := compileLimits(t, config.Limits{
-		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: intp(1)}},
+		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(1)}},
 	})
-	if v := p.CheckToolLimits("fs_read", 2, Usage{}); v.Kind != Deny {
-		t.Fatalf("tool batch limit should apply: %+v", v)
+	if err := p.CheckBatch("fs_read", 2); err == nil {
+		t.Fatal("tool batch limit should apply")
 	}
-	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: intp(-1)}}})
-	if v := p.CheckToolLimits("fs_read", 10000, Usage{}); v.Kind != Allow {
-		t.Fatalf("-1 must disable limit: %+v", v)
+	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(-1)}}})
+	if err := p.CheckBatch("fs_read", 10000); err != nil {
+		t.Fatalf("-1 must disable limit: %v", err)
 	}
 }
 
 func TestToolSelectorPrecedence(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{
-		Limits: config.UnitLimits{MaxBatchSize: intp(100)},
+		Limits: config.LimitSet{MaxBatchSize: intp(100)},
 		Rules: map[string]config.ToolLimitRule{
 			"*":       {MaxBatchSize: intp(5)},
 			"fs_read": {MaxBatchSize: intp(2)},
@@ -75,7 +74,7 @@ func TestToolSelectorPrecedence(t *testing.T) {
 }
 
 func TestOutputPrefixAndMetadata(t *testing.T) {
-	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
 	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
 	if got.Notice == "" || got.Content == "" || got.Original <= got.Kept {
 		t.Fatalf("truncation result = %+v", got)
@@ -88,9 +87,9 @@ func TestOutputPrefixAndMetadata(t *testing.T) {
 
 func TestPerToolGuidance(t *testing.T) {
 	p := compilePolicy(t, config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}},
 		Guidance: config.Guidance{Tools: config.ToolGuidanceConfig{
-			Guidance: config.UnitGuidance{MaxOutputTokens: "generic"},
+			Guidance: config.GuidanceSet{MaxOutputTokens: "generic"},
 			Rules:    map[string]config.ToolGuidanceRule{"exec": {MaxOutputTokens: "exec-specific"}},
 		}},
 	})
@@ -301,9 +300,9 @@ func TestParallelCallsOvershootPerToolCapByDesign(t *testing.T) {
 }
 
 func TestCheckToolResultReportsTrim(t *testing.T) {
-	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
 	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
-	if v.Kind != Trim || v.Scope != "tools" || v.KeepUnit != "tokens" || v.Keep == 0 {
+	if v.Kind != Trim || v.Scope != "tools" || v.Keep == 0 {
 		t.Fatalf("verdict = %+v", v)
 	}
 	if v.Remaining != 10-2 {
@@ -317,12 +316,12 @@ func TestCheckToolResultReportsTrim(t *testing.T) {
 func TestCheckToolResultTrimSpecApplies(t *testing.T) {
 	// Trim is token-only: the spec caps the kept prefix in tokens.
 	p := compilePolicy(t, config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
 		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	})
 	out := "one two three four five six seven eight nine ten"
 	v := p.CheckToolResult(context.Background(), "exec", out)
-	if v.Kind != Trim || v.KeepUnit != "tokens" || v.Keep == 0 || v.Offset != v.Keep {
+	if v.Kind != Trim || v.Keep == 0 || v.Offset != v.Keep {
 		t.Fatalf("verdict = %+v, want a token trim from the spec", v)
 	}
 	if v.Remaining <= 0 {
@@ -330,13 +329,13 @@ func TestCheckToolResultTrimSpecApplies(t *testing.T) {
 	}
 }
 
-// Remaining means one thing everywhere: how many units of the result were
+// Remaining means one thing everywhere: how many tokens of the result were
 // dropped beyond the kept prefix. Keep is the retained prefix and Offset is
 // where the next page starts, in tokens.
-func TestCheckToolResultRemainingIsDiscardedUnits(t *testing.T) {
-	tokens := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}})
+func TestCheckToolResultRemainingIsDiscardedTokens(t *testing.T) {
+	tokens := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
 	tv := tokens.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
-	if tv.KeepUnit != "tokens" || tv.Keep == 0 {
+	if tv.Keep == 0 {
 		t.Fatalf("token verdict = %+v", tv)
 	}
 	// The token branch reports discarded units too, not budget left under the
@@ -354,14 +353,11 @@ func TestCheckToolResultRemainingIsDiscardedUnits(t *testing.T) {
 // wins: both are tokens, so the smaller prefix satisfies both caps.
 func TestCheckToolResultTrimSpecAndCapTakeSmallerKeep(t *testing.T) {
 	p := compilePolicy(t, config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(2)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}},
 		Trim:   config.Trim{Tools: &config.TrimSpec{First: 50}},
 	})
 	out := strings.Join(strings.Split(strings.Repeat("word ", 60), " "), "\n")
 	v := p.CheckToolResult(context.Background(), "exec", out)
-	if v.KeepUnit != "tokens" {
-		t.Fatalf("verdict = %+v, want token units", v)
-	}
 	if v.Keep > 2 {
 		t.Fatalf("keep = %d, want the smaller keep to win: %+v", v.Keep, v)
 	}
@@ -376,7 +372,7 @@ func TestCheckParallelCallsAllowHasNoNegativeRemaining(t *testing.T) {
 
 func TestTrimInheritsUpwardToSession(t *testing.T) {
 	p := compilePolicy(t, config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
 		Trim:   config.Trim{Session: &config.TrimSpec{First: 50}},
 	})
 	for _, scope := range []string{"session", "turn", "step", "tools"} {
@@ -388,7 +384,7 @@ func TestTrimInheritsUpwardToSession(t *testing.T) {
 }
 
 func TestZeroOutputTokensRetainsNothing(t *testing.T) {
-	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(0)}}})
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(0)}}})
 	got := p.LimitItemOutput(context.Background(), "exec", "some output")
 	if got.Content != "" || got.Kept != 0 || got.Notice == "" {
 		t.Fatalf("zero-limit result = %+v", got)
@@ -397,7 +393,7 @@ func TestZeroOutputTokensRetainsNothing(t *testing.T) {
 
 func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 	p, err := Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
-		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(0)}},
+		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(0)}},
 	}}), nil)
 	if err != nil {
 		t.Fatal(err)

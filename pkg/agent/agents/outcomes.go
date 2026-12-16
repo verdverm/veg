@@ -9,6 +9,7 @@ import (
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
@@ -33,13 +34,13 @@ func emptyUsage() policy.Usage {
 // values alongside the notice, so the model sees them as first-class
 // non-success outcomes the same way it sees a tool error.
 func verdictResult(v policy.Verdict) map[string]any {
-	status := policy.StatusLimited
+	status := consts.StatusLimited
 	if v.Scope == "permission" {
-		status = policy.StatusDenied
+		status = consts.StatusDenied
 	}
 	result := map[string]any{"status": status, "error": v.Notice, "limit": v.Limit, "scope": v.Scope}
 	if v.Scope == "permission" {
-		result["permission"] = policy.StatusDenied
+		result["permission"] = consts.StatusDenied
 	}
 	if v.Tool != "" {
 		result["tool"] = v.Tool
@@ -181,9 +182,12 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 				if verdict.Kind != policy.Trim {
 					continue
 				}
-				copy[field] = pol.TrimUnits(ctx, text, verdict.Keep, verdict.KeepUnit)
+				copy[field] = pol.TrimTokens(ctx, text, verdict.Keep)
 				copy["truncated"] = true
 				copy["note"] = verdict.Notice
+				if field == "content" {
+					markTruncatedAtLine(copy, lineCount(copy[field].(string)))
+				}
 				itemChanged = true
 			}
 			if boundItemAggregate(ctx, pol, tool, copy) {
@@ -238,18 +242,48 @@ func boundItemAggregate(ctx context.Context, pol *policy.Policy, tool string, it
 	changed := false
 	for _, field := range fields {
 		text := item[field].(string)
-		units := pol.CountTokens(ctx, text)
-		if units <= budget {
-			budget -= units
+		tokens := pol.CountTokens(ctx, text)
+		if tokens <= budget {
+			budget -= tokens
 			continue
 		}
-		item[field] = pol.TrimUnits(ctx, text, budget, verdict.KeepUnit)
+		item[field] = pol.TrimTokens(ctx, text, budget)
 		item["truncated"] = true
 		item["note"] = verdict.Notice
+		if field == "content" {
+			markTruncatedAtLine(item, lineCount(item[field].(string)))
+		}
 		budget = 0
 		changed = true
 	}
 	return changed
+}
+
+// markTruncatedAtLine records where a trimmed read resumes: the last line kept,
+// given the item's startLine, and appends that resume point to the note so the
+// model can page the rest of the file in one follow-up read. kept is the number
+// of lines the trimmed content still holds.
+func markTruncatedAtLine(item map[string]any, kept int) {
+	// startLine arrives as a float64: the tool handler's typed result is
+	// marshalled and decoded into map[string]any by ADK, so every JSON number
+	// comes back as float64 here.
+	start, ok := asInt(item["startLine"])
+	if !ok || start < 1 {
+		start = 1
+	}
+	last := start + kept - 1
+	item["truncatedAtLine"] = last
+	if note, ok := item["note"].(string); ok && note != "" {
+		item["note"] = fmt.Sprintf("%s Resume with startLine %d.", note, last+1)
+	}
+}
+
+// lineCount counts the lines of text; empty text holds none.
+func lineCount(text string) int {
+	if text == "" {
+		return 0
+	}
+	return len(strings.Split(strings.TrimSuffix(text, "\n"), "\n"))
 }
 
 // asInt reads a JSON number that may be a Go int or a float64 after a
@@ -269,7 +303,7 @@ func asInt(value any) (int, bool) {
 // JSON is re-decoded when it still parses, otherwise the text lands in content.
 // The original result is never mutated.
 func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
-	trimmed := pol.TrimUnits(ctx, out, v.Keep, v.KeepUnit)
+	trimmed := pol.TrimTokens(ctx, out, v.Keep)
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {
 		decoded["truncated"] = true

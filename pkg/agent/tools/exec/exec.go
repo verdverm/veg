@@ -11,6 +11,7 @@ import (
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/functiontool"
 
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/policy"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 )
@@ -50,15 +51,15 @@ func interruptedResults(resp environ.ExecBatchResponse, cause error) ExecResults
 	results := make([]ExecResult, 0, len(resp.Results))
 	for i, result := range resp.Results {
 		status := result.Status
-		if status == environ.StatusRunning {
-			status = environ.StatusInterrupted
+		if status == consts.StatusRunning {
+			status = consts.StatusInterrupted
 		}
-		if status != environ.StatusOK && status != environ.StatusError && status != environ.StatusInterrupted {
-			status = environ.StatusNotRun
+		if status != consts.StatusOK && status != consts.StatusError && status != consts.StatusInterrupted {
+			status = consts.StatusNotRun
 		}
 		results = append(results, ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status})
 	}
-	return ExecResults{Results: results, Status: environ.StatusInterrupted, Error: fmt.Sprintf("exec was interrupted: %v", cause)}
+	return ExecResults{Results: results, Status: consts.StatusInterrupted, Error: fmt.Sprintf("exec was interrupted: %v", cause)}
 }
 func getAndCheckCurrEnv(ctx agent.Context) (string, error) {
 	v, err := ctx.State().Get("currEnv")
@@ -83,9 +84,9 @@ func execResultsFromResponse(resp environ.ExecBatchResponse) ExecResults {
 	for i, result := range resp.Results {
 		status := result.Status
 		if status == "" {
-			status = environ.StatusOK
+			status = consts.StatusOK
 			if result.ExitCode != 0 {
-				status = environ.StatusError
+				status = consts.StatusError
 			}
 		}
 		results.Results[i] = ExecResult{Index: i, ExitCode: result.ExitCode, Stdout: result.Stdout, Stderr: result.Stderr, Status: status}
@@ -102,6 +103,9 @@ type batchRunner func(context.Context, string, []string, func(int, string)) (env
 
 func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
+		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
+			return ExecResults{}, err
+		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
 			return ExecResults{}, err
@@ -122,7 +126,7 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 			}
 		}
 		for i := range scripts {
-			emit(i, len(scripts), environ.StatusNotRun)
+			emit(i, len(scripts), consts.StatusNotRun)
 		}
 		resp, err := run(execCtx, currUri, scripts, func(index int, status string) { emit(index, len(scripts), status) })
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
@@ -141,9 +145,9 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 			// The scripts ran, but their changes were refused: every element's
 			// outcome is a denial, not a success.
 			for j := range results.Results {
-				results.Results[j].Status = policy.StatusDenied
+				results.Results[j].Status = consts.StatusDenied
 			}
-			results.Status = policy.StatusDenied
+			results.Status = consts.StatusDenied
 			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
 			return results, nil
 		}

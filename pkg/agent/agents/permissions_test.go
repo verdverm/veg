@@ -97,7 +97,7 @@ func TestBeforeToolCallbackReportsAllFilteredBatch(t *testing.T) {
 func TestBeforeToolCallbackDeniesBatchOverLimit(t *testing.T) {
 	one := 1
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
-		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxBatchSize: &one}},
+		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: &one}},
 	}}), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -186,7 +186,7 @@ func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
 // items carry long text is bounded by the token spec and the item notes it.
 func TestAfterToolTrimSpecThroughCallback(t *testing.T) {
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
 		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	}), policy.Tokenizer())
 	if err != nil {
@@ -219,7 +219,7 @@ func TestAfterToolTrimSpecThroughCallback(t *testing.T) {
 // many tokens were discarded so the model can size a follow-up request.
 func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
 		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
 	}), policy.Tokenizer())
 	if err != nil {
@@ -270,7 +270,7 @@ var _ tool.Tool = namedTool("")
 // bounded as a whole: per-field checks alone let N fields hold N times the cap.
 func TestTrimToolResultBoundsItemAggregate(t *testing.T) {
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(20)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(20)}}},
 	}), policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)

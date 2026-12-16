@@ -205,7 +205,7 @@ func TestHTTPTokenizerDrivesCountingThroughPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(3)}}})
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(3)}}})
 	p.truncator = local
 	if v := p.CheckToolResult(context.Background(), "exec", "one two three four five six"); v.Kind != Trim {
 		t.Fatalf("verdict = %+v", v)

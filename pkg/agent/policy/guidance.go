@@ -12,7 +12,7 @@ import (
 func (p *Policy) customGuidance(scope, limit, tool string) string {
 	var out string
 	if tool != "" {
-		out = unitGuidance(p.guidance.guidance.Tools.Guidance, limit)
+		out = guidanceForLimit(p.guidance.guidance.Tools.Guidance, limit)
 		for _, name := range config.OrderedToolSelectors(tool, p.guidance.selectors) {
 			if sel := p.guidance.selectors[name]; sel != nil {
 				if custom := ruleGuidance(sel.guidance, limit); custom != "" {
@@ -29,7 +29,7 @@ func (p *Policy) customGuidance(scope, limit, tool string) string {
 		if limit == "maxSteps" {
 			return p.guidance.guidance.Session.MaxSteps
 		}
-		if custom := unitGuidance(config.UnitGuidance{
+		if custom := guidanceForLimit(config.GuidanceSet{
 			MaxOutputTokens: p.guidance.guidance.Session.MaxOutputTokens,
 			MaxToolCalls:    p.guidance.guidance.Session.MaxToolCalls,
 		}, limit); custom != "" {
@@ -39,14 +39,14 @@ func (p *Policy) customGuidance(scope, limit, tool string) string {
 		if limit == "maxSteps" {
 			return p.guidance.guidance.Turn.MaxSteps
 		}
-		if custom := unitGuidance(config.UnitGuidance{
+		if custom := guidanceForLimit(config.GuidanceSet{
 			MaxOutputTokens: p.guidance.guidance.Turn.MaxOutputTokens,
 			MaxToolCalls:    p.guidance.guidance.Turn.MaxToolCalls,
 		}, limit); custom != "" {
 			out = custom
 		}
 	case "step":
-		if custom := unitGuidance(config.UnitGuidance{
+		if custom := guidanceForLimit(config.GuidanceSet{
 			MaxOutputTokens: p.guidance.guidance.Step.MaxOutputTokens,
 			MaxToolCalls:    p.guidance.guidance.Step.MaxToolCalls,
 		}, limit); custom != "" {
@@ -56,7 +56,7 @@ func (p *Policy) customGuidance(scope, limit, tool string) string {
 	return out
 }
 
-func unitGuidance(g config.UnitGuidance, limit string) string {
+func guidanceForLimit(g config.GuidanceSet, limit string) string {
 	switch limit {
 	case "maxOutputTokens":
 		return g.MaxOutputTokens
@@ -120,12 +120,11 @@ func (p *Policy) stop(scope, limit, tool, detail string) Verdict {
 
 // --- trimming: how to cut when a limit is hit -------------------------------
 
-// TrimUnits keeps the first keep units of out. It is the effect a caller applies
-// after a Trim verdict told it how much to retain. Only UnitTokens is a text
-// trim; a UnitCalls verdict cuts a parallel burst and its caller reads Keep
-// directly, so anything else leaves the text unchanged.
-func (p *Policy) TrimUnits(ctx context.Context, out string, keep int, unit string) string {
-	if unit != UnitTokens || p.truncator == nil || keep < 0 {
+// TrimTokens keeps the first keep tokens of out. It is the effect a caller
+// applies after a Trim verdict told it how much to retain. A parallel-call trim
+// is not text: its caller reads Keep directly.
+func (p *Policy) TrimTokens(ctx context.Context, out string, keep int) string {
+	if p.truncator == nil || keep < 0 {
 		return out
 	}
 	kept, _, _, err := p.truncator.Truncate(ctx, out, keep)

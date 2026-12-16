@@ -19,7 +19,7 @@ import (
 func trimPolicy(t *testing.T, maxTokens int) *policy.Policy {
 	t.Helper()
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
-		Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: &maxTokens}},
+		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: &maxTokens}},
 	}}), policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestAfterToolTrimKeepsResultShape(t *testing.T) {
 func TestApplyResultTrimShortensFlatResult(t *testing.T) {
 	pol := trimPolicy(t, 500)
 	out := strings.Repeat("word ", 80)
-	v := policy.Verdict{Kind: policy.Trim, Keep: 2, KeepUnit: "tokens", Notice: "trimmed"}
+	v := policy.Verdict{Kind: policy.Trim, Keep: 2, Notice: "trimmed"}
 	got := applyResultTrim(t.Context(), pol, "exec", map[string]any{"output": out}, v, out)
 	if got["truncated"] != true || got["note"] != "trimmed" {
 		t.Fatalf("metadata = %#v", got)

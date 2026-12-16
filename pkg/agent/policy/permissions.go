@@ -10,6 +10,7 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/consts"
 )
 
 var (
@@ -462,7 +463,7 @@ func ApplyBatchPlan(toolName string, args, result map[string]any, plan *BatchPla
 		if !ok {
 			continue
 		}
-		req["permission"], req["status"], req["index"] = StatusDenied, StatusDenied, denied.Index
+		req["permission"], req["status"], req["index"] = consts.StatusDenied, consts.StatusDenied, denied.Index
 		req["error"] = DenialMessage(denied.Decision, "this request was filtered before execution")
 		deniedMaps = append(deniedMaps, req)
 	}

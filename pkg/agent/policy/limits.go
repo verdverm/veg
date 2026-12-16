@@ -22,7 +22,7 @@ func limitValue(max *int) int {
 
 // toolLimits resolves the per-tool limits for a tool: the tool-level defaults,
 // then each matching selector from least to most specific.
-func (p *Policy) toolLimits(tool string) config.UnitLimits {
+func (p *Policy) toolLimits(tool string) config.LimitSet {
 	out := p.limits.limits.Tools.Limits
 	for _, name := range config.OrderedToolSelectors(tool, p.limits.selectors) {
 		if sel := p.limits.selectors[name]; sel != nil {
@@ -47,6 +47,15 @@ func (p *Policy) BatchSize(tool string, n int) int {
 		return n
 	}
 	return max
+}
+
+// CheckBatch reports whether a batch of n elements is permitted.
+func (p *Policy) CheckBatch(tool string, n int) error {
+	max := p.toolLimits(tool).MaxBatchSize
+	if allowed(n, max) {
+		return nil
+	}
+	return fmt.Errorf("%s", p.notice("tools", "maxBatchSize", tool, fmt.Sprintf("%s received %d requests, max is %d", tool, n, *max)))
 }
 
 // OutputResult retains the bounded prefix and describes what was removed.
@@ -83,7 +92,7 @@ func (p *Policy) LimitText(ctx context.Context, text string) OutputResult {
 	return p.truncate(ctx, "step", "model", text, p.limits.limits.Step.MaxOutputTokens, "step")
 }
 
-// CountTokens measures text in the policy's token unit. It returns 0 when no
+// CountTokens measures text in tokens. It returns 0 when no
 // truncator is configured, so callers that budget by count treat the text as
 // free rather than failing.
 func (p *Policy) CountTokens(ctx context.Context, text string) int {
@@ -190,7 +199,6 @@ func (p *Policy) CheckParallelCalls(n int) Verdict {
 	v := p.deny("step", "maxToolCalls", "", "")
 	v.Kind = Trim
 	v.Keep = keep
-	v.KeepUnit = UnitCalls
 	v.Remaining = n - keep
 	v.Offset = keep
 	v.Detail = fmt.Sprintf("response requested %d tool calls, max is %d; kept %d, %d dropped", n, limitValue(max), v.Keep, v.Remaining)
@@ -243,7 +251,7 @@ func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 
 // CheckToolResult checks one tool result (a call or a single batch element)
 // against the tool-scope output limit and reports the trim. It never mutates
-// the result; the caller applies the trim with TrimUnits.
+// the result; the caller applies the trim with TrimTokens.
 //
 // Two token caps can bite here: the tool's maxOutputTokens, and a configured
 // trim spec's first N tokens. Both are tokens, so the more aggressive keep
@@ -271,7 +279,6 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict 
 	v := p.deny("tools", "maxOutputTokens", tool, "")
 	v.Kind = Trim
 	v.Keep = keptTokens
-	v.KeepUnit = UnitTokens
 	v.Offset = keptTokens
 	v.Remaining = original - keptTokens
 	v.Detail = fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining", tool, v.Keep, original, v.Remaining)

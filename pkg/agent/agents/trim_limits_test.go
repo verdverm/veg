@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -16,13 +17,81 @@ import (
 func trimSpecPolicy(t *testing.T, first int) *policy.Policy {
 	t.Helper()
 	pol, err := policy.Compile(config.Policy{
-		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.UnitLimits{MaxOutputTokens: intp(500)}}},
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
 		Trim:   config.Trim{Tools: &config.TrimSpec{First: first}},
 	}, policy.Tokenizer())
 	if err != nil {
 		t.Fatal(err)
 	}
 	return pol
+}
+
+// markTruncatedAtLine must compute the resume point from startLine even when
+// startLine arrives as a float64 (the JSON round-trip ADK does), and the note
+// must tell the model where to resume.
+func TestMarkTruncatedAtLineWithFloatStartLine(t *testing.T) {
+	item := map[string]any{"startLine": float64(10), "note": "kept 3 of 20 lines"}
+	markTruncatedAtLine(item, 3)
+	if item["truncatedAtLine"] != 12 {
+		t.Fatalf("truncatedAtLine = %v, want 12 (lines 10..12 kept, resume at 13)", item["truncatedAtLine"])
+	}
+	if note := item["note"].(string); !strings.Contains(note, "startLine 13") {
+		t.Fatalf("note lacks resume hint: %q", note)
+	}
+}
+
+// asInt must handle every JSON number shape that can arrive here.
+func TestAsIntShapes(t *testing.T) {
+	if v, ok := asInt(float64(7)); !ok || v != 7 {
+		t.Fatalf("float64 not read: %v %v", v, ok)
+	}
+	if v, ok := asInt(7); !ok || v != 7 {
+		t.Fatalf("int not read: %v %v", v, ok)
+	}
+	if _, ok := asInt("7"); ok {
+		t.Fatal("string was read as an int")
+	}
+	if _, ok := asInt(nil); ok {
+		t.Fatal("nil was read as an int")
+	}
+}
+
+// markTruncatedAtLine must read startLine from a JSON-decoded item, where
+// every number is a float64. Falling back to start 1 reports the wrong resume
+// line for any continuation read.
+func TestMarkTruncatedAtLineReadsJSONNumbers(t *testing.T) {
+	item := map[string]any{}
+	if err := json.Unmarshal([]byte(`{"startLine": 201, "content": "x"}`), &item); err != nil {
+		t.Fatal(err)
+	}
+	markTruncatedAtLine(item, 200)
+	if got := item["truncatedAtLine"]; got != 400 {
+		t.Fatalf("truncatedAtLine = %v, want 400 (start 201 + kept 200 - 1)", got)
+	}
+}
+
+// A token trim of a read's content still reports where the read resumes: the
+// paging information is about lines kept, not about the trim unit.
+func TestTrimToolResultMarksResumeLine(t *testing.T) {
+	pol := trimSpecPolicy(t, 2)
+	content := strings.Repeat("word ", 80)
+	result := map[string]any{"results": []any{
+		map[string]any{"index": 0, "path": "a.txt", "status": "ok", "startLine": 3, "content": content},
+	}}
+	trimmed := trimToolResult(t.Context(), pol, "fs_read", result)
+	if trimmed == nil {
+		t.Fatal("token trim did not fire")
+	}
+	item := trimmed["results"].([]any)[0].(map[string]any)
+	kept, _ := item["content"].(string)
+	want := 3 + lineCount(kept) - 1
+	if got := item["truncatedAtLine"]; got != want {
+		t.Fatalf("truncatedAtLine = %v, want %d (startLine 3 + %d lines kept - 1)", got, want, lineCount(kept))
+	}
+	note, _ := item["note"].(string)
+	if !strings.Contains(note, "Resume with startLine") {
+		t.Fatalf("note lacks resume hint: %q", note)
+	}
 }
 
 // The per-item aggregate budget must not let one field consume the budget and

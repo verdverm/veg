@@ -11,7 +11,7 @@ import (
 func TestToolLimitConfigRoundTrip(t *testing.T) {
 	max, batch, calls := 10500, 10, 3
 	in := ToolLimitConfig{
-		Limits: UnitLimits{MaxOutputTokens: &max, MaxBatchSize: &batch, MaxToolCalls: &calls},
+		Limits: LimitSet{MaxOutputTokens: &max, MaxBatchSize: &batch, MaxToolCalls: &calls},
 		Rules: map[string]ToolLimitRule{
 			"fs_read": {MaxOutputTokens: &max},
 			"exec":    {MaxBatchSize: &batch},
@@ -60,7 +60,7 @@ func TestToolLimitConfigFlatNameCollision(t *testing.T) {
 
 func TestToolGuidanceConfigRoundTrip(t *testing.T) {
 	in := ToolGuidanceConfig{
-		Guidance: UnitGuidance{MaxOutputTokens: "smaller", MaxBatchSize: "fewer", MaxToolCalls: "stop"},
+		Guidance: GuidanceSet{MaxOutputTokens: "smaller", MaxBatchSize: "fewer", MaxToolCalls: "stop"},
 		Rules:    map[string]ToolGuidanceRule{"fs_read": {MaxOutputTokens: "page it"}},
 	}
 	data, err := json.Marshal(in)

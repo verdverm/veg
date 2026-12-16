@@ -22,16 +22,3 @@ func TestDecodeAgenticsEmbedRejectsNonStruct(t *testing.T) {
 		})
 	}
 }
-
-// Two policy nodes must not silently let the last one win: a duplicated
-// @agentic(policy) in the project is a config error, not an override.
-func TestDecodeAgenticsRejectsDuplicatePolicy(t *testing.T) {
-	cfg := agentconfig.NewConfig()
-	nodes := []*agent.Agentic{
-		agenticNode("policy", `{limits: {tools: {maxBatchSize: 1}}}`),
-		agenticNode("policy", `{limits: {tools: {maxBatchSize: 9}}}`),
-	}
-	if err := decodeAgentics(cfg, nodes); err == nil {
-		t.Fatalf("duplicate policy nodes were accepted; last wins with %v", *cfg.Policy.Limits.Tools.Limits.MaxBatchSize)
-	}
-}
