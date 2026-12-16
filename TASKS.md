@@ -6,8 +6,6 @@ Do not edit or commit this file.
 
 ## Prompt scratch space
 
-...
-
 
 
 ## Current
