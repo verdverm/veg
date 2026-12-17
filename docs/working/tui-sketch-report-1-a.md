@@ -1,11 +1,12 @@
 # A - TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
 
-Companion to `tui-cmd-and-refactor.md` (the task list). Sources inspected directly:
+Companion to `tui-sketch-prompt.md` (the task list). Sources inspected directly:
 `.extern/charm/{bubbletea,bubbles,lipgloss,x,glamour}` (pinned checkouts matching
 the `charm.land/*` versions in `go.mod`: bubbletea v2.2.0, bubbles v2.2.2, lipgloss
 v2.1.1, glamour v2.0.1), `pkg/agent/cmd/tui/*` (the working agent TUI), and the
-existing working docs (`charm-v2-report.md`, `charm-v2-layout-migration-plan.md`,
-`charm-v2-missed-changes.md`, `docs/research/tui-test-validation.md`).
+existing working docs in `docs/refs/charm/` (`lipgloss.md`,
+`tui-test-validation.md`; the older `charm-v2-*.md` working notes are no
+longer in the tree).
 
 ---
 
@@ -143,7 +144,7 @@ the helpers. Program options relevant to tests: `WithContext`, `WithInput`
 wraps this with `Type`, `Send`, `Quit`, `Output`, `FinalOutput`, `FinalModel`,
 and `RequireEqualOutput`. Golden helpers: `golden.RequireEqual` with
 `go test -update`. The four layers and their veg mapping are already specified
-in `docs/research/tui-test-validation.md` (pure model tests → content goldens →
+in `docs/refs/charm/tui-test-validation.md` (pure model tests → content goldens →
 headless program → terminal-byte goldens).
 
 ### 1.7 Examples as pattern library
@@ -324,7 +325,7 @@ codebase has already proven out:
    movable, the *service calls* (`common.Session*`) need an interface seam
    owned by the TUI package.
 7. **Testability shapes the architecture.** The headless strategy in
-   `docs/research/tui-test-validation.md` requires: construction without I/O
+   `docs/refs/charm/tui-test-validation.md` requires: construction without I/O
    (list currently violates this), service seam, no package-global style
    mutation during parallel tests. A refactor that adds these seams pays for
    itself immediately in the test layer.

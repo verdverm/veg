@@ -1,0 +1,24 @@
+veg ▸ agent ▸ sessions ▸ mock-1 ▸ info           info mock-1
+summarymessagesstateusage
+  id mock-1
+  title port the tracer bullet
+  agent coding_assist
+  model glm-5.3
+  environ debian13
+  messages 6
+  updated 03:04
+  cost $0.0421
+
+
+
+
+
+
+
+
+
+
+
+
+
+mock runtime          ctrl+space/ctrl+?/alt+left/alt+right/q

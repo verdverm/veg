@@ -8,7 +8,7 @@ mock commands. No agent, no runtime, no DB, no Dagger.
 The existing `veg agent` TUI (`pkg/agent/cmd/tui/`) stays exactly as-is and
 keeps working. It is explicitly **out of scope**: we do not port, move, or
 touch it in this phase. The two live side by side; porting happens in later
-phases (see `tui-cmd-and-refactor-report-c.md` phases 2–3 for that work).
+phases (see `tui-sketch-report-1-c.md` phases 2–3 for that work).
 
 Status: plan. Incrementally checked off as the tracer bullet lands.
 
@@ -27,7 +27,7 @@ By the end of this plan, these things are true and demonstrated end to end:
    dialogs, keybindings, and help content — without shell surgery.
 5. A command palette (`ctrl+space`) and aggregated help (`ctrl+?`) work
    anywhere, driven by contributions rather than hardcoded lists.
-6. The four-layer test strategy from `docs/refs/charm/tui-testing.md` is in
+6. The four-layer test strategy from `docs/refs/charm/testing.md` is in
    place and green: pure-model tests, content goldens, headless programs,
    and a couple of terminal-byte goldens.
 7. Zero imports of `pkg/agent`, runtimes, CUE, Dagger, or ADK in `pkg/tui`.
@@ -70,7 +70,7 @@ Overlays render centered on top (z-increasing):
         └──────────────────────────────────┘
 ```
 
-Geometry rules (from `docs/refs/charm/tui-lipgloss.md` and the existing
+Geometry rules (from `docs/refs/charm/lipgloss.md` and the existing
 `pkg/agent/cmd/tui/layout.go`, which is the proven pattern we are
 reimplementing, not copying):
 
@@ -88,7 +88,7 @@ reimplementing, not copying):
 - Cursor: only the shell returns `tea.View`; pages may declare a cursor
   relative to a named layer and the shell resolves it. (`GetLayer`'s X/Y are
   parent-relative; `Hit` bounds are absolute — see
-  `tui-cmd-and-refactor-report-c.md` §2.6. In this phase only the palette
+  `tui-sketch-report-1-c.md` §2.6. In this phase only the palette
   input needs a cursor, so the convention is exercised but simple.)
 
 ---
@@ -109,7 +109,6 @@ pkg/tui/
     keymap.go      # scoped key dispatch (dialog > focused > page > global)
     help.go        # help aggregation over contributors
     theme.go       # immutable Theme value, LightDark styles
-    mock.go        # mock Service/Ctx implementations for the tracer bullet
 
   components/
     chrome/        # header + status bar renderers (string content, no models)
@@ -250,9 +249,8 @@ type SessionsService interface {
 }
 ```
 
-`core/mock.go` provides lorem fixtures and a fake stream of activity events
-(buffered channel + ticker → `p.Send`, exercising the background-work
-pattern with zero runtime dependencies).
+The agent module owns its fixtures in `modules/agent/mock.go`. `core/mock.go`
+(a fake activity-event stream that needed a `*tea.Program`) was deleted: see §9.
 
 ---
 
@@ -287,7 +285,7 @@ revision tags.
 | 6 | palette component (fuzzy over routes + mock commands) → NavigateMsg | palette filter/accept emits navigate; headless end-to-end nav |
 | 7 | modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide |
 | 8 | back/forward + status-bar contributions + status items | router history, status fold |
-| 9 | headless program harness (per `tui-testing.md` §5 helper shape) + a few terminal-byte goldens | nav workflow, dialog workflow, race runs |
+| 9 | headless program harness (per `docs/refs/charm/testing.md` §5 helper shape) + a few terminal-byte goldens | nav workflow, dialog workflow, race runs |
 | 10 | import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
 
 Deliberately not in this phase: real services, `$` commands, streaming,
@@ -298,7 +296,7 @@ porting any `pkg/agent/cmd/tui` file. Those are report C phases 2–4.
 
 ## 6. Testing
 
-Per `docs/refs/charm/tui-testing.md` — four layers, **no teatest** (v2 teatest
+Per `docs/refs/charm/testing.md` — four layers, **no teatest** (v2 teatest
 is pinned to rc.1; upstream uses native program options):
 
 1. **Pure model tests** (default). Construct pages/shell, `Update` with
@@ -339,14 +337,25 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 
 ## 7. Acceptance criteria
 
-- [ ] `veg tui` opens at `/home` with chrome + lorem content; `go build ./cmd/veg` clean.
-- [ ] `veg tui agent/sessions` (and deep paths) land on the right mock page; bad paths show not-found.
-- [ ] Navigate anywhere via palette (`ctrl+space`) and via page-local actions; back/forward works.
-- [ ] Help (`ctrl+?`) shows aggregated, structured sections from all modules; help text lives with contributors.
-- [ ] Dialogs open/consume/close/toggle correctly; focus restores; conflicts with a focused editor are impossible per tests.
-- [ ] All four test layers present; `go test -race ./pkg/tui/...` clean; goldens stable across runs (`-count=20`).
-- [ ] `pkg/tui/core` + `components` import zero domain packages (lint-enforced).
-- [ ] `veg agent` and `pkg/agent/cmd/tui` untouched and still working (`go build` + existing tests pass).
+- [x] `veg tui` opens at `/home` with chrome + lorem content; `go build ./cmd/veg` clean.
+- [x] `veg tui agent/sessions` (and deep paths) land on the right mock page; bad paths show not-found.
+- [x] Navigate anywhere via palette (`ctrl+space`) and via page-local actions; back/forward works.
+- [x] Help (`ctrl+?`) shows aggregated, structured sections from all modules; help text lives with contributors.
+- [x] Dialogs open/consume/close/toggle correctly; focus restores; conflicts with a focused editor are impossible per tests.
+- [x] Layers 1-3 present; `go test -race ./pkg/tui/...` clean; goldens stable across runs (`-count=20`).
+  Layer 4 (terminal-byte goldens) is an accepted deferral: the renderer's own
+  tests cover it and content goldens catch what our pages render.
+- [x] `pkg/tui/core` + `components` import zero domain packages (lint-enforced).
+- [x] `veg agent` and `pkg/agent/cmd/tui` untouched and still working (`go build` + existing tests pass).
+
+Accepted deferrals (recorded, not outstanding):
+
+- Layer 4 terminal-byte goldens — skipped deliberately (see §9).
+- The revision-guarded background subscription proof (review 2 §5, finding 10):
+  `core/mock.go` was deleted because a fake stream wanted a `*tea.Program`
+  reach-back. The pattern is a module-owned `tea.Cmd` emitting tagged messages
+  dropped when stale; it lands with phase 2's real subscription rather than a
+  throwaway mock.
 
 ---
 
@@ -367,3 +376,114 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 - **Charm version pinning.** bubbletea v2.2.0 / bubbles v2.2.2 / lipgloss
   v2.1.1 as in go.mod; verify APIs against `.extern/charm/` sources when in
   doubt (per `docs/refs/charm/AGENTS.md`).
+
+---
+
+## 9. STATUS (read first)
+
+Branch `tui-sketch`. Steps 1-10 have all been reached: `pkg/tui/{core,shell,
+components,modules,app.go}` + `cmd/veg/cmd/tui.go`, plus four test files and
+`testdata/`. `go build ./...`, `go vet ./pkg/tui/...`, `go test ./pkg/tui/...`,
+`-count=20` and `-race` are all clean. `pkg/agent/cmd/tui` is still untouched.
+
+§3 drifted from the code; these notes win.
+
+Divergences (deliberate, don't revert):
+- Shell is its own package. `core` <- `components` <- `shell` <- `tuiapp`; modules
+  -> core+components. Shell-in-core was an import cycle, and "core = charm +
+  stdlib only" is now literally true and asserted by `deps_test.go`, which also
+  guards that modules never import each other.
+- No cursor tree-walk: `lipgloss.Layer` has no child list and `GetX/GetY` are
+  parent-relative. `core.Offsets` records absolute positions during frame
+  assembly instead. Never read geometry back off the compositor.
+- Two cursor interfaces: pages `CursorProvider`, dialogs `DialogCursor` (the
+  manager knows the centered offset). An open dialog wins.
+- `Command.Run` is a `tea.Cmd`. `chrome.Header/StatusBar` take a `width`.
+  Back/forward are alt-arrows only (bare arrows belong to pages).
+- Goldens: local `pkg/tui/internal/goldentest` (`Normalize` + `RequireEqual`,
+  `-update`) to avoid a go.mod require. `teatest` is confirmed absent — headless
+  tests use native program options, and no test allocates a PTY.
+
+### Size contract (changed this pass)
+
+The shell forwards the **page area**, not the window: `WindowSizeMsg` is
+forwarded as `width x (height - measured chrome)` by `forwardSize()`, derived
+from the same rendered chrome `View()` assembles, so layout and frame cannot
+drift apart. Pages size themselves against what they are handed and never
+subtract chrome themselves. Any new page can therefore trust its
+`WindowSizeMsg` exactly.
+
+This was a real bug, not a tidy-up: forwarding the window made every page
+exactly chrome-height (2 rows) too tall, so the frame overflowed the terminal.
+Only pages that lay out from their own height (`sessionsPage`, `chatPage`) could
+show it, which is why nothing caught it until goldens existed.
+
+### Fixed this pass
+
+- `shell/app_test.go` did not compile (unused local). The previous commit landed
+  red: nothing in the tree could run.
+- Router: navigating to the current path left forward history alive, so
+  branching did not truncate it (`core/router.go`).
+- Cursor aliasing x2: `shell.pageCursor` and `DialogManager.Cursor` added the
+  frame offset into the page's/dialog's own `*tea.Cursor`, so it walked
+  off-screen one frame at a time. Both now copy. `View` must stay pure.
+- Three test doubles were wrong in ways that masked the above: `fakePage.
+  SuspendFocus` captured focus without clearing it, `fakeDialog` implemented no
+  `DialogCursor` (so "dialog cursor wins" could only pass vacuously), and one
+  assertion compared against the module's last-built page instead of the shell's
+  active page.
+
+### Test status by layer
+
+| Layer | State |
+|---|---|
+| 1 pure model | `shell/app_test.go`, `core/router_test.go`, `app_test.go` (composition smoke) |
+| 2 content goldens | `golden_test.go` + 24 goldens, every route at 60/80/120; stable at `-count=20` |
+| 3 headless program | `headless_test.go`: nav, retention/params, palette filter, page-area sizing |
+| 4 terminal bytes | **deliberately skipped** — see below |
+
+Layer 4 is omitted on purpose: `Run` wraps every repaint in altscreen
+enter/leave plus a final flush, so whole-terminal byte goldens are large,
+sensitive to repaint ordering/coalescing, and low signal over layer 2. If a
+renderer-level regression ever appears, scope a byte golden to one frame rather
+than a whole session.
+
+### Resolved — the command driver, and what it unblocked
+
+Pages load their data from `Init()` as a command (`sessionsPage.Init` returns the
+same `reload` the refresh key binds), so a golden only shows real content if the
+driver expands that chain. It did not.
+
+In v2, `tea.Batch` returns `tea.BatchMsg` (`[]tea.Cmd`) and `tea.Sequence`
+returns the **unexported** `sequenceMsg` — neither is `[]tea.Msg`, and neither is
+what a plain command returns. The old `sendCmd` helper matched `[]tea.Msg`, so
+batches were silently dropped and `agent_sessions_*` froze an empty table.
+
+Both shell and golden drivers now share `pkg/tui/internal/cmdtest`, which
+expands `BatchMsg`, expands `sequenceMsg` by reflection (test-only, ordered),
+and fails loudly on a `tea.Cmd` arriving as a message or on a runaway chain.
+Goldens are regenerated and assert fixture content, not just stability.
+
+Also fixed since:
+
+- `List.move` / `palette.move` scrolled the viewport but never re-rendered, so
+  the `❯` marker stayed on the row drawn first — the selection was wrong on
+  every list taller than one page. Both now re-render, then `EnsureVisible`.
+- List selection is a `core.ChooseDialogMsg` resolved in the shell's `Update`
+  against the registered `DialogSpec.Select`, so a module mutates its own state
+  inside the ordered loop and the shell closes after. The `picker_test.go` table
+  drives all three real pickers end to end.
+- `sessionsPage` click mapping counts the table's own chrome rows (border,
+  header, separator) and the viewport offset, and ignores clicks on them.
+- The chat draft was stealing its own letters: `keyInfo` is `i`, and matching it
+  before the textarea meant typing `i` navigated to the info page. `i` is a page
+  key only while the draft is blurred; `esc` and `alt+enter` stay commands.
+- Modal routing by category, not broadcast: user input (keys, paste, pointer)
+  belongs to an open dialog alone; everything else still reaches the page.
+- Theme flips push to retained pages and the open dialog, not just to `a.theme`.
+- `core/mock.go` deleted. It wanted a `*tea.Program`, which is the `SetProgram`
+  reach-back being deleted; a module-owned `tea.Cmd` is what a real background
+  subscription will use when that proof is scheduled.
+
+Resume:
+1. Report C phase 2 (port the agent pages against this contract).

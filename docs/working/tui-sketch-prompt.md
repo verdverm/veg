@@ -22,5 +22,5 @@ I want to also maintain the ability to move around the TUI without disrupting ba
 
 I also want to introduce tests as we start from minimal and build our way up. Let's not move things to begin with.
 Let's get a "tracer bullet" in place so we can iterate in a way you can do a better job validating.
-There are initial ideas in ./docs/research/tui-test-validation.md
+There are initial ideas in ./docs/refs/charm/tui-test-validation.md
 
