@@ -7,9 +7,7 @@ Reviewed `main...HEAD` at commit `37bc832` (`test(tui): content goldens and head
 - `docs/working/tui-sketch-plan-1.md`
 - `docs/working/tui-sketch-report-1-b.md`
 - `docs/working/tui-sketch-report-1-c.md`
-- `docs/working/charm-v2-report.md`
-- `docs/working/charm-v2-layout-migration-plan.md`
-- `docs/working/charm-v2-missed-changes.md`
+- `docs/refs/charm/` (the older `charm-v2-*.md` working notes named here are no longer in the tree)
 - Pinned Bubble Tea, Bubbles, and Lip Gloss sources under `.extern/charm/`
 
 The branch is a strong architectural start and follows the recommended shell/core/components/modules split closely. It makes particularly good use of Charm v2's declarative views, compositor, hit testing, commands, and component sizing APIs.
@@ -115,7 +113,7 @@ An open dialog only causes keys and hit messages to take special paths. Every ot
 
 This creates several problems:
 
-- `tea.PasteMsg` can reach a background page while a modal dialog is open, contrary to the explicit paste requirement in `charm-v2-layout-migration-plan.md` §6 and `charm-v2-missed-changes.md` §2.
+- `tea.PasteMsg` can reach a background page while a modal dialog is open, contrary to the explicit paste requirement in the (since removed) `charm-v2-layout-migration-plan.md` §6 and `charm-v2-missed-changes.md` §2.
 - A dialog and page can both react to the same component command result.
 - Cursor blink messages continue to drive the background textarea while a dialog owns the cursor.
 - Future asynchronous module messages can mutate hidden page state without an explicit routing policy.

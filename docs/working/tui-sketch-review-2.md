@@ -125,10 +125,10 @@ followed up. Against this tree:
 |---|---|---|
 | 1 | Drivers drop BatchMsg/sequenceMsg, goldens freeze empty pages | **Fixed** — `internal/cmdtest` shared; goldens assert fixture content before comparing |
 | 2 | Choosing a list item neither applies nor closes | **Fixed** — `ChooseDialogMsg` resolved in shell `Update` against `DialogSpec.Select`; `picker_test.go` covers all three pickers |
-| 3 | Non-key messages bypass modal isolation (paste leaks) | **Mostly fixed** — `IsUserInput` covers KeyPress/Paste/PasteEnd/Mouse/LayerHit; **still misses `tea.PasteStartMsg`** (and `KeyReleaseMsg`), see §4.2 |
-| 4 | Light/dark changes don't reach retained pages/dialogs | **Partially fixed** — push reaches retained pages and an open dialog, but **pages constructed after a flip still get the startup theme**, see §4.1 |
+| 3 | Non-key messages bypass modal isolation (paste leaks) | **Fixed** — `IsUserInput` covers KeyPress, KeyRelease, all three Paste messages, Mouse, LayerHit (was missing `PasteStartMsg`/`KeyReleaseMsg`, see §4.3) |
+| 4 | Light/dark changes don't reach retained pages/dialogs | **Fixed** — push reaches retained pages, an open dialog, and (via `Router.SetTheme`) pages built after the flip (was stale, see §4.1) |
 | 5 | Module selection state mutated inside an async command | **Fixed** — `Select` runs in shell `Update` |
-| 6 | `View` is not side-effect free | **Partial** — pages are clean; `DialogManager.Layer` still calls `SetSize` from `View` on frame change, see §4.3 |
+| 6 | `View` is not side-effect free | **Fixed** — pages are clean; dialog sizing moved out of `Layer` into `WindowSizeMsg` (see §4.4) |
 | 7 | Palette/list scrolling don't keep selection visible | **Fixed** — both re-render then `EnsureVisible`; both packages now have tests |
 | 8 | Sessions mouse selection ignores header/borders | **Fixed** — `tableHeaderRows` reads the table's border flags; `sessions_click_test.go` |
 | 9 | Real components untested for cursor | **Fixed as a contract** — `chat_cursor_test.go` pins virtual cursors |
@@ -141,6 +141,17 @@ aliasing in `pageCursor` and `DialogManager.Cursor`, page-area forwarding.
 ---
 
 ## 4. Open defects found in this pass
+
+> **Status: all four resolved.** 4.1 (`Router.SetTheme` + a push to every newly
+> built page), 4.2 (`text`/`dim` through `LightDark`), 4.3 (`IsUserInput` adds
+> `PasteStartMsg`/`KeyReleaseMsg`), 4.4 (`DialogManager.SetSize` called from
+> `WindowSizeMsg`, `Layer` read-only). The smaller notes in 4.5 are done too:
+> `chrome_test.go`, a fresh `KeyBindings` slice, construction-time help
+> documented on `App`. Tests: `core/theme_test.go` (mode colors, router
+> `SetTheme`, `IsUserInput` set), `shell/shell_contract_test.go`
+> (`TestModalDialogConsumesPasteStartAndKeyRelease`,
+> `TestViewDoesNotSizeTheDialog`,
+> `TestPageBuiltAfterAThemeFlipGetsTheCurrentTheme`).
 
 ### 4.1 A page constructed after a theme flip gets the startup theme (new, real)
 
@@ -240,9 +251,14 @@ and §9 define what they cover and what is deliberately excluded.
 
 ---
 
-## 6. Doc rot still outstanding
+## 6. Doc rot (fixed)
 
-Commit `db7cee4` fixed the renamed working-doc references, but these remain:
+Commit `db7cee4` fixed the renamed working-doc references. The rest were fixed
+in this pass: plan/prompt/AGENTS now point at
+`docs/refs/charm/{testing,lipgloss,tui-test-validation}.md`, the AGENTS table
+of contents drops the two nonexistent docs, reports A and B mark the
+`charm-v2-*.md` notes as no longer in the tree, review-1 does the same for its
+sources and its paste citation, and plan §9 already names branch `tui-sketch`.
 
 | Referenced | Actual |
 |---|---|
@@ -252,10 +268,9 @@ Commit `db7cee4` fixed the renamed working-doc references, but these remain:
 | `docs/working/charm-v2-*.md`, `hof-port-report.md` (review-1, report B, AGENTS.md) | do not exist |
 | `TASKS.md` → `docs/working/tui-cmd-and-refactor*.md` | now `tui-sketch-*.md` (TASKS.md is user-owned; do not edit) |
 
-Also content-stale: plan §9 still names branch `tui-refactor-b-1`; it is
-`tui-sketch`. `tui-test-validation.md` is the pre-refactor research doc — its
-§6/§7 coverage tables target the old `pkg/agent/cmd/tui` tree; its §2 program
-options and §5 harness shape remain accurate.
+Still content-stale: `tui-test-validation.md` is the pre-refactor research doc
+— its §6/§7 coverage tables target the old `pkg/agent/cmd/tui` tree; its §2
+program options and §5 harness shape remain accurate.
 
 ---
 

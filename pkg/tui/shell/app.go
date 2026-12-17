@@ -26,7 +26,10 @@ type App struct {
 	theme   core.Theme
 	globals core.GlobalBindings
 
-	// module contributions, folded once at construction
+	// module contributions, folded once at construction. Help is folded here,
+	// not at open time, so a module must contribute its help sections before New
+	// (which is the contract: every module is registered at construction). A
+	// contribution added later would be missed.
 	modules     []core.Module
 	dialogSpecs []core.DialogSpec
 	commands    []core.Command
@@ -176,6 +179,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// would leave everything downstream rendering the startup theme. The
 		// push goes to every consumer that exists right now, including pages
 		// nobody is looking at — a retained page is one alt+left away.
+		a.router.SetTheme(a.theme)
 		a.dialogs.SetTheme(a.theme)
 		a.forwardTheme()
 		return a, nil
@@ -183,6 +187,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		a.width = msg.Width
 		a.height = msg.Height
+		// The overlay is sized here rather than during View: SetSize rebuilds
+		// the dialog's content, and a View that mutates is not repeatable.
+		a.dialogs.SetSize(a.width, a.height)
 		// A page is nested inside chrome, so the area it may draw in is smaller
 		// than the window. Forwarding the full window height makes every page
 		// exactly chrome-height too tall, and pages that lay out against their
@@ -538,9 +545,8 @@ func (a *App) View() tea.View {
 	root := lipgloss.NewLayer("")
 	root.AddLayers(headerLayer, statusLayer, container)
 
-	// Measured before the frame is composed: a dialog rebuilds its content when
-	// sized, so the manager caches that against the frame and only repeats it
-	// when the frame changes.
+	// Read-only: the manager was sized in Update, so Layer only measures the
+	// dialog's current content and centers it.
 	overlay := a.dialogs.Layer(a.width, a.height)
 
 	view := tea.NewView("")
