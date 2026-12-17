@@ -1,12 +1,12 @@
-# Branch review: `tui-refactor-b-1`
+# Branch review: `tui-sketch`
 
 ## Scope and verdict
 
 Reviewed `main...HEAD` at commit `37bc832` (`test(tui): content goldens and headless programs (plan layers 2-3)`), the new `pkg/tui` implementation and tests, and the related architecture and Charm documents:
 
-- `docs/working/tui-cmd-and-refactor-plan-1-tracerbullet.md`
-- `docs/working/tui-cmd-and-refactor-report-b.md`
-- `docs/working/tui-cmd-and-refactor-report-c.md`
+- `docs/working/tui-sketch-plan-1.md`
+- `docs/working/tui-sketch-report-1-b.md`
+- `docs/working/tui-sketch-report-1-c.md`
 - `docs/working/charm-v2-report.md`
 - `docs/working/charm-v2-layout-migration-plan.md`
 - `docs/working/charm-v2-missed-changes.md`
@@ -215,7 +215,7 @@ Locations:
 
 - `pkg/tui/core/mock.go`
 - `pkg/tui/app.go`
-- `docs/working/tui-cmd-and-refactor-plan-1-tracerbullet.md` §3.7, §6, and §9
+- `docs/working/tui-sketch-plan-1.md` §3.7, §6, and §9
 
 `MockEventSource` is unused. No page subscribes, receives revision-tagged events, drops stale revisions, or shuts down a producer through application lifecycle handling. The plan's status explicitly calls this file dead code.
 
