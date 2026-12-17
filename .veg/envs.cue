@@ -47,6 +47,15 @@ ctr: {
 			env.Dir & {path: "/work/.extern/gmd", source: root.src.extern.gmd},
 			env.Dir & {path: "/work/.extern/opencode", source: root.src.extern.oc},
 			env.Dir & {path: "/work/.extern/pi", source: root.src.extern.pi},
+			// lean nested
+			env.Dir & {path: "/work/.extern/lean/lean4", source: root.src.extern.lean.lean4},
+			env.Dir & {path: "/work/.extern/lean/manual", source: root.src.extern.lean.manual},
+			env.Dir & {path: "/work/.extern/lean/book", source: root.src.extern.lean.book},
+			env.Dir & {path: "/work/.extern/lean/skills", source: root.src.extern.lean.skills},
+			env.Dir & {path: "/work/.extern/lean/cslib", source: root.src.extern.lean.cslib},
+			env.Dir & {path: "/work/.extern/lean/aesop", source: root.src.extern.lean.aesop},
+			env.Dir & {path: "/work/.extern/lean/batteries", source: root.src.extern.lean.batteries},
+			// charm nested
 			env.Dir & {path: "/work/.extern/charm/bubble-ssh", source: root.src.extern.charm.bubble_ssh},
 			env.Dir & {path: "/work/.extern/charm/bubble-table", source: root.src.extern.charm.bubble_table},
 			env.Dir & {path: "/work/.extern/charm/bubbles", source: root.src.extern.charm.bubbles},
