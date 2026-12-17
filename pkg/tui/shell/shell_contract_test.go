@@ -57,6 +57,39 @@ func TestPasteReachesThePageWhenNoDialogIsOpen(t *testing.T) {
 	}
 }
 
+// A bracketed paste is the full Start/Paste/End triple and key releases are
+// terminal input too. Both used to fall through the modal category test and
+// reach the page under an open dialog.
+func TestModalDialogConsumesPasteStartAndKeyRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+	}{
+		{name: "paste start", msg: tea.PasteStartMsg{}},
+		{name: "key release", msg: tea.KeyReleaseMsg{Code: 'a'}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, dlg := dialogSpec("pick", "p", nil)
+			mod := (&fakeModule{name: "m"}).
+				addPage(patternHome, "home", nil).
+				addDialogSpec(spec)
+
+			app := newTestApp(t, patternHome, mod)
+			page := mod.page(t, patternHome)
+
+			send(t, app, keyP(t))
+			send(t, app, tc.msg)
+
+			if dlg.pasteCount != 1 {
+				t.Errorf("dialog saw %d terminal-input messages, want 1", dlg.pasteCount)
+			}
+			if page.pasteCount != 0 {
+				t.Errorf("terminal input reached the page under a modal dialog: %d", page.pasteCount)
+			}
+		})
+	}
+}
+
 // The other half of the routing policy: a page's own async result still reaches
 // the page while a dialog is open. A picker left open must not stall a load that
 // happens to land underneath it — and the dialog has no business seeing it.
@@ -240,6 +273,56 @@ func cursorPos(c *tea.Cursor) [2]int {
 		return [2]int{-1, -1}
 	}
 	return [2]int{c.X, c.Y}
+}
+
+// View renders; it must not size anything. A dialog sized during View is a
+// dialog that rebuilds content on every frame, which is what makes View a
+// mutation.
+func TestViewDoesNotSizeTheDialog(t *testing.T) {
+	spec, dlg := dialogSpec("pick", "p", nil)
+	mod := (&fakeModule{name: "m"}).
+		addPage(patternHome, "home", nil).
+		addDialogSpec(spec)
+
+	app := newTestApp(t, patternHome, mod)
+	send(t, app, keyP(t))
+
+	before := dlg.setSizeCount
+	for range 5 {
+		app.View()
+	}
+	if dlg.setSizeCount != before {
+		t.Errorf("View sized the dialog %d times; sizing belongs to Update", dlg.setSizeCount-before)
+	}
+}
+
+// A page first visited after a theme flip used to be built with the theme the
+// router captured in New (always the startup dark one). Pages are constructed
+// lazily, so the router's context has to follow the flip too.
+func TestPageBuiltAfterAThemeFlipGetsTheCurrentTheme(t *testing.T) {
+	mod := (&fakeModule{name: "m"}).
+		addPage(patternHome, "home", nil).
+		addPage(patternRecords, "records", nil)
+
+	app := newTestApp(t, patternHome, mod)
+	send(t, app, tea.BackgroundColorMsg{Color: color.White})
+	if app.ActiveTheme().IsDark() {
+		t.Fatal("shell theme did not follow the reported light background")
+	}
+
+	// records has never been built yet.
+	send(t, app, core.NavigateMsg{Path: patternRecords})
+	if mod.page(t, patternRecords).theme.IsDark() {
+		t.Error("a page built after a light flip still has the startup dark theme")
+	}
+
+	// The not-found page is built the same lazy way, so a bad path after a flip
+	// has to pick up the current theme rather than the router's startup value.
+	send(t, app, core.NavigateMsg{Path: "no/such/route"})
+	content := goldentest.Normalize(app.View().Content)
+	if !strings.Contains(content, "no route matches") {
+		t.Fatalf("not-found page did not render:\n%s", content)
+	}
 }
 
 // Resizing between renders is the case a cached overlay layout must not get

@@ -78,10 +78,11 @@ type DialogManager struct {
 	active       Dialog
 	restoreFocus func()
 
-	// layout is the frame the overlay was last measured against. It is
-	// recomputed lazily and only when the frame changes, so View stays read-only
-	// (see Layer). 0 means "not measured yet".
-	layoutW, layoutH int
+	// width and height are the frame the overlay is laid out in. They are set
+	// from the WindowSizeMsg path, never from View: sizing a dialog rebuilds its
+	// content, so doing it during render would make View a mutation. 0 means no
+	// frame is known yet.
+	width, height int
 }
 
 func (d *DialogManager) Open(spec DialogSpec, t Theme, restoreFocus func()) {
@@ -91,8 +92,10 @@ func (d *DialogManager) Open(spec DialogSpec, t Theme, restoreFocus func()) {
 	specCopy := spec
 	d.spec = &specCopy
 	d.active = spec.New(t)
+	if d.width > 0 || d.height > 0 {
+		d.active.SetSize(d.width, d.height)
+	}
 	d.restoreFocus = restoreFocus
-	d.layoutW, d.layoutH = 0, 0
 }
 
 func (d *DialogManager) Close() {
@@ -101,11 +104,19 @@ func (d *DialogManager) Close() {
 	}
 	d.active = nil
 	d.spec = nil
-	d.layoutW, d.layoutH = 0, 0
 	restore := d.restoreFocus
 	d.restoreFocus = nil
 	if restore != nil {
 		restore()
+	}
+}
+
+// SetSize records the frame and sizes the open dialog, so resizing a terminal
+// with a dialog up reaches it through Update rather than through the next View.
+func (d *DialogManager) SetSize(width, height int) {
+	d.width, d.height = width, height
+	if d.active != nil {
+		d.active.SetSize(width, height)
 	}
 }
 
@@ -120,15 +131,14 @@ func (d *DialogManager) ID() string {
 
 // SetTheme pushes a theme to the open dialog, if it accepts one. Called from
 // the shell's Update on a background-color report, so an already-open dialog
-// re-derives its styles instead of keeping the theme it was built with.
+// re-derives its styles instead of keeping the theme it was built with. The
+// dialog re-lays itself out from the size it was already given.
 func (d *DialogManager) SetTheme(t Theme) {
 	if d.active == nil {
 		return
 	}
 	if r, ok := d.active.(ThemeReceiver); ok {
 		r.SetTheme(t)
-		// Styles changed, so so does the content: force a re-measure.
-		d.layoutW, d.layoutH = 0, 0
 	}
 }
 
@@ -150,17 +160,12 @@ func (d *DialogManager) Update(msg tea.Msg) tea.Cmd {
 // overlay always has an ID so it is hittable, which is what lets the shell
 // clear every other layer's ID while a dialog is open.
 //
-// It is called from View, so it does not touch model state. The exception is
-// the dialog's own sizing, which is cached on a frame change and skipped
-// otherwise: a dialog rebuilds its content when sized, and sizing it on every
-// frame would make rendering a mutation.
+// It is called from View, so it is strictly read-only: sizing happens on the
+// WindowSizeMsg and Open paths (SetSize), and this only measures what the
+// dialog renders at the size it already holds.
 func (d *DialogManager) Layer(width, height int) *lipgloss.Layer {
 	if d.active == nil {
 		return nil
-	}
-	if width != d.layoutW || height != d.layoutH {
-		d.active.SetSize(width, height)
-		d.layoutW, d.layoutH = width, height
 	}
 
 	content := d.active.View()

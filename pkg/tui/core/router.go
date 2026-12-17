@@ -97,6 +97,12 @@ func (r *Router) reresolve() (Page, bool) {
 	return r.page(route), true
 }
 
+// SetTheme updates the construction context for pages not built yet. Retained
+// pages are reached separately (Pages + SetTheme), so a page first visited after
+// a light/dark flip builds with the theme the terminal last reported rather
+// than the one the router captured in New.
+func (r *Router) SetTheme(t Theme) { r.ctx.Theme = t }
+
 // page returns the retained page for a route, building it once.
 func (r *Router) page(route Route) Page {
 	key := r.table.PageKey(route)
@@ -112,6 +118,12 @@ func (r *Router) page(route Route) Page {
 		params[k] = v
 	}
 	p := factory(r.ctx, params)
+	// The factory got the theme through PageCtx, but a page that ignores its
+	// context would still build with its own default. Pushing here makes every
+	// new instance render with the current theme, uniformly with the flip push.
+	if recv, ok := p.(ThemeReceiver); ok {
+		recv.SetTheme(r.ctx.Theme)
+	}
 	r.pages[key] = p
 	return p
 }

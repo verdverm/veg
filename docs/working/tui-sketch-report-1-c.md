@@ -579,7 +579,7 @@ Each step leaves a runnable TUI and adds tests before the next move.
 
 ## 8. Validation strategy
 
-Use the four-level approach in `docs/research/tui-test-validation.md`; the
+Use the four-level approach in `docs/refs/charm/tui-test-validation.md`; the
 pinned Bubble Tea sources support it. Do not add `teatest`.
 
 Highest-value contract tests:
