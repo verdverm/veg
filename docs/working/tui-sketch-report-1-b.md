@@ -8,10 +8,9 @@ Answers four questions for `docs/working/tui-sketch-prompt.md`:
 4. What are 2-3 architecture options, with pros/cons?
 
 Sources: `.extern/charm/{bubbletea,bubbles,lipgloss,glamour,x}` at the pinned
-versions, `go.mod`, `pkg/agent/cmd/tui/`, `docs/working/charm-v2-report.md`,
-`docs/working/charm-v2-missed-changes.md`,
-`docs/working/charm-v2-layout-mouse-gap.md`, and
-`docs/research/tui-test-validation.md`.
+versions, `go.mod`, `pkg/agent/cmd/tui/`, the `docs/refs/charm/` references
+(`lipgloss.md`, `tui-test-validation.md`, …). The older
+`docs/working/charm-v2-*.md` notes are no longer in the tree.
 
 Pinned versions: Bubble Tea v2.2.0, Bubbles v2.2.2, Lip Gloss v2.1.1, Glamour
 v2.0.1, Ultraviolet `v0.0.0-20261008173134` (indirect).
@@ -91,7 +90,8 @@ Pair that with `View.OnMouse`, which runs against the **last rendered frame**
 with the layer ID.
 
 This is the single most important architectural fact. veg's own
-`charm-v2-layout-mouse-gap.md` calls out that the v2 port kept v1
+`charm-v2-layout-mouse-gap.md` (since removed from the tree) called out that the
+v2 port kept v1
 string-concatenation layout and bolted mouse on with hand-derived row offsets.
 That interim code (`mouse.go`) has since been replaced — `layout.go` now defines
 `LayerHitMsg{ID, Mouse, RelX, RelY}` plus `layerProvider`/`mouseHandler`
@@ -190,7 +190,7 @@ color-profile options were removed).
 | `x/pony` | README says *"EXPERIMENTAL… primarily AI-generated"* | Watch only. Declarative XML markup with `vstack`/`box`/flex-grow/absolute positioning/layering/slots, type-safe templates, Bubble Tea integration. Closest upstream thing to the React instinct, far from production-grade |
 | `x/mosaic` | terminal images | No |
 | `x/vcr` | HTTP record/replay | Only for agent-upstream fixture tests |
-| `huh` v2 | exists | Deferred (forms). `charm-v2-report.md` already defers it |
+| `huh` v2 | exists | Deferred (forms). The earlier v2 report already deferred it |
 
 Upstream's own testing convention (per `tui-test-validation.md`) is direct
 `Update` + content goldens, not program-driving.

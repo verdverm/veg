@@ -92,7 +92,7 @@ func (p *fakePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.height = msg.Height
 	case tea.KeyPressMsg:
 		p.keysSeen = append(p.keysSeen, msg.String())
-	case tea.PasteMsg, tea.PasteEndMsg:
+	case tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg, tea.KeyReleaseMsg:
 		p.pasteCount++
 	default:
 		p.otherCount++
@@ -204,6 +204,10 @@ type fakeDialog struct {
 	keysSeen []string
 	cursor   *tea.Cursor
 
+	// setSizeCount records how many times the dialog was sized, so a test can
+	// assert that sizing happens in Update rather than during View.
+	setSizeCount int
+
 	// pasteCount and otherCount record what reached the dialog, so a test can
 	// assert what a modal owns and what it must not be handed.
 	pasteCount int
@@ -226,7 +230,7 @@ func (d *fakeDialog) Update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
 		d.keysSeen = append(d.keysSeen, msg.String())
-	case tea.PasteMsg, tea.PasteEndMsg:
+	case tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg, tea.KeyReleaseMsg:
 		d.pasteCount++
 		_ = msg
 	}
@@ -246,7 +250,10 @@ func (d *fakeDialog) View() string {
 	}, "\n")
 }
 
-func (d *fakeDialog) SetSize(width, height int) { d.width, d.height = width, height }
+func (d *fakeDialog) SetSize(width, height int) {
+	d.width, d.height = width, height
+	d.setSizeCount++
+}
 
 // DialogCursor reports a position relative to the dialog's own content, which
 // the manager turns into a screen position by adding the centered offset.

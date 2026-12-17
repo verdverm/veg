@@ -29,8 +29,11 @@ type Theme struct {
 func NewTheme(isDark bool) Theme {
 	ld := lipgloss.LightDark(isDark)
 
-	text := lipgloss.Color("#F2F0FF")
-	dim := lipgloss.Color("#8A88A0")
+	// Every color goes through LightDark, text and dim included: Text() is most
+	// content, and Dim() is help keys, hints, and the status bar, so hardcoding
+	// them rendered near-white on white in a light terminal.
+	text := ld(lipgloss.Color("#F2F0FF"), lipgloss.Color("#1E1D28"))
+	dim := ld(lipgloss.Color("#8A88A0"), lipgloss.Color("#6B6980"))
 	accent := ld(lipgloss.Color("#A77EF8"), lipgloss.Color("#7D56F4"))
 	border := ld(lipgloss.Color("#3C3A50"), lipgloss.Color("#B9B6D4"))
 	selected := ld(lipgloss.Color("#874BFD"), lipgloss.Color("#5B2FD6"))

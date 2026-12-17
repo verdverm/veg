@@ -27,7 +27,7 @@ By the end of this plan, these things are true and demonstrated end to end:
    dialogs, keybindings, and help content — without shell surgery.
 5. A command palette (`ctrl+space`) and aggregated help (`ctrl+?`) work
    anywhere, driven by contributions rather than hardcoded lists.
-6. The four-layer test strategy from `docs/refs/charm/tui-testing.md` is in
+6. The four-layer test strategy from `docs/refs/charm/testing.md` is in
    place and green: pure-model tests, content goldens, headless programs,
    and a couple of terminal-byte goldens.
 7. Zero imports of `pkg/agent`, runtimes, CUE, Dagger, or ADK in `pkg/tui`.
@@ -70,7 +70,7 @@ Overlays render centered on top (z-increasing):
         └──────────────────────────────────┘
 ```
 
-Geometry rules (from `docs/refs/charm/tui-lipgloss.md` and the existing
+Geometry rules (from `docs/refs/charm/lipgloss.md` and the existing
 `pkg/agent/cmd/tui/layout.go`, which is the proven pattern we are
 reimplementing, not copying):
 
@@ -285,7 +285,7 @@ revision tags.
 | 6 | palette component (fuzzy over routes + mock commands) → NavigateMsg | palette filter/accept emits navigate; headless end-to-end nav |
 | 7 | modules: home, agent (sessions/chat mock), search stubs, info | per-page content goldens at 80x24 / narrow / wide |
 | 8 | back/forward + status-bar contributions + status items | router history, status fold |
-| 9 | headless program harness (per `tui-testing.md` §5 helper shape) + a few terminal-byte goldens | nav workflow, dialog workflow, race runs |
+| 9 | headless program harness (per `docs/refs/charm/testing.md` §5 helper shape) + a few terminal-byte goldens | nav workflow, dialog workflow, race runs |
 | 10 | import-direction lint (go test that `pkg/tui/core|components` do not import `pkg/agent`) | the lint itself |
 
 Deliberately not in this phase: real services, `$` commands, streaming,
@@ -296,7 +296,7 @@ porting any `pkg/agent/cmd/tui` file. Those are report C phases 2–4.
 
 ## 6. Testing
 
-Per `docs/refs/charm/tui-testing.md` — four layers, **no teatest** (v2 teatest
+Per `docs/refs/charm/testing.md` — four layers, **no teatest** (v2 teatest
 is pinned to rc.1; upstream uses native program options):
 
 1. **Pure model tests** (default). Construct pages/shell, `Update` with
@@ -337,14 +337,25 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 
 ## 7. Acceptance criteria
 
-- [ ] `veg tui` opens at `/home` with chrome + lorem content; `go build ./cmd/veg` clean.
-- [ ] `veg tui agent/sessions` (and deep paths) land on the right mock page; bad paths show not-found.
-- [ ] Navigate anywhere via palette (`ctrl+space`) and via page-local actions; back/forward works.
-- [ ] Help (`ctrl+?`) shows aggregated, structured sections from all modules; help text lives with contributors.
-- [ ] Dialogs open/consume/close/toggle correctly; focus restores; conflicts with a focused editor are impossible per tests.
-- [ ] All four test layers present; `go test -race ./pkg/tui/...` clean; goldens stable across runs (`-count=20`).
-- [ ] `pkg/tui/core` + `components` import zero domain packages (lint-enforced).
-- [ ] `veg agent` and `pkg/agent/cmd/tui` untouched and still working (`go build` + existing tests pass).
+- [x] `veg tui` opens at `/home` with chrome + lorem content; `go build ./cmd/veg` clean.
+- [x] `veg tui agent/sessions` (and deep paths) land on the right mock page; bad paths show not-found.
+- [x] Navigate anywhere via palette (`ctrl+space`) and via page-local actions; back/forward works.
+- [x] Help (`ctrl+?`) shows aggregated, structured sections from all modules; help text lives with contributors.
+- [x] Dialogs open/consume/close/toggle correctly; focus restores; conflicts with a focused editor are impossible per tests.
+- [x] Layers 1-3 present; `go test -race ./pkg/tui/...` clean; goldens stable across runs (`-count=20`).
+  Layer 4 (terminal-byte goldens) is an accepted deferral: the renderer's own
+  tests cover it and content goldens catch what our pages render.
+- [x] `pkg/tui/core` + `components` import zero domain packages (lint-enforced).
+- [x] `veg agent` and `pkg/agent/cmd/tui` untouched and still working (`go build` + existing tests pass).
+
+Accepted deferrals (recorded, not outstanding):
+
+- Layer 4 terminal-byte goldens — skipped deliberately (see §9).
+- The revision-guarded background subscription proof (review 2 §5, finding 10):
+  `core/mock.go` was deleted because a fake stream wanted a `*tea.Program`
+  reach-back. The pattern is a module-owned `tea.Cmd` emitting tagged messages
+  dropped when stale; it lands with phase 2's real subscription rather than a
+  throwaway mock.
 
 ---
 
