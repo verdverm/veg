@@ -33,6 +33,16 @@ src: {
 		gmd:    env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main", depth: -1}
 		oc:     env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev", depth: -1, includeTags: true}
 		pi:     env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main", depth: -1, includeTags: true}
+		lean:   {
+			lean4: env.#GitRepo & {url: "https://github.com/leanprover/lean4", ref: "master", depth: -1, includeTags: true}
+			manual: env.#GitRepo & {url: "https://github.com/leanprover/reference-manual", ref: "main", depth: -1, includeTags: true}
+			cslib: env.#GitRepo & {url: "https://github.com/leanprover/cslib", ref: "main", depth: -1, includeTags: true}
+			book: env.#GitRepo & {url: "https://github.com/leanprover/theorem_proving_in_lean4", ref: "master", depth: -1, includeTags: true}
+			skills: env.#GitRepo & {url: "https://github.com/leanprover/skills", ref: "main", depth: -1, includeTags: true}
+			aesop: env.#GitRepo & {url: "https://github.com/leanprover-community/aesop", ref: "master", depth: -1, includeTags: true}
+			batteries: env.#GitRepo & {url: "https://github.com/leanprover-community/batteries", ref: "main", depth: -1, includeTags: true}
+
+		}		
 		charm: {
 			bubble_ssh:   env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main", depth: -1, includeTags: true}
 			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: -1, includeTags: true}

@@ -17,7 +17,8 @@ API and configuration questions are answered by reading them directly.
 
 | Path | Contents |
 |---|---|
-| `.extern/lean-reference-manual/Manual/` | The Language Reference, one Lean file per section |
+| `.extern/lean/lean4/` | The Language Source from GitHub |
+| `.extern/lean/manual/` | The Language Reference from GitHub |
 | `/opt/lean/lean-4.37.0/src/lean/Init`, `Std` | The standard library |
 | `/opt/lean/lean-4.37.0/src/lean/Lake` | Lake's own source |
 | `/opt/lean/lean-4.37.0/bin/` | `lean`, `lake`, `leanchecker`, `leanc`, `clang`, `comparator`, `leanexport` |
