@@ -2,3 +2,6 @@
 .veg/data/
 .extern/*/
 bins/
+
+# Lean build outputs
+.lake/
