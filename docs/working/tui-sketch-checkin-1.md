@@ -21,7 +21,7 @@ insertions, 69 tracked files under `pkg/tui/` and 24 golden files.
 | `3fad5d9` | fix: param routes, View purity, palette fit; shell pure-model tests |
 | `c979cc4` | fix: forward the page area, stop mutating declared cursors |
 | `9efae87` | test: content goldens and headless programs (plan layers 2-3) |
-| `7135e84` | review: assess TUI tracer bullet branch (adds `review-tui-refactor-b-1.md`) |
+| `7135e84` | review: assess TUI tracer bullet branch (adds `tui-sketch-review-1.md`) |
 | `0ce913c` | checkpoint: agent filled its context window |
 | `2cf83a6` | fix: list/palette selection visible, chat draft owns its keys |
 | `a90f2b2` | (human) move the review doc into `docs/working/` |
@@ -35,7 +35,7 @@ tree. That is why the review is one revision stale.
 
 ## 2. The review is one revision behind
 
-`docs/working/review-tui-refactor-b-1.md` assessed `main...HEAD` at `37bc832`.
+`docs/working/tui-sketch-review-1.md` assessed `main...HEAD` at `37bc832`.
 `37bc832` is not an ancestor of `HEAD`; the equivalent commit is `9efae87`. The
 review therefore predates `2cf83a6`, which is the commit that fixed most of what
 it found.
@@ -61,7 +61,7 @@ The review's "recommended order before phase 2" is complete except items 6 and 9
 
 ## 3. Tracer-bullet plan status
 
-`docs/working/tui-cmd-and-refactor-plan-1-tracerbullet.md` §5 steps 1–10 have
+`docs/working/tui-sketch-plan-1.md` §5 steps 1–10 have
 all landed. §9 records the divergences from §3, and the code matches §9:
 
 - **Shell is its own package.** `core` ← `components` ← `shell` ← `tuiapp`;
@@ -261,10 +261,10 @@ rewriting.
 Files read for this check-in:
 
 - Git: `git log`, `git status`, `git diff --stat main...HEAD`, `git diff 37bc832 HEAD -- pkg/tui`
-- `docs/working/tui-cmd-and-refactor.md`
-- `docs/working/tui-cmd-and-refactor-plan-1-tracerbullet.md` (including §9)
-- `docs/working/tui-cmd-and-refactor-report-a.md`, `-b.md`, `-c.md`
-- `docs/working/review-tui-refactor-b-1.md`
+- `docs/working/tui-sketch-prompt.md`
+- `docs/working/tui-sketch-plan-1.md` (including §9)
+- `docs/working/tui-sketch-report-1-a.md`, `-b.md`, `-c.md`
+- `docs/working/tui-sketch-review-1.md`
 - `docs/refs/charm/{AGENTS,bubbletea,lipgloss,components,messages-and-keys,glamour-and-rendering,testing,tui-architecture,tui-test-validation}.md`
 - `TASKS.md`
 - `pkg/tui/app.go`, `app_test.go`, `golden_test.go`, `headless_test.go`, `deps_test.go`, `picker_test.go`
