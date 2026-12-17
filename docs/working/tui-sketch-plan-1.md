@@ -8,7 +8,7 @@ mock commands. No agent, no runtime, no DB, no Dagger.
 The existing `veg agent` TUI (`pkg/agent/cmd/tui/`) stays exactly as-is and
 keeps working. It is explicitly **out of scope**: we do not port, move, or
 touch it in this phase. The two live side by side; porting happens in later
-phases (see `tui-cmd-and-refactor-report-c.md` phases 2–3 for that work).
+phases (see `tui-sketch-report-1-c.md` phases 2–3 for that work).
 
 Status: plan. Incrementally checked off as the tracer bullet lands.
 
@@ -88,7 +88,7 @@ reimplementing, not copying):
 - Cursor: only the shell returns `tea.View`; pages may declare a cursor
   relative to a named layer and the shell resolves it. (`GetLayer`'s X/Y are
   parent-relative; `Hit` bounds are absolute — see
-  `tui-cmd-and-refactor-report-c.md` §2.6. In this phase only the palette
+  `tui-sketch-report-1-c.md` §2.6. In this phase only the palette
   input needs a cursor, so the convention is exercised but simple.)
 
 ---
@@ -370,7 +370,7 @@ Commands: `go test ./pkg/tui/...`, `-race` once async mock wiring lands,
 
 ## 9. STATUS (read first)
 
-Branch `tui-refactor-b-1`. Steps 1-10 have all been reached: `pkg/tui/{core,shell,
+Branch `tui-sketch`. Steps 1-10 have all been reached: `pkg/tui/{core,shell,
 components,modules,app.go}` + `cmd/veg/cmd/tui.go`, plus four test files and
 `testdata/`. `go build ./...`, `go vet ./pkg/tui/...`, `go test ./pkg/tui/...`,
 `-count=20` and `-race` are all clean. `pkg/agent/cmd/tui` is still untouched.

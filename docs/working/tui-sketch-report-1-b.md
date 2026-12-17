@@ -1,6 +1,6 @@
 # B - TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
 
-Answers four questions for `docs/working/tui-cmd-and-refactor.md`:
+Answers four questions for `docs/working/tui-sketch-prompt.md`:
 
 1. What does modern v2 Charm look like?
 2. What features/components already exist (upstream + in veg)?

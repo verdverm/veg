@@ -1,6 +1,6 @@
 # A - TUI cmd and refactor — Charm v2 landscape, current assets, and architecture options
 
-Companion to `tui-cmd-and-refactor.md` (the task list). Sources inspected directly:
+Companion to `tui-sketch-prompt.md` (the task list). Sources inspected directly:
 `.extern/charm/{bubbletea,bubbles,lipgloss,x,glamour}` (pinned checkouts matching
 the `charm.land/*` versions in `go.mod`: bubbletea v2.2.0, bubbles v2.2.2, lipgloss
 v2.1.1, glamour v2.0.1), `pkg/agent/cmd/tui/*` (the working agent TUI), and the
