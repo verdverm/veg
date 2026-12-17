@@ -2,7 +2,7 @@
 
 Module naming, modeling style, proof patterns, test commands, and proof
 validation, for Lean 4.37.0 with `Init` and `Std`. Sources:
-`.extern/lean-reference-manual/Manual/{SourceFiles,Tactics,Simp,Interaction,Axioms,ValidatingProofs,Linters,Types,Defs,Terms}.lean`.
+`.extern/lean/manual/Manual/{SourceFiles,Tactics,Simp,Interaction,Axioms,ValidatingProofs,Linters,Types,Defs,Terms}.lean`.
 
 ## Modules and imports
 

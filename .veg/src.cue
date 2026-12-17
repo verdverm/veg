@@ -41,14 +41,27 @@ src: {
 			lipgloss:     env.#GitRepo & {url: "https://github.com/charmbracelet/lipgloss", ref: "main"}
 			x:            env.#GitRepo & {url: "https://github.com/charmbracelet/x", ref: "main"}
 		}
+		verai: {
+			lean:   {
+				lean4: env.#GitRepo & {url: "https://github.com/leanprover/lean4", ref: "master", depth: -1, includeTags: true}
+				manual: env.#GitRepo & {url: "https://github.com/leanprover/reference-manual", ref: "main", depth: -1, includeTags: true}
+				cslib: env.#GitRepo & {url: "https://github.com/leanprover/cslib", ref: "main", depth: -1, includeTags: true}
+				book: env.#GitRepo & {url: "https://github.com/leanprover/theorem_proving_in_lean4", ref: "master", depth: -1, includeTags: true}
+				skills: env.#GitRepo & {url: "https://github.com/leanprover/skills", ref: "main", depth: -1, includeTags: true}
+				aesop: env.#GitRepo & {url: "https://github.com/leanprover-community/aesop", ref: "master", depth: -1, includeTags: true}
+				batteries: env.#GitRepo & {url: "https://github.com/leanprover-community/batteries", ref: "main", depth: -1, includeTags: true}
+			}		
+		}
 	}
 	externDirSteps: [
+		// core
 		env.Dir & {path: "/work/.extern/homelab", source: verdverm.homelab},
 		env.Dir & {path: "/work/.extern/agentic", source: verdverm.agentic},
 		env.Dir & {path: "/work/.extern/adk", source: extern.adk},
 		env.Dir & {path: "/work/.extern/cue", source: extern.cue},
 		env.Dir & {path: "/work/.extern/dagger", source: extern.dagger},
 		env.Dir & {path: "/work/.extern/gmd", source: extern.gmd},
+		// charm
 		env.Dir & {path: "/work/.extern/charm/bubble-ssh", source: extern.charm.bubble_ssh},
 		env.Dir & {path: "/work/.extern/charm/bubble-table", source: extern.charm.bubble_table},
 		env.Dir & {path: "/work/.extern/charm/bubbles", source: extern.charm.bubbles},
@@ -56,6 +69,14 @@ src: {
 		env.Dir & {path: "/work/.extern/charm/glamour", source: extern.charm.glamour},
 		env.Dir & {path: "/work/.extern/charm/lipgloss", source: extern.charm.lipgloss},
 		env.Dir & {path: "/work/.extern/charm/x", source: extern.charm.x},
+		// formal verifications
+		env.Dir & {path: "/work/.extern/verai/lean/lean4", source: extern.verai.lean.lean4},
+		env.Dir & {path: "/work/.extern/verai/lean/manual", source: extern.verai.lean.manual},
+		env.Dir & {path: "/work/.extern/verai/lean/cslib", source: extern.verai.lean.cslib},
+		env.Dir & {path: "/work/.extern/verai/lean/book", source: extern.verai.lean.book},
+		env.Dir & {path: "/work/.extern/verai/lean/skills", source: extern.verai.lean.skills},
+		env.Dir & {path: "/work/.extern/verai/lean/aesop", source: extern.verai.lean.aesop},
+		env.Dir & {path: "/work/.extern/verai/lean/batteries", source: extern.verai.lean.batteries},
 	]
 
 	// this works, but seems slower and exposes some weirdness in how we are diong #Dir in veg/env
