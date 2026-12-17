@@ -11,9 +11,9 @@ src: {
 		@env(src-veg-repo)
 
 		// name: string | *"repo"
-		url: flags.repo
-		ref: string | *flags.ref
-		depth: 0
+		url:         flags.repo
+		ref:         string | *flags.ref
+		depth:       0
 		includeTags: true
 	}
 	disk: env.#HostDir & {
@@ -27,22 +27,34 @@ src: {
 		disk: env.#HostDir & {@env(src-adk-disk), path: flags.adk}
 		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg", depth: -1, includeTags: true}
 	}
+	// perhaps we should assemble a single dir here, both nested groups, so we don't have to repeat
 	extern: {
+		// make this a nested field "core" so we have consistent handling
 		cue:    env.#GitRepo & {url: "https://github.com/cue-lang/cue", ref: "master", depth: -1, includeTags: true}
 		dagger: env.#GitRepo & {url: "https://github.com/dagger/dagger", ref: "main", depth: -1, includeTags: true}
 		gmd:    env.#GitRepo & {url: "https://github.com/verdverm/gmd", ref: "main", depth: -1}
 		oc:     env.#GitRepo & {url: "https://github.com/anomalyco/opencode", ref: "dev", depth: -1, includeTags: true}
 		pi:     env.#GitRepo & {url: "https://github.com/earendil-works/pi", ref: "main", depth: -1, includeTags: true}
-		lean:   {
-			lean4: env.#GitRepo & {url: "https://github.com/leanprover/lean4", ref: "master", depth: -1, includeTags: true}
-			manual: env.#GitRepo & {url: "https://github.com/leanprover/reference-manual", ref: "main", depth: -1, includeTags: true}
-			cslib: env.#GitRepo & {url: "https://github.com/leanprover/cslib", ref: "main", depth: -1, includeTags: true}
-			book: env.#GitRepo & {url: "https://github.com/leanprover/theorem_proving_in_lean4", ref: "master", depth: -1, includeTags: true}
-			skills: env.#GitRepo & {url: "https://github.com/leanprover/skills", ref: "main", depth: -1, includeTags: true}
-			aesop: env.#GitRepo & {url: "https://github.com/leanprover-community/aesop", ref: "master", depth: -1, includeTags: true}
-			batteries: env.#GitRepo & {url: "https://github.com/leanprover-community/batteries", ref: "main", depth: -1, includeTags: true}
-
-		}		
+		lean: {
+			lean4:       env.#GitRepo & {url: "https://github.com/leanprover/lean4", ref: "master", depth: -1, includeTags: true}
+			manual:      env.#GitRepo & {url: "https://github.com/leanprover/reference-manual", ref: "main", depth: -1, includeTags: true}
+			book:        env.#GitRepo & {url: "https://github.com/leanprover/theorem_proving_in_lean4", ref: "master", depth: -1, includeTags: true}
+			skills:      env.#GitRepo & {url: "https://github.com/leanprover/skills", ref: "main", depth: -1, includeTags: true}
+			cslib:       env.#GitRepo & {url: "https://github.com/leanprover/cslib", ref: "main", depth: -1, includeTags: true}
+			aesop:       env.#GitRepo & {url: "https://github.com/leanprover-community/aesop", ref: "master", depth: -1, includeTags: true}
+			batteries:   env.#GitRepo & {url: "https://github.com/leanprover-community/batteries", ref: "main", depth: -1, includeTags: true}
+			veil:        env.#GitRepo & {url: "https://github.com/verse-lab/veil", ref: "main", depth: -1, includeTags: true}
+			velvet:      env.#GitRepo & {url: "https://github.com/verse-lab/velvet", ref: "main", depth: -1, includeTags: true}
+			colean:      env.#GitRepo & {url: "https://github.com/verse-lab/colean", ref: "main", depth: -1, includeTags: true}
+			inveil:      env.#GitRepo & {url: "https://github.com/verse-lab/InVeil", ref: "main", depth: -1, includeTags: true}
+			lemmascript: env.#GitRepo & {url: "https://github.com/midspiral/LemmaScript", ref: "main", depth: -1, includeTags: true}
+		}
+		quint: {
+			quint:   env.#GitRepo & {url: "https://github.com/quint-co/quint", ref: "master", depth: -1, includeTags: true}
+			choreo:  env.#GitRepo & {url: "https://github.com/quint-co/choreo", ref: "master", depth: -1, includeTags: true}
+			llmkit:  env.#GitRepo & {url: "https://github.com/quint-co/quinit-llm-kit", ref: "master", depth: -1, includeTags: true}
+			connect: env.#GitRepo & {url: "https://github.com/quint-co/connect", ref: "master", depth: -1, includeTags: true}
+		}
 		charm: {
 			bubble_ssh:   env.#GitRepo & {url: "https://github.com/muhamm-ad/bubble-ssh", ref: "main", depth: -1, includeTags: true}
 			bubble_table: env.#GitRepo & {url: "https://github.com/Evertras/bubble-table", ref: "main", depth: -1, includeTags: true}
@@ -102,8 +114,8 @@ host: {
 	kindapi: {
 		service: env.#HostService & {
 			@env(kindapi-host)
-			name: "kindapi-host"
-			host: "host.docker.internal"
+			name:  "kindapi-host"
+			host:  "host.docker.internal"
 			ports: [{port: 6443}]
 		}
 	}
