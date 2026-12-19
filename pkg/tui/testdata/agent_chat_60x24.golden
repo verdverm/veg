@@ -1,4 +1,3 @@
-veg ▸ agent ▸ sessions ▸ mock-1 ▸ chat           chat mock-1
 port the tracer bullet
 coding_assist · glm-5.3 · debian13
 
@@ -16,9 +15,10 @@ coding_assist · glm-5.3 · debian13
   keep the header measured, never hardcoded
 
 
+
 ╭────────────────────────────────────────────────────────╮
 │ ┃   1 draft a prompt (submit is not wired in this      │
 │ build)                                                 │
 │ ┃                                                      │
 │ alt+enter submit (mock) · esc back · i info            │
-╰────────────────────────────────────────────────────────╯/q
+╰────────────────────────────────────────────────────────╯

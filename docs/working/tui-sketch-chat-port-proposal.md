@@ -11,6 +11,18 @@ Use the old chat implementation as the source for renderers, behavior, and
 regression coverage within the new runtime, flex, component, command, and
 navigation contracts.
 
+> where the code is now: the mock module exists as `agent.go` (module +
+> `renderChatHistory`), `types.go` (DTOs, `Service`), `mock.go` (`MockStore` and
+> seeded sessions), `chat.go` (chat page), `sessions.go` (table page), `info.go`,
+> and `keymap.go`. `chat` and `info` pages load through `Service.GetSession`
+> from `Init`; the sessions page lists and deletes. Dialogs are the shared
+> `components/dialogs.ListSpec` pickers (`agent.agents`, `agent.models`,
+> `agent.envs`). Not yet: the `chat-history/`, `selection/`, `alerts/`
+> components, message/part models, streaming, submission, and `ModuleUpdater` —
+> `renderChatHistory` in `agent.go` still draws one flat styled string. Chat
+> layout is measured by hand in `chatPage.relayout` rather than composed with
+> `components/flex`.
+
 ## Outcomes
 
 The completed module supports:
@@ -31,19 +43,19 @@ The completed module supports:
 
 ```text
 pkg/tui/modules/agent/
-  module.go          registrations and module-level update handling
-  state.go           in-memory session projections
-  service.go         UI-facing service contracts and messages
-  chat.go            chat page and local composition
+  agent.go           module registration and handle(); renderChatHistory today
+  types.go           DTOs and the Service interface
+  mock.go            MockStore and the seeded fixture sessions
+  chat.go            chat page and its local layout
   sessions.go        session list
   info.go            session details
-  commands.go        chat command parsing and completion
-  stream.go          persisted and partial event projection
-  stats.go           usage, turns, timing, and costs
-  theme.go           agent-specific semantic styles
-  chat-history/      Session > Message > Part rendering components
-  testing/           fixtures, fake service, scripts, and test driver
+  keymap.go          agent module bindings
+```
 
+That is the tree as it stands. The target packages still to build under
+`pkg/tui/components/` are:
+
+```text
 pkg/tui/components/
   chat-history/      reusable viewport, selection, and row-mapping pieces
   selection/         text and block selection

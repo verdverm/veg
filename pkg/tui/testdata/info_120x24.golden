@@ -1,24 +1,8 @@
-veg ▸ info                                                                                                         about
 layers
   veg tui — tracer bullet
   core: contracts only, charm + stdlib
-  components: chrome, dialogs, commandlist
+  components: dialogs, commandlist, flex
   modules: home, agent, search, info
   runtime: the only model that returns a view
 
 · · · · · · · · · · · · · · · · · · · ·
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-mock runtime                                                                                ctrl+space/ctrl+?/alt+left/q

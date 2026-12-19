@@ -972,9 +972,10 @@ func TestStackedPageCursorLandsOnItsOwnLayer(t *testing.T) {
 		t.Fatal("no cursor on the frame")
 	}
 	// The second layer sits below the first, so its absolute Y must be deeper
-	// than the first layer's row.
-	if view.Cursor.Y < 2 {
-		t.Errorf("cursor Y = %d, want the second stacked layer", view.Cursor.Y)
+	// than the first layer's row. The runtime adds no header, so the first
+	// layer starts at row 0 and a one-row layer puts the second at row 1.
+	if view.Cursor.Y != 1 {
+		t.Errorf("cursor Y = %d, want the second stacked layer at row 1", view.Cursor.Y)
 	}
 }
 
@@ -1004,8 +1005,9 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 
 	app := newTestApp(t, pathHome, mod)
 	before := app.View().Cursor
-	if before == nil || before.Y != 1 {
-		t.Fatalf("page cursor = %+v, want Y 1", before)
+	// The page's own layer is first, at the origin: no header shifts it down.
+	if before == nil || before.Y != 0 {
+		t.Fatalf("page cursor = %+v, want Y 0", before)
 	}
 
 	send(t, app, keyP(t))
@@ -1022,7 +1024,7 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 	}
 
 	send(t, app, keyEsc(t))
-	if back := app.View().Cursor; back == nil || back.Y != 1 {
+	if back := app.View().Cursor; back == nil || back.Y != 0 {
 		t.Errorf("page cursor %+v did not return after close", back)
 	}
 }

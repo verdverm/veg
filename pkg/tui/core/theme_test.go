@@ -21,12 +21,12 @@ func TestThemeColorsDifferPerMode(t *testing.T) {
 	light := NewTheme(false)
 
 	styles := map[string]func(Theme) lipgloss.Style{
-		"text":       Theme.Text,
-		"accent":     Theme.Accent,
-		"selected":   Theme.Selected,
-		"ok":         Theme.Ok,
-		"warn":       Theme.Warn,
-		"err":        Theme.Err,
+		"text":     Theme.Text,
+		"accent":   Theme.Accent,
+		"selected": Theme.Selected,
+		"ok":       Theme.Ok,
+		"warn":     Theme.Warn,
+		"err":      Theme.Err,
 	}
 	for name, style := range styles {
 		if got, want := style(light).Render("x"), style(dark).Render("x"); got == want {

@@ -191,7 +191,7 @@ of I/O. `veg tui` accepts the same path-plus-args destination.
 
 ## 5. Persistent rendering and stable identity [~]
 
-> Retention, theme push to retained pages and the open dialog, stable per-page layer IDs, measured stacking via `StackLayers`/`Offsets`, and one compositor per root `View` are in place. `WindowSizeMsg` forwards the whole window; a page owns the window and lays itself out (no flex arrangement yet, and nothing arrives from the runtime). Dialog visibility still alters layer identity — frame assembly clears every non-overlay layer ID while a modal is open.
+> Retention, theme push to retained pages and the open dialog, stable per-page layer IDs, measured stacking via `StackLayers`/`Offsets`, and one compositor per root `View` are in place. `WindowSizeMsg` forwards the whole window; a page owns the window and lays itself out (no flex arrangement yet, and nothing arrives from the runtime). Pages measure rather than assume rows: the chat page sizes its input, measures the rendered result, and gives the remainder to the history viewport, so a wrapped draft no longer overflows the frame. Dialog visibility still alters layer identity — frame assembly clears every non-overlay layer ID while a modal is open.
 
 Runtime, page, and component structs are created once and updated through Tea
 messages:
@@ -267,7 +267,7 @@ TUI-specific allow lists in the shared helper.
 
 ## 9. Documentation updates [~]
 
-> `docs/refs/charm` is verified against `.extern/charm` with source references, and `tui-architecture.md` labels its recommendations. Not yet recorded: the coordinate-translation rationale, why stable IDs must not double as modal reachability switches (the code still clears them while a modal is open), drawer/dropdown or flex composition notes, and the flex and pointer work landed without a refs update.
+> `docs/refs/charm` is verified against `.extern/charm` with source references, and `tui-architecture.md` labels its recommendations. The veg-specific testing research moved to `docs/working/tui-test-validation.md`, out of the dependency reference set, and the remaining refs no longer present veg types, names, or command lines as Charm facts. Still to record: the coordinate-translation rationale, why stable IDs must not double as modal reachability switches (the code still clears them while a modal is open), and drawer/dropdown or flex composition notes.
 
 Update `docs/refs/charm` alongside the corresponding code. Verify library
 claims against `.extern/charm` and label architectural recommendations as

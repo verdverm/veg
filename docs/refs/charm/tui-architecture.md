@@ -29,10 +29,10 @@ One frame = one compositor. The root `View()` should:
 1. Build the layer tree: header/chrome layer, container of the active page's
    layers, plus overlay (dialog) layers with increasing z.
 2. Set declarative frame fields once: `AltScreen`, `MouseMode`, `OnMouse`
-   (hit-test closure → `LayerHitMsg{ID, Mouse, RelX, RelY}`), and surface the
-   input cursor from the focused component (`View.Cursor` offset via
-   `comp.GetLayer(id)` — remember `GetX/GetY` are parent-relative; `Hit`
-   bounds are absolute).
+   (hit-test closure → an app-defined hit message carrying the layer ID, as
+   in the `clickable` example), and surface the input cursor from the focused
+   component (`View.Cursor` offset via `comp.GetLayer(id)` — remember
+   `GetX/GetY` are parent-relative; `Hit` bounds are absolute).
 3. Render with `comp.Render()`.
 
 Per-view layer IDs are semantic constants (`"chat.input"`, `"list.table"`).
@@ -60,11 +60,11 @@ type keyContributor     interface{ KeyBindings() []key.Binding }
 
 - **Routing is a registry, not a switch.** `pages map[string]Page` (lazily
   built, retained). CLI flags/args map to route params
-  (`Route{Params: map[string]string}`) so `veg chat --session X` opens page
-  `agent.chat` with a param instead of a second binary path.
+  (`Route{Params: map[string]string}`) so a command like `app chat --session X`
+  opens page `agent.chat` with a param instead of a second binary path.
 - **Navigation is a message.** Pages emit `navigateMsg{route, params}`; the
   runtime handles it. Pages must never mutate runtime state directly
-  (`m.root.setPage(...)` reach-backs are a code smell).
+  (reaching back into the root with `root.setPage(...)` is a code smell).
 - **Modules own features.** A module directory registers its pages, dialogs,
   keybindings, and help content with the runtime, and owns its state. Shared
   chrome/widgets live in a components tree; the core runtime must not import
@@ -82,8 +82,14 @@ contribute to, folded by the runtime:
 - **Help**: aggregate `ShortHelp`/`FullHelp` groups from root + page + focused
   component (all `key.Binding` based), rather than prose strings.
 - **Command palette**: just another dialog whose entries are contributed via an
-  interface (actions with titles + bindings).
+  interface (actions with titles + bindings). A plain list dialog is a
+  component, not core functionality, merely because its entries are commands.
 - **Status line**: status providers contributed by modules.
+
+Resist letting these registries leak application concepts into shared code:
+the runtime and any reusable package should not know what a "session", a
+"file", or a "job" is. Cross-cutting registries move data; only the owning
+feature interprets it.
 
 ## 5. Input routing: scopes, ordered
 
@@ -111,10 +117,10 @@ Routing on layer IDs from both paths unifies dialogs, panes, and pages.
 
 - All I/O is `tea.Cmd` (own goroutine) or an external goroutine that only
   `p.Send`s messages. Nothing blocking in `Init`/`Update`/`View`.
-- Feature state outlives the visible page. Sessions, subscriptions, and
-  streams belong to a module-owned store keyed by ID, not to the root's
-  "current page" variables. Navigating away must not tear down subscriptions;
-  closing the TUI or explicitly disposing a session should.
+- Feature state outlives the visible page. Long-lived state such as
+  subscriptions and streams belongs to a module-owned store keyed by ID, not
+  to the root's "current page" variables. Navigating away must not tear down
+  subscriptions; closing the app or explicitly disposing of one should.
 - Tag async results with revisions/IDs; `Update` drops stale ones.
 - Batch high-frequency events (buffered channel + ticker flush in the producer)
   instead of flooding the event loop.
@@ -126,10 +132,10 @@ Routing on layer IDs from both paths unifies dialogs, panes, and pages.
 
 No Redux-style global store. Go's analog is a small context struct passed to
 constructors (`PageCtx{Theme, Navigate func, Service, Help}`) plus explicit
-capability interfaces. Cross-module reads go through runtime-level contributed
-providers (status line, palette items), not direct field access into another
-module. Keep the context small and split by capability — a god-context is the
-failure mode of this pattern.
+capability interfaces. Cross-module reads go through contributed providers
+folded by the runtime (status line, palette items), not direct field access
+into another module. Keep the context small and split by capability — a
+god-context is the failure mode of this pattern.
 
 ## 9. Anti-pattern checklist
 
@@ -141,3 +147,6 @@ failure mode of this pattern.
 - ❌ Space matched as `" "`, paste handled as a key flag (v1 habits).
 - ❌ Global mutable styles/theme; un-seamed service calls blocking tests.
 - ❌ One-shot full-history re-render on every tick.
+- ❌ Dependency-specific names, types, or flags from one application leaking
+  into these notes or into shared packages. Reference docs describe the
+  libraries; keep application vocabulary in the application.

@@ -32,8 +32,8 @@ type withoutInitWrap struct{ tea.Model }
 
 func (m withoutInitWrap) Init() tea.Cmd { return nil }
 
-// windowW/windowH are the window every headless program declares, and the
-// ceiling below is that height less the two measured chrome rows.
+// windowW/windowH are the window every headless program declares. The runtime
+// adds no chrome of its own, so the window height is also the frame ceiling.
 const (
 	windowW = 80
 	windowH = 24
@@ -121,6 +121,10 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// withoutInitWrap means the page's load command never runs and no size reaches
+	// the page, so the chat history viewport is empty. The input layer is what
+	// this page always renders: asserting on it proves the navigation reached a
+	// real page rather than the not-found fallback.
 	final, out := runProgram(t, app,
 		core.NavigateMsg{Path: "agent/sessions"},
 		core.NavigateMsg{Path: "agent/sessions/mock-1/chat"},
@@ -129,8 +133,8 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 	if got := final.ActivePath(); got != "agent/sessions/mock-1/chat" {
 		t.Errorf("path = %q, want agent/sessions/mock-1/chat", got)
 	}
-	if !strings.Contains(goldentest.Normalize(out), "mock-1") {
-		t.Error("session id absent from rendered output")
+	if !strings.Contains(goldentest.Normalize(out), "alt+enter submit") {
+		t.Error("chat input absent from the rendered frame")
 	}
 }
 
@@ -195,10 +199,9 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 	}
 }
 
-// The size a page receives is derived from the measured chrome height and
-// forwarded by the loop, so no Update-only test observes it end to end. If the
-// runtime ever forwards the window instead of the page area, these layer heights
-// are what overflowed the frame.
+// The size a page receives is forwarded by the loop, so no Update-only test
+// observes it end to end. The page owns the whole window now: the runtime adds
+// no chrome, so the window height is the frame ceiling.
 //
 // Both bounds matter: without the floor, a page that received no size at all
 // would also report a small total and pass.
@@ -206,10 +209,10 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 	tests := []struct {
 		path     string
 		minBody  int // first layer is the viewport, sized from the page area
-		maxTotal int // ceiling: window rows minus measured chrome
+		maxTotal int // ceiling: the window height
 	}{
-		{path: "agent/sessions", minBody: 5, maxTotal: 22},
-		{path: "agent/sessions/mock-1/chat", minBody: 5, maxTotal: 22},
+		{path: "agent/sessions", minBody: 5, maxTotal: windowH},
+		{path: "agent/sessions/mock-1/chat", minBody: 5, maxTotal: windowH},
 	}
 
 	for _, tc := range tests {

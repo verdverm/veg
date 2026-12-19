@@ -151,15 +151,17 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p *chatPage) relayout() {
-	const inputH = 5
+	// Size the input first, then measure what it actually renders: a wrapped
+	// draft or a long hint makes the input taller than the fixed constant that
+	// used to be subtracted here, and the frame would overflow the window.
+	p.textarea.SetWidth(max(1, p.width-4))
+	p.textarea.SetHeight(2)
+	inputH := lipgloss.Height(p.renderInput())
 
 	bodyH := max(1, p.height-inputH)
 	p.viewport.SetWidth(p.width)
 	p.viewport.SetHeight(bodyH)
 	p.viewport.SetContent(p.renderBody(max(1, p.width)))
-
-	p.textarea.SetWidth(max(1, p.width-4))
-	p.textarea.SetHeight(2)
 }
 
 func (p *chatPage) renderBody(width int) string {

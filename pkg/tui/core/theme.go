@@ -13,9 +13,9 @@ type Theme struct {
 	border   lipgloss.Style
 	selected lipgloss.Style
 
-	ok    lipgloss.Style
-	warn  lipgloss.Style
-	err   lipgloss.Style
+	ok   lipgloss.Style
+	warn lipgloss.Style
+	err  lipgloss.Style
 
 	dialog  lipgloss.Style
 	heading lipgloss.Style
@@ -61,14 +61,14 @@ func NewTheme(isDark bool) Theme {
 // background (and by tests, which pin the color profile anyway).
 func DefaultTheme() Theme { return NewTheme(true) }
 
-func (t Theme) IsDark() bool               { return t.isDark }
-func (t Theme) Text() lipgloss.Style       { return t.text }
-func (t Theme) Accent() lipgloss.Style     { return t.accent }
-func (t Theme) Border() lipgloss.Style     { return t.border }
-func (t Theme) Selected() lipgloss.Style   { return t.selected }
-func (t Theme) Ok() lipgloss.Style        { return t.ok }
-func (t Theme) Warn() lipgloss.Style      { return t.warn }
-func (t Theme) Err() lipgloss.Style       { return t.err }
-func (t Theme) Dialog() lipgloss.Style     { return t.dialog }
-func (t Theme) Heading() lipgloss.Style    { return t.heading }
-func (t Theme) Dim() lipgloss.Style        { return t.dim }
+func (t Theme) IsDark() bool             { return t.isDark }
+func (t Theme) Text() lipgloss.Style     { return t.text }
+func (t Theme) Accent() lipgloss.Style   { return t.accent }
+func (t Theme) Border() lipgloss.Style   { return t.border }
+func (t Theme) Selected() lipgloss.Style { return t.selected }
+func (t Theme) Ok() lipgloss.Style       { return t.ok }
+func (t Theme) Warn() lipgloss.Style     { return t.warn }
+func (t Theme) Err() lipgloss.Style      { return t.err }
+func (t Theme) Dialog() lipgloss.Style   { return t.dialog }
+func (t Theme) Heading() lipgloss.Style  { return t.heading }
+func (t Theme) Dim() lipgloss.Style      { return t.dim }

@@ -33,7 +33,7 @@ var goldenRoutes = []struct {
 	{name: "home", path: "home"},
 	{name: "info", path: "info"},
 	{name: "search_history", path: "search/history"},
-	{name: "search_query", path: "search/search/mock"},
+	{name: "search_query", path: "search/mock"},
 	{name: "agent_sessions", path: "agent/sessions"},
 	{name: "agent_chat", path: "agent/sessions/mock-1/chat"},
 	{name: "agent_info", path: "agent/sessions/mock-1/info"},
@@ -57,7 +57,7 @@ var goldenContains = map[string][]string{
 	"search_history": {"recent routes"},
 	"search_query":   {"mock"},
 	"agent_sessions": {"mock-1", "review stream merge", "03:04"},
-	"agent_chat":     {"mock-1", "reading the tracer bullet plan"},
+	"agent_chat":     {"port the tracer bullet", "reading the tracer bullet plan"},
 	"agent_info":     {"mock-1", "port the tracer bullet"},
 	"notfound":       {"no route matches", "bogus"},
 }

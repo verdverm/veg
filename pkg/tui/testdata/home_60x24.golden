@@ -1,4 +1,3 @@
-veg ▸ home                                           welcome
 veg tui
 a mock runtime, no database, no container engine
 
@@ -6,19 +5,3 @@ a mock runtime, no database, no container engine
   • ctrl+?       aggregated help from every module
   • alt+left     back
   • q / ctrl+c   quit
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-mock runtime                    ctrl+space/ctrl+?/alt+left/q
