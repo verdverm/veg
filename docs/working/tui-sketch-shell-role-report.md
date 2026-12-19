@@ -79,6 +79,8 @@ down anywhere.
 
 ## 3. The name
 
+<!-- It's the "runtime" -->
+
 `shell` already means an OS shell in this tree (`pkg/agent/policy/shell.go`,
 `allowSubshells` in `schemas/agentic/policy.cue`), and it meant the old root
 model in `pkg/agent/cmd/tui/views/doc.go` ("The shell in the parent package routes

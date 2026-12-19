@@ -14,10 +14,24 @@ import (
 	"github.com/verdverm/veg/pkg/tui/shell"
 )
 
+// (human): what even is this interface? This does not lend itself to being used from the outside
+// why do we even have a public New if Run calls it every time and would require rewriting Run
+// on the outisde if ever needed
+
 // Run builds the app and runs it to completion. initialRoute is the path from
 // the CLI args; empty means the shell default.
 func Run(initialRoute string) error {
-	app, err := New(initialRoute)
+	modules := []core.Module{
+		home.Module(),
+		agent.Module(agent.NewMockStore()),
+		search.Module(),
+		info.Module(),
+	}
+
+	app, err := shell.New(shell.Options{
+		InitialPath: initialRoute,
+		Modules:     modules,
+	})
 	if err != nil {
 		return err
 	}
@@ -25,25 +39,4 @@ func Run(initialRoute string) error {
 	p := tea.NewProgram(app, tea.WithFPS(60))
 	_, err = p.Run()
 	return err
-}
-
-// New builds the shell. Exposed so tests can drive the entire composition
-// without a terminal.
-func New(initialRoute string) (*shell.App, error) {
-	return shell.New(shell.Options{
-		Modules:     Modules(),
-		InitialPath: initialRoute,
-	})
-}
-
-// Modules is the registration list: adding a feature area is one line here and
-// one directory. The mock store is the only service, wired at the agent module's
-// narrow interface.
-func Modules() []core.Module {
-	return []core.Module{
-		home.Module(),
-		agent.Module(agent.NewMockStore()),
-		search.Module(),
-		info.Module(),
-	}
 }

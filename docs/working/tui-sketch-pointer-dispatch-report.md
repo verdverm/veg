@@ -30,6 +30,8 @@ mouse input.
 
 ## 2. The old tree was not a component stack either
 
+<!-- I didn't say it was a stack, I said clicks were handled locally, not with a global hit detection layer that it sounds like shell/runtime is - I wonder if this whole thing is poor prose, naming, and explanation by clankers... -->
+
 `views/root.go:370-384`:
 
 ```go
@@ -65,6 +67,8 @@ What the new shell adds beyond that is policy: ID clearing in `View`, the
 `IsOpen` early return, and the capability gate.
 
 ## 3. The reference docs prescribe the same shape
+
+<!-- The reference docs may not be correct and need to be revisited -->
 
 - `docs/refs/charm/tui-architecture.md` §3 lists
   `mouseHandler interface{ HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd }`
