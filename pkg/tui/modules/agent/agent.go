@@ -159,9 +159,9 @@ func renderChatHistory(t core.Theme, width int, msgs []Message) string {
 func roleStyle(t core.Theme, role string) lipgloss.Style {
 	switch role {
 	case "user":
-		return t.StatusOK()
+		return t.Ok()
 	case "tool":
-		return t.StatusWarn()
+		return t.Warn()
 	default:
 		return t.Accent()
 	}

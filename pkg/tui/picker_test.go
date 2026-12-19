@@ -8,8 +8,8 @@ package tui
 // selection, no close.
 //
 // cmdtest is what makes this honest. A ChooseDialogMsg is resolved through the
-// runtime's Update, the owner's Select runs there (not inside a command), and the
-// SetStatus the handler returns is a nested chain that a naive driver drops.
+// runtime's Update, the owner's Select runs there (not inside a command), and
+// the returned chain is expanded by a driver that does not drop sequences.
 
 import (
 	"strings"
@@ -75,35 +75,24 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 		// down is how many rows to move; items are sorted by the mock store.
 		down     int
 		wantItem string
-		// wantStatus is the module's own status contribution; wantMsg is the
-		// confirmation Select emits as core.SetStatus. Both have to land: one
-		// proves state, the other proves the returned command ran.
-		wantStatus string
-		wantMsg    string
 	}{{
 		name: "agents",
 		open: keyOf(t, "a", tea.Key{Code: 'a', Text: "a"}),
 		// sorted by the store: coding_assist, planner, reviewer
-		down:       2,
-		wantItem:   "reviewer",
-		wantStatus: "agent:reviewer",
-		wantMsg:    "agent: reviewer",
+		down:     2,
+		wantItem: "reviewer",
 	}, {
 		name: "models",
 		open: keyOf(t, "m", tea.Key{Code: 'm', Text: "m"}),
 		// sorted by the store: claude-opus-4-5, glm-5.3, gpt-5.2
-		down:       1,
-		wantItem:   "glm-5.3",
-		wantStatus: "model:glm-5.3",
-		wantMsg:    "model: glm-5.3",
+		down:     1,
+		wantItem: "glm-5.3",
 	}, {
 		name: "environs",
 		open: keyOf(t, "e", tea.Key{Code: 'e', Text: "e"}),
 		// sorted by the store: debian13, go127, node24
-		down:       0,
-		wantItem:   "debian13",
-		wantStatus: "env:debian13",
-		wantMsg:    "environ: debian13",
+		down:     0,
+		wantItem: "debian13",
 	}}
 
 	for _, tc := range tests {
@@ -135,14 +124,6 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 			// The three observable outcomes: closed, applied, reported.
 			if got := a.app.DialogID(); got != "" {
 				t.Errorf("dialog %q survived the choice, want closed", got)
-			}
-
-			content := a.content(t)
-			if !strings.Contains(content, tc.wantStatus) {
-				t.Errorf("module status contribution does not show the selection %q:\n%s", tc.wantStatus, content)
-			}
-			if !strings.Contains(content, tc.wantMsg) {
-				t.Errorf("the command Select returned (%q) never reached the status bar:\n%s", tc.wantMsg, content)
 			}
 
 			// The page gets its keys back: a stuck modal would still swallow them.

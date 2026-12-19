@@ -41,11 +41,15 @@ func (d *driver) send(tb testing.TB, msgs ...tea.Msg) {
 	cmdtest.Run(tb, d, msgs...)
 }
 
+// ranMsg is what a fake command entry returns: the list only has to run the
+// entry's command and pass the resulting message on.
+type ranMsg struct{ id string }
+
 func keys(n int) []core.Command {
 	out := make([]core.Command, 0, n)
 	for i := range n {
 		run := core.Command{ID: fmt.Sprintf("cmd-%02d", i)}
-		run.Run = func() tea.Msg { return core.SetStatusMsg{Text: run.ID} }
+		run.Run = func() tea.Msg { return ranMsg{id: run.ID} }
 		run.Title = fmt.Sprintf("command %02d", i)
 		run.Group = "nav"
 		out = append(out, run)
@@ -214,12 +218,12 @@ func TestAcceptRunsTheScrolledSelection(t *testing.T) {
 
 	d.send(t, tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	got, ok := lastOf[core.SetStatusMsg](d.seen)
+	got, ok := lastOf[ranMsg](d.seen)
 	if !ok {
 		t.Fatalf("accept ran nothing:\n%s", msgTypes(d.seen))
 	}
-	if got.Text != want.ID {
-		t.Errorf("ran %q, want the selected entry %q", got.Text, want.ID)
+	if got.id != want.ID {
+		t.Errorf("ran %q, want the selected entry %q", got.id, want.ID)
 	}
 	if _, ok := lastOf[core.CloseDialogMsg](d.seen); !ok {
 		t.Error("accept did not close the dialog")

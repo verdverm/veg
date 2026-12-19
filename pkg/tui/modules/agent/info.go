@@ -129,7 +129,7 @@ func (p *infoPage) renderTabs() string {
 
 func (p *infoPage) renderTab(width int) string {
 	if p.loadErr != nil {
-		return p.theme.StatusErr().Render(p.loadErr.Error())
+		return p.theme.Err().Render(p.loadErr.Error())
 	}
 	var content string
 	switch infoTabs[p.tab] {

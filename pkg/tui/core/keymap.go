@@ -42,7 +42,7 @@ func DefaultGlobalBindings() GlobalBindings {
 	}
 }
 
-// ShortHelp is the status-bar hint strip, folded from the globals.
+// ShortHelp is the global bindings in help order, folded from the globals.
 func (g GlobalBindings) ShortHelp() []key.Binding {
 	return []key.Binding{g.Commands, g.Help, g.Back, g.Quit}
 }

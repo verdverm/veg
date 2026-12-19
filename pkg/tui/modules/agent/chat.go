@@ -164,7 +164,7 @@ func (p *chatPage) relayout() {
 
 func (p *chatPage) renderBody(width int) string {
 	if p.loadErr != nil {
-		return p.theme.StatusErr().Render(p.loadErr.Error())
+		return p.theme.Err().Render(p.loadErr.Error())
 	}
 	if len(p.snapshot.Messages) == 0 {
 		return p.theme.Dim().Render("no chat history loaded for " + string(p.sid))

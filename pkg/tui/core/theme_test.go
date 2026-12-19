@@ -24,13 +24,9 @@ func TestThemeColorsDifferPerMode(t *testing.T) {
 		"text":       Theme.Text,
 		"accent":     Theme.Accent,
 		"selected":   Theme.Selected,
-		"header":     Theme.Header,
-		"status bar": Theme.StatusBar,
-		"heading":    Theme.Heading,
-		"dim":        Theme.Dim,
-		"statusOK":   Theme.StatusOK,
-		"statusWarn": Theme.StatusWarn,
-		"statusErr":  Theme.StatusErr,
+		"ok":         Theme.Ok,
+		"warn":       Theme.Warn,
+		"err":        Theme.Err,
 	}
 	for name, style := range styles {
 		if got, want := style(light).Render("x"), style(dark).Render("x"); got == want {

@@ -6,7 +6,6 @@ package runtime
 // pointer routing, cursor resolution, and the folded contributions.
 
 import (
-	"errors"
 	"image/color"
 	"slices"
 	"strings"
@@ -148,7 +147,6 @@ type fakeModule struct {
 	dialogs  []core.DialogSpec
 	commands []core.Command
 	help     []core.HelpSection
-	status   []core.StatusItem
 
 	built map[string]*fakePage
 }
@@ -158,7 +156,6 @@ func (m *fakeModule) Prefix() string                   { return m.prefix }
 func (m *fakeModule) DialogSpecs() []core.DialogSpec   { return m.dialogs }
 func (m *fakeModule) Commands() []core.Command         { return m.commands }
 func (m *fakeModule) HelpSections() []core.HelpSection { return m.help }
-func (m *fakeModule) StatusItems() []core.StatusItem   { return m.status }
 
 // Route serves the segments below the prefix from its table.
 func (m *fakeModule) Route(ctx core.PageCtx, rest []string, args map[string]string) core.Page {
@@ -181,11 +178,6 @@ func (m *fakeModule) page(tb testing.TB, path string) *fakePage {
 
 func (m *fakeModule) addDialogSpec(specs ...core.DialogSpec) *fakeModule {
 	m.dialogs = append(m.dialogs, specs...)
-	return m
-}
-
-func (m *fakeModule) addStatus(items ...core.StatusItem) *fakeModule {
-	m.status = append(m.status, items...)
 	return m
 }
 
@@ -874,10 +866,9 @@ func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 	page := mod.page(t, pathHome)
 
-	// The header is measured, so the page area begins below it rather than at
-	// a hardcoded row. Click inside the page layer.
+	// The page owns the whole window, so its layer starts at the origin.
 	view := app.View()
-	headerBottom := 1
+	headerBottom := 0
 	msg := click(t, app, 2, headerBottom)
 	if msg == nil {
 		t.Fatalf("no hit at the top of the page area; view height %d", len(strings.Split(view.Content, "\n")))
@@ -963,9 +954,9 @@ func TestPageCursorResolvesToAbsoluteFramePosition(t *testing.T) {
 	if view.Cursor.X != 3 {
 		t.Errorf("cursor X = %d, want 3", view.Cursor.X)
 	}
-	// One row of header sits above the page area, so Y must be past 0.
-	if view.Cursor.Y < 1 {
-		t.Errorf("cursor Y = %d, want a page row below the header", view.Cursor.Y)
+	// The page owns the whole window, so its single layer starts at the origin.
+	if view.Cursor.Y != 0 {
+		t.Errorf("cursor Y = %d, want 0", view.Cursor.Y)
 	}
 }
 
@@ -1038,61 +1029,24 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 
 // --- folded contributions ---
 
-func TestStatusItemsRenderInOrderIntoTheBar(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).
-		addPage(pathHome, "home", nil).
-		addStatus(core.StatusItem{ID: "late", Order: 20, Render: func(core.Theme) string { return "second" }}).
-		addStatus(core.StatusItem{ID: "early", Order: -5, Render: func(core.Theme) string { return "first" }}).
-		addStatus(core.StatusItem{ID: "blank", Order: 0, Render: func(core.Theme) string { return "" }})
-
-	app := newTestApp(t, pathHome, mod)
-	content := goldentest.Normalize(app.View().Content)
-
-	if !strings.Contains(content, "first") || !strings.Contains(content, "second") {
-		t.Fatalf("status bar missing contributions:\n%s", content)
-	}
-	if strings.Contains(content, "blank") {
-		t.Errorf("empty status rendered:\n%s", content)
-	}
-	if strings.Index(content, "first") > strings.Index(content, "second") {
-		t.Errorf("status order wrong (Order -5 then 20 expected):\n%s", content)
-	}
-}
-
-func TestSetStatusAndErrSurfaceInTheStatusBar(t *testing.T) {
-	errFixture := errors.New("fixture failed")
-
-	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
-	app := newTestApp(t, pathHome, mod)
-
-	send(t, app, core.SetStatusMsg{Text: "saved mock"})
-	if content := goldentest.Normalize(app.View().Content); !strings.Contains(content, "saved mock") {
-		t.Errorf("status message absent from:\n%s", content)
-	}
-
-	send(t, app, core.ErrMsg{Err: errFixture})
-	if content := goldentest.Normalize(app.View().Content); !strings.Contains(content, "fixture failed") {
-		t.Errorf("error absent from:\n%s", content)
-	}
-}
-
 const patternTitle = "long ▸ breadcrumb ▸ path ▸ that ▸ wraps ▸ around ▸ for ▸ sure"
 
-// Chrome height is measured, so a taller header must not desync the page area.
-func TestMeasuredHeaderGrowthKeepsPageAreaCorrect(t *testing.T) {
+// A tall page title has nowhere to grow into: the runtime no longer stacks it
+// above the page, so the page's own layers decide the frame.
+func TestTallPageTitleDoesNotChangeTheFrame(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(pathHome, patternTitle, nil)
+		addPage(pathHome, patternTitle, nil).
+		addPage(pathRecords, "records", nil)
 
 	app := newTestApp(t, pathHome, mod)
-	send(t, app, tea.WindowSizeMsg{Width: 20, Height: 12})
+	before := app.View().Content
 
-	view := app.View()
-	lines := strings.Split(view.Content, "\n")
-	if len(lines) > 12 {
-		t.Fatalf("frame is %d rows tall, want at most 12", len(lines))
+	send(t, app, core.NavigateMsg{Path: pathRecords})
+	if got := app.View().Content; got == before {
+		t.Fatal("navigation rendered the same frame")
 	}
-	if !strings.Contains(goldentest.Normalize(view.Content), "home") {
-		t.Errorf("page content lost when the header grew:\n%s", view.Content)
+	if !strings.Contains(goldentest.Normalize(app.View().Content), "records") {
+		t.Errorf("page content missing from the frame:\n%s", app.View().Content)
 	}
 }
 
@@ -1121,32 +1075,26 @@ func TestPageSizeForwardedOnResize(t *testing.T) {
 		t.Errorf("page width = %d, want 120", page.width)
 	}
 
-	// A page is nested inside chrome, so it must receive the page area rather
-	// than the window: forwarding the full height makes every page exactly
-	// chrome-height too tall, and the frame then overflows.
-	if page.height >= 40 {
-		t.Errorf("page height = %d, want less than the window height of 40", page.height)
-	}
-	if page.height < 1 {
-		t.Errorf("page height = %d, want at least 1", page.height)
+	// The page owns the whole window: the runtime forwards the size it was
+	// given and composes nothing around the page.
+	if page.height != 40 {
+		t.Errorf("page height = %d, want the window height of 40", page.height)
 	}
 }
 
-// The frame is the contract: chrome plus the page has to fit the window, which
-// is what every page's own layer heights depend on.
-func TestFrameNeverExceedsWindow(t *testing.T) {
+// The page owns the window, so the frame is exactly what the page rendered.
+func TestFrameIsThePageContent(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{
 		{Width: 60, Height: 24}, {Width: 120, Height: 40}, {Width: 20, Height: 6},
 	} {
 		mod := (&fakeModule{name: "m"}).
-			addPage(pathHome, patternTitle, nil).
-			addStatus(core.StatusItem{ID: "s", Render: func(core.Theme) string { return "status text" }})
+			addPage(pathHome, patternTitle, nil)
 		app := newTestApp(t, pathHome, mod)
 
 		send(t, app, size)
-		if got := len(strings.Split(app.View().Content, "\n")); got > size.Height {
-			t.Errorf("frame is %d lines at %dx%d, want at most %d",
-				got, size.Width, size.Height, size.Height)
+		if got := len(strings.Split(app.View().Content, "\n")); got != 2 {
+			t.Errorf("frame is %d lines at %dx%d, want the page's 2 layers",
+				got, size.Width, size.Height)
 		}
 	}
 }

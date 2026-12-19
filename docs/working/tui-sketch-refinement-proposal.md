@@ -29,7 +29,7 @@ real agent services.
 
 ## 1. Runtime and composition root [~]
 
-> `pkg/tui/runtime` exists with `runtime.go`/`frame.go`/`keys.go`/`pointer.go`, `NewRuntime(Options) (*Runtime, error)`, the thin `pkg/tui/app.go` composition root, and the headless `newApp` test helper in `compose_test.go`. Still missing: `Options` carries only `Modules`/`InitialPath`/`InitialArgs` (no core runtime or services), `tui.Run` drops args entirely, and `pkg/agent/cmd/chat.go` still starts the old `pkg/agent/cmd/tui` model.
+> `pkg/tui/runtime` exists with `runtime.go`/`frame.go`/`keys.go`/`pointer.go`, `NewRuntime(Options) (*Runtime, error)`, the thin `pkg/tui/app.go` composition root, and the headless `newApp` test helper in `compose_test.go`. Chrome is gone: `components/chrome`, `core.LayerHeader`/`LayerStatus`, `core.StatusItem`, `core.SetStatusMsg`/`ErrMsg`, and the theme's header/status styles are deleted, so the runtime holds no header, status bar, error slot, or message slot and `core` carries no application-status concept. Still missing: `Options` carries only `Modules`/`InitialPath`/`InitialArgs` (no core runtime or services), `tui.Run` drops args entirely, and `pkg/agent/cmd/chat.go` still starts the old `pkg/agent/cmd/tui` model.
 
 `pkg/tui/runtime` follows the subsystem pattern used elsewhere in the project:
 
@@ -60,7 +60,7 @@ components remain Tea-shaped models below it.
 
 ## 2. Reusable flex layout, owned locally [~]
 
-> `pkg/tui/components/flex` is complete as a package: `Box`/`Layout`/`Arrange` with nesting, fixed and flex sizing, gap, justify, align, measured content, plus a full golden directory and examples. Not yet owned locally: the runtime composes its root with measured heights and stacked layers, not flex, and no page (chat, explorer, sessions) uses flex for its own children. `components/drawer` and `components/dropdown` do not exist yet.
+> `pkg/tui/components/flex` is complete as a package: `Box`/`Layout`/`Arrange` with nesting, fixed and flex sizing, gap, justify, align, measured content, plus a full golden directory and examples. Nothing imports it: the runtime renders the active page's layers at the origin with no arrangement of its own, and no page (chat, explorer, sessions) composes its children with flex. `components/drawer` and `components/dropdown` do not exist yet.
 
 `pkg/tui/components/flex` owns reusable row and column arithmetic. Header and
 status rendering are ordinary components used by the runtime; they do not own
@@ -191,7 +191,7 @@ of I/O. `veg tui` accepts the same path-plus-args destination.
 
 ## 5. Persistent rendering and stable identity [~]
 
-> Retention, theme push to retained pages and the open dialog, stable per-page layer IDs, measured stacking via `StackLayers`/`Offsets`, and one compositor per root `View` are in place. Not matching the text: `WindowSizeMsg` forwards a page area and each page lays out itself (no flex arrangement), and dialog visibility does alter layer identity — frame assembly clears every non-overlay layer ID while a modal is open.
+> Retention, theme push to retained pages and the open dialog, stable per-page layer IDs, measured stacking via `StackLayers`/`Offsets`, and one compositor per root `View` are in place. `WindowSizeMsg` forwards the whole window; a page owns the window and lays itself out (no flex arrangement yet, and nothing arrives from the runtime). Dialog visibility still alters layer identity — frame assembly clears every non-overlay layer ID while a modal is open.
 
 Runtime, page, and component structs are created once and updated through Tea
 messages:
@@ -283,7 +283,7 @@ Record:
 
 ## 10. Implementation order [~]
 
-> Steps 1 and 3 have foundations in place, step 2 is partial (args dropped on same-path navigation, no CLI mapping), step 4 is half done (global registry only), step 5 is half done (dialog pointer path missing), steps 6 and 7 are not started, and step 8 is partly done (`pkg/agent/cmd/tui` naming updated, flex undocumented).
+> Steps 1 and 3 have foundations in place, step 2 is partial (args dropped on same-path navigation, no CLI mapping), step 4 is half done (global registry only), step 5 is half done (dialog pointer path missing), steps 6 and 7 are not started, and step 8 is partly done (`pkg/agent/cmd/tui` naming updated, flex undocumented). The chrome removal is done; the next change is composing the root and pages with flex.
 
 | # | Change | Outcome |
 | --- | --- | --- |

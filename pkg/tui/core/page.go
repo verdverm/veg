@@ -13,13 +13,8 @@ import (
 type Page interface {
 	tea.Model
 	Route() string // registered pattern, e.g. "agent/sessions/:sid/chat"
-	Title() string // header text for this page
+	Title() string
 }
-
-// PageFactory builds a page for a resolved route. Factories must not perform
-// I/O: that is what Init and tea.Cmd are for, and it is what keeps every page
-// constructible in a pure model test.
-type PageFactory func(ctx PageCtx, params map[string]string) Page
 
 // PageCtx is the narrow context a page receives at construction. Split it by
 // capability when it grows; a god-context is the failure mode of this pattern.

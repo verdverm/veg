@@ -13,25 +13,23 @@ type Theme struct {
 	border   lipgloss.Style
 	selected lipgloss.Style
 
-	statusOK   lipgloss.Style
-	statusWarn lipgloss.Style
-	statusErr  lipgloss.Style
+	ok    lipgloss.Style
+	warn  lipgloss.Style
+	err   lipgloss.Style
 
-	header  lipgloss.Style
-	status  lipgloss.Style
 	dialog  lipgloss.Style
 	heading lipgloss.Style
 	dim     lipgloss.Style
 }
 
 // NewTheme builds a Theme for the given background. Colors are semantic: call
-// sites ask for Text()/Accent()/StatusOK() and never pick color numbers.
+// sites ask for Text()/Accent()/Ok() and never pick color numbers.
 func NewTheme(isDark bool) Theme {
 	ld := lipgloss.LightDark(isDark)
 
 	// Every color goes through LightDark, text and dim included: Text() is most
-	// content, and Dim() is help keys, hints, and the status bar, so hardcoding
-	// them rendered near-white on white in a light terminal.
+	// content, and Dim() is secondary text, so hardcoding them rendered
+	// near-white on white in a light terminal.
 	text := ld(lipgloss.Color("#F2F0FF"), lipgloss.Color("#1E1D28"))
 	dim := ld(lipgloss.Color("#8A88A0"), lipgloss.Color("#6B6980"))
 	accent := ld(lipgloss.Color("#A77EF8"), lipgloss.Color("#7D56F4"))
@@ -49,12 +47,10 @@ func NewTheme(isDark bool) Theme {
 		border:   lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(border),
 		selected: lipgloss.NewStyle().Foreground(selected).Bold(true),
 
-		statusOK:   lipgloss.NewStyle().Foreground(ok),
-		statusWarn: lipgloss.NewStyle().Foreground(warn),
-		statusErr:  lipgloss.NewStyle().Foreground(err),
+		ok:   lipgloss.NewStyle().Foreground(ok),
+		warn: lipgloss.NewStyle().Foreground(warn),
+		err:  lipgloss.NewStyle().Foreground(err),
 
-		header:  lipgloss.NewStyle().Foreground(accent).Bold(true),
-		status:  lipgloss.NewStyle().Foreground(dim),
 		dialog:  lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(accent),
 		heading: lipgloss.NewStyle().Foreground(accent).Bold(true),
 		dim:     lipgloss.NewStyle().Foreground(dim),
@@ -70,11 +66,9 @@ func (t Theme) Text() lipgloss.Style       { return t.text }
 func (t Theme) Accent() lipgloss.Style     { return t.accent }
 func (t Theme) Border() lipgloss.Style     { return t.border }
 func (t Theme) Selected() lipgloss.Style   { return t.selected }
-func (t Theme) StatusOK() lipgloss.Style   { return t.statusOK }
-func (t Theme) StatusWarn() lipgloss.Style { return t.statusWarn }
-func (t Theme) StatusErr() lipgloss.Style  { return t.statusErr }
-func (t Theme) Header() lipgloss.Style     { return t.header }
-func (t Theme) StatusBar() lipgloss.Style  { return t.status }
+func (t Theme) Ok() lipgloss.Style        { return t.ok }
+func (t Theme) Warn() lipgloss.Style      { return t.warn }
+func (t Theme) Err() lipgloss.Style       { return t.err }
 func (t Theme) Dialog() lipgloss.Style     { return t.dialog }
 func (t Theme) Heading() lipgloss.Style    { return t.heading }
 func (t Theme) Dim() lipgloss.Style        { return t.dim }

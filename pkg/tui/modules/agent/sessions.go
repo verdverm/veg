@@ -235,7 +235,7 @@ func (p *sessionsPage) hintLine() string {
 		return p.theme.Text().Render(p.notice)
 	}
 	if p.loadErr != nil {
-		return p.theme.StatusErr().Render(p.loadErr.Error())
+		return p.theme.Err().Render(p.loadErr.Error())
 	}
 	if len(p.rows) == 0 {
 		return p.theme.Dim().Render("no sessions · r refreshes from the mock store")

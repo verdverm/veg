@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -96,6 +95,3 @@ func TrimPath(p string) string {
 func JoinPath(segs []string) string {
 	return strings.Join(segs, "/")
 }
-
-// ErrEmptyPath is returned for a path with no segments.
-var ErrEmptyPath = fmt.Errorf("empty path")

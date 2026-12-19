@@ -83,23 +83,19 @@ func TestEscStillLeavesAFocusedDraft(t *testing.T) {
 	}
 }
 
-// alt+enter is the submit key and is deliberately not an editor newline.
+// alt+enter is the submit key and is deliberately not an editor newline. The
+// draft is captured into the page's own notice; nothing leaves the page.
 func TestAltEnterCapturesTheFocusedDraft(t *testing.T) {
 	p := chatAt(t)
 	p.textarea.Focus()
 	typeIntoFocused(t, p, "ship it")
 
 	_, cmd := p.Update(tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt})
-	if cmd == nil {
-		t.Fatal("alt+enter returned no command")
+	if cmd != nil {
+		t.Errorf("alt+enter returned a command; the notice is page state")
 	}
-	msg := cmd()
-	status, ok := msg.(core.SetStatusMsg)
-	if !ok {
-		t.Fatalf("alt+enter produced %T, want core.SetStatusMsg", msg)
-	}
-	if !strings.Contains(status.Text, "ship it") {
-		t.Errorf("status = %q, want the draft echoed", status.Text)
+	if !strings.Contains(p.notice, "ship it") {
+		t.Errorf("notice = %q, want the draft echoed", p.notice)
 	}
 }
 

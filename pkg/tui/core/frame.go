@@ -18,9 +18,8 @@ type LayerHitMsg struct {
 }
 
 // StackLayers positions layers vertically by measured content height and
-// returns each layer's offset. Measured stacking is the only vertical layout
-// primitive here: nothing counts rows, so a header that grows cannot desync the
-// page area.
+// returns each layer's offset. Stacking is the only vertical layout primitive
+// here: nothing counts rows.
 func StackLayers(layers ...*lipgloss.Layer) map[string]image.Point {
 	offsets := make(map[string]image.Point, len(layers))
 	y := 0
@@ -55,14 +54,6 @@ func (o *Offsets) Set(id string, p image.Point) {
 		return
 	}
 	o.points[id] = p
-}
-
-// SetAll records a stack result at a common origin: each entry becomes
-// origin + its relative point.
-func (o *Offsets) SetAll(stack map[string]image.Point, origin image.Point) {
-	for id, p := range stack {
-		o.points[id] = image.Point{X: origin.X + p.X, Y: origin.Y + p.Y}
-	}
 }
 
 func (o *Offsets) Get(id string) (image.Point, bool) {

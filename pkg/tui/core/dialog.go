@@ -28,8 +28,8 @@ type DialogSpec struct {
 	// Select handles a value the dialog reports as chosen, and runs inside the
 	// runtime's Update — not inside a command. That placement is the whole point:
 	// a module mutating its own state from a command would be writing to it
-	// outside the ordered update loop. Returning a command here (typically
-	// SetStatus) is how the handler reports back.
+	// outside the ordered update loop. A command returned here resolves on the
+	// same loop.
 	//
 	// Closing after a choice is the runtime's job, so a handler that fails can
 	// leave the dialog open rather than half-apply a selection.
