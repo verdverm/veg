@@ -8,7 +8,7 @@ set -euo pipefail
 DST=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$DST"
 
-TARGETS=$(find pkg/testutil pkg/chunking pkg/ts pkg/actx pkg/web -type f -name '*.go')
+TARGETS=$(find pkg/testutil pkg/chunking pkg/database/ts pkg/actx pkg/web -type f -name '*.go')
 
 # ---------- Go import paths: module + package dir rename (specific -> generic) ----------
 for f in $TARGETS; do
@@ -20,18 +20,18 @@ for f in $TARGETS; do
 done
 
 # ---------- test-owned env var and container name (veg-owned surfaces) ----------
-sed -i 's|GMD_NORECORD|VEG_NORECORD|g' pkg/ts/client_integration_test.go
-sed -i 's|gmd-ts-integration|veg-ts-integration|g' pkg/ts/testserver/testserver.go
+sed -i 's|GMD_NORECORD|VEG_NORECORD|g' pkg/database/ts/client_integration_test.go
+sed -i 's|gmd-ts-integration|veg-ts-integration|g' pkg/database/ts/testserver/testserver.go
 
 # ---------- client doc comment ----------
-sed -i 's|Client wraps the Typesense client for GMD operations\.|Client wraps the Typesense client for veg wiki/index operations.|' pkg/ts/client.go
+sed -i 's|Client wraps the Typesense client for GMD operations\.|Client wraps the Typesense client for veg wiki/index operations.|' pkg/database/ts/client.go
 
-# ---------- pkg/ts: drop the GMD pkg/config import (local type added by patch 0001) ----------
-sed -i -e '\|"github.com/verdverm/veg/pkg/config"|d' pkg/ts/schema.go
-sed -i 's|config\.FrontmatterField|FrontmatterField|g' pkg/ts/schema.go
+# ---------- pkg/database/ts: drop the GMD pkg/config import (local type added by patch 0001) ----------
+sed -i -e '\|"github.com/verdverm/veg/pkg/config"|d' pkg/database/ts/schema.go
+sed -i 's|config\.FrontmatterField|FrontmatterField|g' pkg/database/ts/schema.go
 
 # ---------- upstream test defect: fixture is lowercase ----------
-sed -i 's|testdata/Replay_Demo\.json|testdata/replay_demo.json|g' pkg/ts/client_replay_test.go
+sed -i 's|testdata/Replay_Demo\.json|testdata/replay_demo.json|g' pkg/database/ts/client_replay_test.go
 
 # ---------- skill asset dir: test expectations follow the rename in copy.sh ----------
 sed -i 's|gmd-wiki|veg-wiki|g' pkg/actx/skills/skills_test.go pkg/actx/skills/skills_integration_test.go
@@ -43,7 +43,7 @@ sed -i 's|gmd/web: cloudflare:|veg/web: cloudflare:|' pkg/web/providers/cloudfla
 sed -i 's|gmd/web: searxng:|veg/web: searxng:|' pkg/web/providers/searxng/client.go
 # searxng user agent
 sed -i 's|gmd/1\.0|veg/1.0|' pkg/web/providers/searxng/client.go
-# test-owned env var (veg-owned switch, same as pkg/ts)
+# test-owned env var (veg-owned switch, same as pkg/database/ts)
 sed -i 's|GMD_NORECORD|VEG_NORECORD|g' pkg/web/providers/exa/search_integration_test.go \
   pkg/web/providers/searxng/client_integration_test.go pkg/web/providers/tavily/client_integration_test.go \
   pkg/web/fusion/fusion_integration_test.go
@@ -51,7 +51,7 @@ sed -i 's|GMD_NORECORD|VEG_NORECORD|g' pkg/web/providers/exa/search_integration_
 sed -i 's|gmd-agent|veg-agent|g' pkg/web/persist/persist_test.go
 
 # ---------- intentional go.mod pin ----------
-# Required, direct: Typesense client for pkg/ts (docs/working/gmd-port-plan-2.md §5).
+# Required, direct: Typesense client for pkg/database/ts (docs/working/gmd-port-plan-2.md §5).
 # doublestar/v4 and yaml.v3 are already direct at the needed versions; goldmark is
 # promoted from indirect by the tidy at the end of this script.
 # This phase does not reset go.mod from the sources (00-initial does), so the pin is

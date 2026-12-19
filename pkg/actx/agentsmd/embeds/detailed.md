@@ -94,9 +94,9 @@ Provider credentials are environment-only, never in config files: `EXA_API_KEY`,
 ```
 pkg/actx/       agentsmd, skills + embedded assets
 pkg/chunking/   markdown chunker (heading-aware breakpoints)
-pkg/ts/         Typesense client wrapper: chunks + documents collections, search, CRUD, schema diff
+pkg/database/ts/ Typesense client wrapper: chunks + documents collections, search, CRUD, schema diff
 pkg/wiki/       unified source model, indexing orchestration, frontmatter, graph, OKF, lint, diagnostics
-pkg/search/     local text/vector/hybrid mechanics over pkg/ts
+pkg/search/     local text/vector/hybrid mechanics over pkg/database/ts
 pkg/web/        provider abstraction, registry, providers/{exa,tavily,searxng,cloudflare}, fusion
 pkg/testutil/   tape record/replay transport
 ```

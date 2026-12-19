@@ -1,11 +1,11 @@
---- a/pkg/ts/schema.go
-+++ b/pkg/ts/schema.go
+--- a/pkg/database/ts/schema.go
++++ b/pkg/database/ts/schema.go
 @@ -6,6 +6,16 @@
  	"github.com/typesense/typesense-go/v4/typesense/api"
  )
  
 +// FrontmatterField declares a configured frontmatter field for the chunks schema.
-+// It replaces the upstream config.FrontmatterField so pkg/ts stays independent of
++// It replaces the upstream config.FrontmatterField so pkg/database/ts stays independent of
 +// the unified, #veg-backed wiki configuration.
 +// The Type field uses Typesense-compatible type names (string, string[], int32, float, bool).
 +type FrontmatterField struct {
