@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/tui/components/flex"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -31,6 +32,10 @@ type infoPage struct {
 	loadErr  error
 
 	width, height int
+
+	// rects come from the page's flex column: the tab strip is one row, the body
+	// flexes. Layers and the viewport are sized from them.
+	tabsRect, bodyRect flex.Rect
 }
 
 func newInfoPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
@@ -109,10 +114,15 @@ func (p *infoPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (p *infoPage) relayout() {
-	bodyH := max(1, p.height-1)
-	p.viewport.SetWidth(p.width)
-	p.viewport.SetHeight(bodyH)
-	p.viewport.SetContent(p.renderTab(max(1, p.width)))
+	l := flex.Arrange(flex.Column(
+		flex.Text("tabs").Fixed(0, 1),
+		flex.Text("body").WithFlex(1),
+	), p.width, p.height)
+	p.tabsRect, p.bodyRect = l.Rects[0].Rect, l.Rects[1].Rect
+
+	p.viewport.SetWidth(p.bodyRect.W)
+	p.viewport.SetHeight(p.bodyRect.H)
+	p.viewport.SetContent(p.renderTab(max(1, p.bodyRect.W)))
 }
 
 func (p *infoPage) renderTabs() string {
@@ -196,8 +206,10 @@ func money(t core.Theme, usd float64) string {
 // Layers gives the tab strip and the body their own hittable regions.
 func (p *infoPage) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.renderTabs()).ID("page.agent.info.tabs"),
-		lipgloss.NewLayer(p.viewport.View()).ID("page.agent.info.body"),
+		lipgloss.NewLayer(p.renderTabs()).ID("page.agent.info.tabs").
+			X(p.tabsRect.X).Y(p.tabsRect.Y),
+		lipgloss.NewLayer(p.viewport.View()).ID("page.agent.info.body").
+			X(p.bodyRect.X).Y(p.bodyRect.Y),
 	}
 }
 

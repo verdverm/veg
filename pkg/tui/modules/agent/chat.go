@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/tui/components/flex"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -39,6 +40,11 @@ type chatPage struct {
 	notice   string
 
 	width, height int
+
+	// rects come from the page's flex column: history flexes, the input is
+	// measured. Layers and the viewport are sized from them, so rendering and
+	// hit testing share one geometry pass.
+	historyRect, inputRect flex.Rect
 }
 
 func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
@@ -158,10 +164,15 @@ func (p *chatPage) relayout() {
 	p.textarea.SetHeight(2)
 	inputH := lipgloss.Height(p.renderInput())
 
-	bodyH := max(1, p.height-inputH)
-	p.viewport.SetWidth(p.width)
-	p.viewport.SetHeight(bodyH)
-	p.viewport.SetContent(p.renderBody(max(1, p.width)))
+	l := flex.Arrange(flex.Column(
+		flex.Text("history").WithFlex(1),
+		flex.Text("input").Fixed(0, inputH),
+	), p.width, p.height)
+	p.historyRect, p.inputRect = l.Rects[0].Rect, l.Rects[1].Rect
+
+	p.viewport.SetWidth(p.historyRect.W)
+	p.viewport.SetHeight(p.historyRect.H)
+	p.viewport.SetContent(p.renderBody(max(1, p.historyRect.W)))
 }
 
 func (p *chatPage) renderBody(width int) string {
@@ -182,8 +193,10 @@ func (p *chatPage) renderBody(width int) string {
 
 func (p *chatPage) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory),
-		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput),
+		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory).
+			X(p.historyRect.X).Y(p.historyRect.Y),
+		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput).
+			X(p.inputRect.X).Y(p.inputRect.Y),
 	}
 }
 

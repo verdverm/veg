@@ -46,9 +46,7 @@ type fakePage struct {
 	// oneLayer keeps geometry trivial for the cursor and hit-test tests
 	oneLayer bool
 
-	// noLayers makes the runtime wrap View() content into a single layer, which is
-	// how a plain string page renders. Use it when a test needs to identify the
-	// page's own View output in the frame.
+	// pages contribute their own layered geometry; plain string pages do not.
 	noLayers bool
 
 	cursor   *tea.Cursor
@@ -126,7 +124,9 @@ func (p *fakePage) Layers() []*lipgloss.Layer {
 	}
 	return []*lipgloss.Layer{
 		lipgloss.NewLayer(p.route).ID("page." + p.route),
-		lipgloss.NewLayer(p.title).ID("title." + p.route),
+		// The page arranges its own layers; the runtime only records the
+		// positions, so the second layer sits below the first like a flex column.
+		lipgloss.NewLayer(p.title).ID("title." + p.route).Y(1),
 	}
 }
 

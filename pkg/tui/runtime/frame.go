@@ -83,7 +83,7 @@ func (r *Runtime) pageLayers() ([]*lipgloss.Layer, map[string]image.Point) {
 	}
 	if lc, ok := page.(core.LayerContributor); ok {
 		if layers := lc.Layers(); len(layers) > 0 {
-			return layers, core.StackLayers(layers...)
+			return layers, core.LayerOffsets(layers...)
 		}
 	}
 

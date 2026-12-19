@@ -17,18 +17,16 @@ type LayerHitMsg struct {
 	RelX, RelY int
 }
 
-// StackLayers positions layers vertically by measured content height and
-// returns each layer's offset. Stacking is the only vertical layout primitive
-// here: nothing counts rows.
-func StackLayers(layers ...*lipgloss.Layer) map[string]image.Point {
+// LayerOffsets reports each layer's position as the page arranged it. Pages
+// lay out with flex and set X/Y on their layers from the computed rectangles;
+// the runtime only records what they decided, so the compositor, the cursor
+// math, and hit testing all read one geometry.
+func LayerOffsets(layers ...*lipgloss.Layer) map[string]image.Point {
 	offsets := make(map[string]image.Point, len(layers))
-	y := 0
 	for _, l := range layers {
-		l.Y(y)
 		if id := l.GetID(); id != "" {
-			offsets[id] = image.Point{Y: y}
+			offsets[id] = image.Point{X: l.GetX(), Y: l.GetY()}
 		}
-		y += lipgloss.Height(l.GetContent())
 	}
 	return offsets
 }

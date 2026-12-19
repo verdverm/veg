@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/table"
 
+	"github.com/verdverm/veg/pkg/tui/components/flex"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -33,6 +34,10 @@ type sessionsPage struct {
 	notice   string
 
 	width, height int
+
+	// rects come from the page's flex column: the table flexes, the hint is one
+	// row. Layers and the viewport are sized from them.
+	tableRect, hintRect flex.Rect
 }
 
 func newSessionsPage(ctx core.PageCtx, st *State) core.Page {
@@ -190,12 +195,15 @@ func (p *sessionsPage) Selected() SessionID {
 // relayout sizes the viewport and re-renders. The cursor is part of the rendered
 // content, so any cursor move re-renders.
 func (p *sessionsPage) relayout() {
-	hintH := 1
-	bodyH := max(1, p.height-hintH)
+	l := flex.Arrange(flex.Column(
+		flex.Text("table").WithFlex(1),
+		flex.Text("hint").Fixed(0, 1),
+	), p.width, p.height)
+	p.tableRect, p.hintRect = l.Rects[0].Rect, l.Rects[1].Rect
 
-	p.viewport.SetWidth(p.width)
-	p.viewport.SetHeight(bodyH)
-	p.viewport.SetContent(p.renderTable(max(1, p.width)))
+	p.viewport.SetWidth(p.tableRect.W)
+	p.viewport.SetHeight(p.tableRect.H)
+	p.viewport.SetContent(p.renderTable(max(1, p.tableRect.W)))
 }
 
 func (p *sessionsPage) renderTable(width int) string {
@@ -245,8 +253,10 @@ func (p *sessionsPage) hintLine() string {
 
 func (p *sessionsPage) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.viewport.View()).ID(layerSessionsTable),
-		lipgloss.NewLayer(p.hintLine()).ID(layerSessionsHint),
+		lipgloss.NewLayer(p.viewport.View()).ID(layerSessionsTable).
+			X(p.tableRect.X).Y(p.tableRect.Y),
+		lipgloss.NewLayer(p.hintLine()).ID(layerSessionsHint).
+			X(p.hintRect.X).Y(p.hintRect.Y),
 	}
 }
 
