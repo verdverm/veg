@@ -7,7 +7,7 @@ import (
 )
 
 cue: {
-	#ver: string | *"0.18.0"
+	#ver: string | *"0.18.1"
 
 	#goos:   string | *flags.goos
 	#goarch: string | *flags.arch

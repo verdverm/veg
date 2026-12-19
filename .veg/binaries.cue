@@ -23,7 +23,7 @@ ctr: {
 				]
 			}},
 			// replaces
-			env.Dir & {path: "/work/.extern/adk", source: src.adk.disk},
+			env.Dir & {path: "/work/.extern/adk", source: src.extern.adk},
 		]
 	}
 }
