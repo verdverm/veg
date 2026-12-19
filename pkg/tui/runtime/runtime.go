@@ -10,7 +10,6 @@ package runtime
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -24,8 +23,8 @@ import (
 // DefaultPath is where the runtime lands with no path given.
 const DefaultPath = "home"
 
-// Runtime is the composition root of the model tree. It owns chrome, navigation,
-// the dialog overlay, scoped key dispatch, and the theme. Pages are reached only
+// Runtime is the composition root of the model tree. It owns navigation, the
+// dialog overlay, scoped key dispatch, and the theme. Pages are reached only
 // through core.Page plus its optional capability interfaces.
 type Runtime struct {
 	// modules by prefix: the registry is the module list, nothing more.
@@ -42,7 +41,6 @@ type Runtime struct {
 	dialogSpecs []core.DialogSpec
 	commands    []core.Command
 	help        []core.HelpSection
-	status      []core.StatusItem
 
 	dialogs core.DialogManager
 
@@ -56,9 +54,6 @@ type Runtime struct {
 
 	width  int
 	height int
-
-	err error
-	msg string
 }
 
 // frame is one entry on the navigation stack.
@@ -110,7 +105,6 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		r.dialogSpecs = append(r.dialogSpecs, m.DialogSpecs()...)
 		r.commands = append(r.commands, m.Commands()...)
 		r.help = append(r.help, m.HelpSections()...)
-		r.status = append(r.status, m.StatusItems()...)
 	}
 
 	// Runtime-owned dialogs come last so a module can shadow their bindings.
@@ -119,12 +113,9 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		dialogs.HelpSpec(r.HelpSections),
 	)
 
-	r.sortStatus()
 	r.help = core.FoldHelpSections(r.help, r.staticHelp())
 
-	if _, err := r.navigate(core.Destination{Path: opts.InitialPath, Args: opts.InitialArgs}); err != nil {
-		return nil, err
-	}
+	r.navigate(core.Destination{Path: opts.InitialPath, Args: opts.InitialArgs})
 	return r, nil
 }
 
@@ -132,10 +123,6 @@ func (r *Runtime) staticHelp() []core.HelpSection {
 	return []core.HelpSection{
 		core.BindingsSection("Runtime", r.globals.ShortHelp()...),
 	}
-}
-
-func (r *Runtime) sortStatus() {
-	sort.SliceStable(r.status, func(i, j int) bool { return r.status[i].Order < r.status[j].Order })
 }
 
 // --- tea.Model ---
@@ -178,10 +165,6 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The overlay is sized here rather than during View: SetSize rebuilds
 		// the dialog's content, and a View that mutates is not repeatable.
 		r.dialogs.SetSize(r.width, r.height)
-		// A page is nested inside chrome, so the area it may draw in is smaller
-		// than the window. Forwarding the full window height makes every page
-		// exactly chrome-height too tall, and pages that lay out against their
-		// own height (viewport + input, table + hint) then overflow the frame.
 		return r, r.forwardSize()
 
 	case tea.KeyPressMsg:
@@ -198,10 +181,7 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case core.NavigateMsg:
 		r.dialogs.Close()
-		if _, err := r.navigate(msg.Destination()); err != nil {
-			r.err = err
-			return r, nil
-		}
+		r.navigate(msg.Destination())
 		return r, tea.Sequence(r.initActive(), r.relayout())
 
 	case core.BackMsg:
@@ -236,14 +216,6 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		r.dialogs.Close()
 		return r, cmd
-
-	case core.SetStatusMsg:
-		r.msg = msg.Text
-		return r, nil
-
-	case core.ErrMsg:
-		r.err = msg
-		return r, nil
 	}
 
 	// Everything else is a command result or a module message. An open dialog is
@@ -276,24 +248,23 @@ func (r *Runtime) forwardTheme() {
 	}
 }
 
-// relayout re-sends the page area so the newly shown page sizes itself. A
+// relayout re-sends the window size so the newly shown page sizes itself. A
 // navigation message is never forwarded to a page: it addressed the runtime.
 func (r *Runtime) relayout() tea.Cmd {
-	w, h, ok := r.pageArea()
-	if !ok {
+	if r.width <= 0 || r.height <= 0 {
 		return nil
 	}
 	return func() tea.Msg {
-		return tea.WindowSizeMsg{Width: w, Height: h}
+		return tea.WindowSizeMsg{Width: r.width, Height: r.height}
 	}
 }
 
 // --- navigation ---
 
 // navigate resolves a destination and pushes it on the navigation stack. An
-// unresolvable path lands on the not-found page, never an error dialog or a
-// crash: a mistyped CLI argument stays recoverable.
-func (r *Runtime) navigate(dest core.Destination) (core.Page, error) {
+// unresolvable path lands on the not-found page, never an error or a crash: a
+// mistyped CLI argument stays recoverable.
+func (r *Runtime) navigate(dest core.Destination) core.Page {
 	path := core.TrimPath(dest.Path)
 	if path == "" {
 		path = DefaultPath
@@ -301,12 +272,12 @@ func (r *Runtime) navigate(dest core.Destination) (core.Page, error) {
 
 	// Already at the top of the stack: never grow the stack, never rebuild.
 	if f := r.current(); f != nil && f.path == path {
-		return f.page, nil
+		return f.page
 	}
 
 	page := r.pageAt(path, dest.Args)
 	r.stack = append(r.stack, frame{path: path, args: copyArgs(dest.Args), page: page})
-	return page, nil
+	return page
 }
 
 // pageAt returns the retained page for a concrete path, building it once. The

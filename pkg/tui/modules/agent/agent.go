@@ -7,8 +7,8 @@
 // sees those segments.
 //
 // It is also the reference for what a module contributes: a path handler,
-// dialogs, commands, help, and status items — registered once at composition
-// time, with no runtime surgery.
+// dialogs, commands, and help — registered once at composition time, with no
+// runtime surgery.
 package agent
 
 import (
@@ -41,8 +41,8 @@ const (
 	DialogEnvirons = "agent.envs"
 )
 
-// State is the module's own state, shared by its pages, dialogs, and status
-// closures through factory closures. The runtime never sees it.
+// State is the module's own state, shared by its pages and dialogs through
+// factory closures. The runtime never sees it.
 type State struct {
 	svc Service
 
@@ -81,19 +81,19 @@ func Module(svc Service) core.Module {
 		key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "agents")),
 		svc.Agents, func(name string) tea.Cmd {
 			st.selected.Agent = name
-			return core.SetStatus("agent: " + name)
+			return nil
 		}))
 	m.AddDialog(dialogs.ListSpec(DialogModels, "models",
 		key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "models")),
 		svc.Models, func(name string) tea.Cmd {
 			st.selected.Model = name
-			return core.SetStatus("model: " + name)
+			return nil
 		}))
 	m.AddDialog(dialogs.ListSpec(DialogEnvirons, "environs",
 		key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "environ")),
 		svc.Environs, func(name string) tea.Cmd {
 			st.selected.EnvName = name
-			return core.SetStatus("environ: " + name)
+			return nil
 		}))
 
 	m.AddCommand(core.Command{
@@ -106,28 +106,6 @@ func Module(svc Service) core.Module {
 
 	m.AddHelp(core.BindingsSection("Sessions", navBindings...))
 	m.AddHelp(core.BindingsSection("Agent selection", selectionBindings...))
-
-	m.AddStatus(core.StatusItem{
-		ID:    "agent.selection",
-		Order: 10,
-		Render: func(t core.Theme) string {
-			sel := st.Selection()
-			parts := make([]string, 0, 3)
-			if sel.Agent != "" {
-				parts = append(parts, "agent:"+sel.Agent)
-			}
-			if sel.Model != "" {
-				parts = append(parts, "model:"+sel.Model)
-			}
-			if sel.EnvName != "" {
-				parts = append(parts, "env:"+sel.EnvName)
-			}
-			if len(parts) == 0 {
-				return ""
-			}
-			return t.Text().Render(strings.Join(parts, " "))
-		},
-	})
 
 	return m
 }

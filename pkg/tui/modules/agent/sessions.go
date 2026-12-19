@@ -29,6 +29,8 @@ type sessionsPage struct {
 	viewport viewport.Model
 	cursor   int
 	rows     []SessionSummary
+	loadErr  error
+	notice   string
 
 	width, height int
 }
@@ -58,14 +60,14 @@ func (p *sessionsPage) SetTheme(t core.Theme) {
 func (p *sessionsPage) reload() tea.Cmd {
 	return func() tea.Msg {
 		sessions, err := p.state.Service().ListSessions()
-		if err != nil {
-			return core.ErrMsg{Err: err}
-		}
-		return sessionsLoadedMsg{sessions: sessions}
+		return sessionsLoadedMsg{sessions: sessions, err: err}
 	}
 }
 
-type sessionsLoadedMsg struct{ sessions []SessionSummary }
+type sessionsLoadedMsg struct {
+	sessions []SessionSummary
+	err      error
+}
 
 type sessionsDeletedMsg struct{ deleted SessionID }
 
@@ -82,8 +84,16 @@ func (p *sessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 
 	case sessionsLoadedMsg:
-		p.rows = msg.sessions
+		p.loadErr = msg.err
+		if msg.err == nil {
+			p.rows = msg.sessions
+		}
 		p.clampCursor()
+		p.relayout()
+		return p, nil
+
+	case sessionsErrMsg:
+		p.loadErr = msg.err
 		p.relayout()
 		return p, nil
 
@@ -99,7 +109,8 @@ func (p *sessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		p.clampCursor()
 		p.relayout()
-		return p, core.SetStatus("deleted " + string(msg.deleted))
+		p.notice = "deleted " + string(msg.deleted)
+		return p, nil
 
 	case tea.KeyPressMsg:
 		switch {
@@ -145,7 +156,9 @@ func (p *sessionsPage) current() (SessionSummary, bool) {
 func (p *sessionsPage) openRoute(build func(SessionID) string) tea.Cmd {
 	sess, ok := p.current()
 	if !ok {
-		return core.SetStatus("no session selected")
+		p.notice = "no session selected"
+		p.relayout()
+		return nil
 	}
 	return core.GoTo(build(sess.ID), nil)
 }
@@ -153,15 +166,20 @@ func (p *sessionsPage) openRoute(build func(SessionID) string) tea.Cmd {
 func (p *sessionsPage) deleteCurrent() tea.Cmd {
 	sess, ok := p.current()
 	if !ok {
-		return core.SetStatus("no session selected")
+		p.notice = "no session selected"
+		p.relayout()
+		return nil
 	}
 	return func() tea.Msg {
 		if err := p.state.Service().DeleteSession(sess.ID); err != nil {
-			return core.ErrMsg{Err: err}
+			return sessionsErrMsg{err: err}
 		}
 		return sessionsDeletedMsg{deleted: sess.ID}
 	}
 }
+
+// sessionsErrMsg carries a delete failure back into the page's own state.
+type sessionsErrMsg struct{ err error }
 
 // Selected is exposed for tests: the cursor position is the page's own state.
 func (p *sessionsPage) Selected() SessionID {
@@ -213,6 +231,12 @@ func (p *sessionsPage) table() *table.Table {
 }
 
 func (p *sessionsPage) hintLine() string {
+	if p.notice != "" {
+		return p.theme.Text().Render(p.notice)
+	}
+	if p.loadErr != nil {
+		return p.theme.StatusErr().Render(p.loadErr.Error())
+	}
 	if len(p.rows) == 0 {
 		return p.theme.Dim().Render("no sessions · r refreshes from the mock store")
 	}

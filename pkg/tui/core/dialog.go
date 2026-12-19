@@ -6,12 +6,8 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Layer IDs owned by the runtime. Page layers are named by the pages themselves.
-const (
-	LayerHeader  = "chrome.header"
-	LayerStatus  = "chrome.status"
-	LayerOverlay = "overlay"
-)
+// LayerOverlay is the dialog overlay's layer ID.
+const LayerOverlay = "overlay"
 
 // Dialog is a self-contained modal. Implementations own their components and
 // keymaps and talk to the application through ordinary messages, returned as

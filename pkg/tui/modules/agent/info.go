@@ -28,6 +28,7 @@ type infoPage struct {
 	tab      int
 
 	snapshot SessionSnapshot
+	loadErr  error
 
 	width, height int
 }
@@ -56,16 +57,14 @@ func (p *infoPage) load() tea.Cmd {
 	sid := p.sid
 	return func() tea.Msg {
 		snap, err := p.state.Service().GetSession(sid)
-		if err != nil {
-			return core.ErrMsg{Err: err}
-		}
-		return infoLoadedMsg{sid: sid, snapshot: snap}
+		return infoLoadedMsg{sid: sid, snapshot: snap, err: err}
 	}
 }
 
 type infoLoadedMsg struct {
 	sid      SessionID
 	snapshot SessionSnapshot
+	err      error
 }
 
 func (p *infoPage) KeyBindings() []key.Binding {
@@ -85,6 +84,7 @@ func (p *infoPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.snapshot = msg.snapshot
+		p.loadErr = msg.err
 		p.relayout()
 		return p, nil
 
@@ -128,6 +128,9 @@ func (p *infoPage) renderTabs() string {
 }
 
 func (p *infoPage) renderTab(width int) string {
+	if p.loadErr != nil {
+		return p.theme.StatusErr().Render(p.loadErr.Error())
+	}
 	var content string
 	switch infoTabs[p.tab] {
 	case "summary":

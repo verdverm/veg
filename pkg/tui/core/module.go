@@ -4,7 +4,7 @@ import tea "charm.land/bubbletea/v2"
 
 // Module is a feature package's registration bundle: the path prefix it
 // answers for, the handler that turns the rest of a path into a page, and the
-// dialogs, command entries, help sections, and status-bar items it contributes.
+// dialogs, command entries, and help sections it contributes.
 //
 // A module is registered once in the composition root. The runtime strips the
 // prefix and hands the module the remaining path segments, so a module is
@@ -16,7 +16,6 @@ type Module interface {
 	DialogSpecs() []DialogSpec
 	Commands() []Command
 	HelpSections() []HelpSection
-	StatusItems() []StatusItem
 }
 
 // RouteFunc turns the path below a module's prefix into a page. rest is the
@@ -35,7 +34,6 @@ type ModuleDef struct {
 	dialogs  []DialogSpec
 	commands []Command
 	help     []HelpSection
-	status   []StatusItem
 }
 
 func NewModule(name, prefix string) *ModuleDef {
@@ -66,11 +64,6 @@ func (m *ModuleDef) AddHelp(section HelpSection) *ModuleDef {
 	return m
 }
 
-func (m *ModuleDef) AddStatus(item StatusItem) *ModuleDef {
-	m.status = append(m.status, item)
-	return m
-}
-
 // Route implements Module. A module with no handler serves nothing.
 func (m *ModuleDef) Route(ctx PageCtx, rest []string, args map[string]string) Page {
 	if m.route == nil {
@@ -82,15 +75,6 @@ func (m *ModuleDef) Route(ctx PageCtx, rest []string, args map[string]string) Pa
 func (m *ModuleDef) DialogSpecs() []DialogSpec   { return m.dialogs }
 func (m *ModuleDef) Commands() []Command         { return m.commands }
 func (m *ModuleDef) HelpSections() []HelpSection { return m.help }
-func (m *ModuleDef) StatusItems() []StatusItem   { return m.status }
-
-// StatusItem is a status-bar contribution. Render is a closure over the
-// module's own state, so the runtime never reaches into a module for data.
-type StatusItem struct {
-	ID     string
-	Order  int
-	Render func(t Theme) string
-}
 
 // Command is a command entry. Run is a command the runtime executes when the
 // entry is accepted; navigation entries are made with GoTo.

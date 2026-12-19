@@ -1,7 +1,7 @@
 // Package home is the tracer bullet's landing page: lorem content, one mock
 // action, nothing else. It proves a module can register a path prefix, serve a
-// page beneath it, contribute help and a status item, and be reachable from the
-// command list with zero runtime changes.
+// page beneath it, contribute help, and be reachable from the command list
+// with zero runtime changes.
 package home
 
 import (
@@ -24,16 +24,14 @@ func Module() core.Module {
 		Title:    "refresh mock status",
 		Group:    "home",
 		Keywords: []string{"mock", "status"},
-		Run:      core.SetStatus("refreshed (mock)"),
+		Run:      func() tea.Msg { return refreshedMsg{} },
 	})
 	m.AddHelp(core.BindingsSection("Home", refreshBinding))
-	m.AddStatus(core.StatusItem{
-		ID:     "home",
-		Order:  -10,
-		Render: func(t core.Theme) string { return t.StatusOK().Render("mock runtime") },
-	})
 	return m
 }
+
+// refreshedMsg is the refresh action's own result: the page decides what to
+// show, the runtime never renders it.
 
 var refreshBinding = key.NewBinding(
 	key.WithKeys("r"),
@@ -48,10 +46,13 @@ func handle(ctx core.PageCtx, rest []string, _ map[string]string) core.Page {
 	return &page{theme: ctx.Theme}
 }
 
+type refreshedMsg struct{}
+
 type page struct {
 	theme core.Theme
 
 	width, height int
+	notice        string
 }
 
 func (p *page) Route() string { return Prefix }
@@ -75,9 +76,12 @@ func (p *page) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		p.width = msg.Width
 		p.height = msg.Height
+	case refreshedMsg:
+		p.notice = "refreshed (mock)"
+		return p, nil
 	case tea.KeyPressMsg:
 		if key.Matches(msg, refreshBinding) {
-			return p, core.SetStatus("refreshed (mock)")
+			return p, func() tea.Msg { return refreshedMsg{} }
 		}
 	}
 	return p, nil
@@ -106,6 +110,9 @@ func (p *page) body() string {
 	content := lipgloss.JoinVertical(lipgloss.Left,
 		title, lead, "", lipgloss.JoinVertical(lipgloss.Left, lines...),
 	)
+	if p.notice != "" {
+		content = lipgloss.JoinVertical(lipgloss.Left, content, "", p.theme.Text().Render(p.notice))
+	}
 
 	if p.width > 0 {
 		content = lipgloss.NewStyle().

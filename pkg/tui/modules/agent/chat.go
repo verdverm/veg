@@ -23,8 +23,8 @@ var keySendDraft = key.NewBinding(
 )
 
 // chatPage is a chat history plus a draft textarea. There is no prompt submission
-// in this phase: alt+enter only reports to the status line, which is the seam a
-// real submit will occupy.
+// in this phase: alt+enter only records what the draft would be, which is the
+// seam a real submit will occupy.
 type chatPage struct {
 	theme core.Theme
 	state *State
@@ -35,6 +35,8 @@ type chatPage struct {
 
 	snapshot SessionSnapshot
 	draft    string
+	loadErr  error
+	notice   string
 
 	width, height int
 }
@@ -67,16 +69,14 @@ func (p *chatPage) load() tea.Cmd {
 	sid := p.sid
 	return func() tea.Msg {
 		snap, err := p.state.Service().GetSession(sid)
-		if err != nil {
-			return core.ErrMsg{Err: err}
-		}
-		return chatLoadedMsg{sid: sid, snapshot: snap}
+		return chatLoadedMsg{sid: sid, snapshot: snap, err: err}
 	}
 }
 
 type chatLoadedMsg struct {
 	sid      SessionID
 	snapshot SessionSnapshot
+	err      error
 }
 
 func (p *chatPage) KeyBindings() []key.Binding {
@@ -114,6 +114,7 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, nil
 		}
 		p.snapshot = msg.snapshot
+		p.loadErr = msg.err
 		p.relayout()
 		return p, nil
 
@@ -130,9 +131,12 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, core.GoTo(PathInfo(p.sid), nil)
 		case key.Matches(msg, keySendDraft):
 			if p.draft == "" {
-				return p, core.SetStatus("draft is empty (submit is a mock)")
+				p.notice = "draft is empty (submit is a mock)"
+			} else {
+				p.notice = "draft captured, not submitted: " + p.draft
 			}
-			return p, core.SetStatus("draft captured, not submitted: " + p.draft)
+			p.relayout()
+			return p, nil
 		}
 	}
 
@@ -159,6 +163,9 @@ func (p *chatPage) relayout() {
 }
 
 func (p *chatPage) renderBody(width int) string {
+	if p.loadErr != nil {
+		return p.theme.StatusErr().Render(p.loadErr.Error())
+	}
 	if len(p.snapshot.Messages) == 0 {
 		return p.theme.Dim().Render("no chat history loaded for " + string(p.sid))
 	}
@@ -179,9 +186,13 @@ func (p *chatPage) Layers() []*lipgloss.Layer {
 }
 
 func (p *chatPage) renderInput() string {
+	hint := "alt+enter submit (mock) · esc back · i info"
+	if p.notice != "" {
+		hint = p.notice
+	}
 	body := lipgloss.JoinVertical(lipgloss.Left,
 		p.textarea.View(),
-		p.theme.Dim().Render("alt+enter submit (mock) · esc back · i info"),
+		p.theme.Dim().Render(hint),
 	)
 	return p.theme.Border().
 		Width(max(1, p.width-2)).
