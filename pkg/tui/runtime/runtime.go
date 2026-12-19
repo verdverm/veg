@@ -10,6 +10,7 @@ package runtime
 
 import (
 	"fmt"
+	"path"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -44,23 +45,13 @@ type Runtime struct {
 
 	dialogs core.DialogManager
 
-	// pages retained by concrete path, and the paths that have run Init, so a
-	// retained page does not re-run it on every visit.
-	pages  map[string]core.Page
-	inited map[string]bool
-
-	// stack is the navigation state: the current path is the top. Back pops.
-	stack []frame
+	// page is the page currently shown and path is the destination it came
+	// from. Retention, history, and init-once are the module's business.
+	page core.Page
+	path string
 
 	width  int
 	height int
-}
-
-// frame is one entry on the navigation stack.
-type frame struct {
-	path string
-	args map[string]string
-	page core.Page
 }
 
 // Options configures the composition. NewRuntime performs no I/O: everything
@@ -83,14 +74,12 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		theme:    core.DefaultTheme(),
 		globals:  core.DefaultGlobalBindings(),
 		modules:  opts.Modules,
-		pages:    make(map[string]core.Page),
-		inited:   make(map[string]bool),
 	}
 
 	// The registry must be complete before anything resolves a path. An empty
 	// or duplicate prefix is a composition error, not a runtime surprise.
 	for _, m := range opts.Modules {
-		prefix := core.TrimPath(m.Prefix())
+		prefix := cleanPath(m.Prefix())
 		if prefix == "" {
 			return nil, fmt.Errorf("module %q: empty path prefix", m.Name())
 		}
@@ -128,19 +117,16 @@ func (r *Runtime) staticHelp() []core.HelpSection {
 // --- tea.Model ---
 
 func (r *Runtime) Init() tea.Cmd {
-	return tea.Batch(tea.RequestBackgroundColor, r.initActive())
+	return tea.Batch(tea.RequestBackgroundColor, r.pageInit())
 }
 
-func (r *Runtime) initActive() tea.Cmd {
-	f := r.current()
-	if f == nil || f.page == nil {
+// pageInit runs the active page's Init. Whether that is idempotent is the
+// page's own concern: a module that retains a page decides if a revisit reloads.
+func (r *Runtime) pageInit() tea.Cmd {
+	if r.page == nil {
 		return nil
 	}
-	if r.inited[f.path] {
-		return nil
-	}
-	r.inited[f.path] = true
-	return f.page.Init()
+	return r.page.Init()
 }
 
 func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -150,13 +136,12 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.BackgroundColorMsg:
 		r.theme = core.NewTheme(msg.IsDark())
-		// Retained pages and an open dialog each hold a Theme of their own,
+		// The open dialog and the active page each hold a Theme of their own,
 		// copied in at construction, so the runtime reassigning its own field
-		// would leave everything downstream rendering the startup theme. The
-		// push goes to every consumer that exists right now, including pages
-		// nobody is looking at — a retained page is one back away.
+		// would leave them rendering the startup theme. A page a module retains
+		// and hands back later gets the theme pushed on navigate.
 		r.dialogs.SetTheme(r.theme)
-		r.forwardTheme()
+		r.pushTheme(r.page)
 		return r, nil
 
 	case tea.WindowSizeMsg:
@@ -182,14 +167,7 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case core.NavigateMsg:
 		r.dialogs.Close()
 		r.navigate(msg.Destination())
-		return r, tea.Sequence(r.initActive(), r.relayout())
-
-	case core.BackMsg:
-		if !r.pop() {
-			return r, nil
-		}
-		r.dialogs.Close()
-		return r, tea.Sequence(r.initActive(), r.relayout())
+		return r, tea.Sequence(r.pageInit(), r.relayout())
 
 	case core.OpenDialogMsg:
 		if spec := core.SpecForID(r.pageDialogSpecs(), msg.ID); spec != nil {
@@ -237,14 +215,11 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return r, r.forward(msg)
 }
 
-// forwardTheme pushes the current theme to every retained page. Pages are kept
-// across visits, so a page that is not on screen still has to re-derive its
-// styles: it renders the moment navigation lands on it.
-func (r *Runtime) forwardTheme() {
-	for _, p := range r.pages {
-		if recv, ok := p.(core.ThemeReceiver); ok {
-			recv.SetTheme(r.theme)
-		}
+// pushTheme hands the current theme to a page. A module may retain a page built
+// under an earlier theme, so the push happens every time one is shown.
+func (r *Runtime) pushTheme(p core.Page) {
+	if recv, ok := p.(core.ThemeReceiver); ok {
+		recv.SetTheme(r.theme)
 	}
 }
 
@@ -261,96 +236,47 @@ func (r *Runtime) relayout() tea.Cmd {
 
 // --- navigation ---
 
-// navigate resolves a destination and pushes it on the navigation stack. An
-// unresolvable path lands on the not-found page, never an error or a crash: a
-// mistyped CLI argument stays recoverable.
-func (r *Runtime) navigate(dest core.Destination) core.Page {
-	path := core.TrimPath(dest.Path)
-	if path == "" {
-		path = DefaultPath
-	}
-
-	// Already at the top of the stack: never grow the stack, never rebuild.
-	if f := r.current(); f != nil && f.path == path {
-		return f.page
-	}
-
-	page := r.pageAt(path, dest.Args)
-	r.stack = append(r.stack, frame{path: path, args: copyArgs(dest.Args), page: page})
-	return page
+// cleanPath normalizes a path: leading, trailing, and repeated slashes gone.
+func cleanPath(p string) string {
+	return strings.Trim(path.Join(p), "/")
 }
 
-// pageAt returns the retained page for a concrete path, building it once. The
-// module registered under the first segment owns everything below it: the
-// runtime strips the prefix and hands over the remaining segments and the
-// arguments, and never learns what those segments mean.
-func (r *Runtime) pageAt(path string, args map[string]string) core.Page {
-	if p, ok := r.pages[path]; ok {
-		return p
+// navigate resolves a destination to the page its module returns. An
+// unresolvable path lands on the not-found page, never an error or a crash: a
+// mistyped CLI argument stays recoverable. Whether a page is retained is the
+// module's business, so the same destination may hand back the same instance.
+func (r *Runtime) navigate(dest core.Destination) {
+	p := cleanPath(dest.Path)
+	if p == "" {
+		p = DefaultPath
+	}
+	if p == r.path {
+		return
 	}
 
-	segs := core.SplitPath(path)
-	var p core.Page
+	segs := strings.Split(p, "/")
+	var page core.Page
 	if m, ok := r.byPrefix[segs[0]]; ok {
 		// Modules are ignorant of their own prefix: the runtime strips it and
 		// hands over only the segments below it.
-		p = m.Route(core.PageCtx{Theme: r.theme}, segs[1:], copyArgs(args))
+		page = m.Route(core.PageCtx{Theme: r.theme}, segs[1:], copyArgs(dest.Args))
 	}
-	if p == nil {
-		p = core.NotFoundPage(path, core.PageCtx{Theme: r.theme})
+	if page == nil {
+		page = core.NotFoundPage(p, core.PageCtx{Theme: r.theme})
 	}
+	// The factory got the theme through PageCtx, but a module may hand back a
+	// page built under an earlier theme, so the push is unconditional.
+	r.pushTheme(page)
 
-	// The factory got the theme through PageCtx, but a page that ignores its
-	// context would still build with its own default. Pushing here makes every
-	// new instance render with the current theme, uniformly with the flip push.
-	if recv, ok := p.(core.ThemeReceiver); ok {
-		recv.SetTheme(r.theme)
-	}
-	r.pages[path] = p
-	return p
+	r.path = p
+	r.page = page
 }
 
-// pop removes the top of the stack. The first path stays: there is nothing
-// beneath it.
-func (r *Runtime) pop() bool {
-	if len(r.stack) <= 1 {
-		return false
-	}
-	r.stack = r.stack[:len(r.stack)-1]
-	return true
-}
+// ActivePage is the page the active destination resolved to.
+func (r *Runtime) ActivePage() core.Page { return r.page }
 
-// current is the frame on top of the stack, nil before the first navigation.
-func (r *Runtime) current() *frame {
-	if len(r.stack) == 0 {
-		return nil
-	}
-	return &r.stack[len(r.stack)-1]
-}
-
-// ActivePage is the page on top of the navigation stack.
-func (r *Runtime) ActivePage() core.Page {
-	if f := r.current(); f != nil {
-		return f.page
-	}
-	return nil
-}
-
-// ActivePath is the concrete path on top of the navigation stack.
-func (r *Runtime) ActivePath() string {
-	if f := r.current(); f != nil {
-		return f.path
-	}
-	return ""
-}
-
-// ActiveArgs are the arguments the active destination was constructed with.
-func (r *Runtime) ActiveArgs() map[string]string {
-	if f := r.current(); f != nil {
-		return f.args
-	}
-	return nil
-}
+// ActivePath is the active destination's path.
+func (r *Runtime) ActivePath() string { return r.path }
 
 func copyArgs(args map[string]string) map[string]string {
 	if len(args) == 0 {

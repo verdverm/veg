@@ -3,5 +3,4 @@ a mock runtime, no database, no container engine
 
   • ctrl+space   commands, anywhere
   • ctrl+?       aggregated help from every module
-  • alt+left     back
   • q / ctrl+c   quit

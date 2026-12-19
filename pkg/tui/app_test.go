@@ -53,11 +53,6 @@ func TestSmoke(t *testing.T) {
 		t.Errorf("bad path page title = %q, want not found", got)
 	}
 
-	// back pops the stack without going out of range
-	for range 8 {
-		send(core.BackMsg{})
-	}
-
 	// dialogs and pages at a size where components clamp
 	send(tea.WindowSizeMsg{Width: 24, Height: 8})
 	send(core.OpenDialogMsg{ID: "commands"})

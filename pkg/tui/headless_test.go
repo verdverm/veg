@@ -138,29 +138,25 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 	}
 }
 
-// Retention and history across a real sequence of navigations: each visit must
-// resolve, and the two params of the same pattern must not share a page.
+// Retention across a real sequence of navigations: each destination resolves and
+// the two params of the same pattern must not share a page.
 func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 	app, err := newApp("home")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	final, _ := runProgram(t, app,
-		core.NavigateMsg{Path: "agent/sessions/mock-1/chat"},
-		core.NavigateMsg{Path: "agent/sessions/mock-2/chat"},
-	)
+	one, _ := runProgram(t, app, core.NavigateMsg{Path: "agent/sessions/mock-1/chat"})
+	if got := one.ActivePath(); got != "agent/sessions/mock-1/chat" {
+		t.Fatalf("path = %q, want agent/sessions/mock-1/chat", got)
+	}
+	first := one.ActivePage()
 
-	if got := final.ActivePath(); got != "agent/sessions/mock-2/chat" {
+	two, _ := runProgram(t, one, core.NavigateMsg{Path: "agent/sessions/mock-2/chat"})
+	if got := two.ActivePath(); got != "agent/sessions/mock-2/chat" {
 		t.Fatalf("path = %q, want agent/sessions/mock-2/chat", got)
 	}
-	snapshot := final.ActivePage()
-
-	final, _ = runProgram(t, final, core.BackMsg{})
-	if got := final.ActivePath(); got != "agent/sessions/mock-1/chat" {
-		t.Fatalf("back landed on %q, want agent/sessions/mock-1/chat", got)
-	}
-	if final.ActivePage() == snapshot {
+	if first == two.ActivePage() {
 		t.Error("two session ids share one page instance: drafts would leak between them")
 	}
 }

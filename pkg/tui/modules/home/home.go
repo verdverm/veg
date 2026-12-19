@@ -99,7 +99,6 @@ func (p *page) body() string {
 	bullets := []string{
 		"ctrl+space   commands, anywhere",
 		"ctrl+?       aggregated help from every module",
-		"alt+left     back",
 		"q / ctrl+c   quit",
 	}
 	lines := make([]string, 0, len(bullets))

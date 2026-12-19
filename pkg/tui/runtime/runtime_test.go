@@ -159,7 +159,7 @@ func (m *fakeModule) HelpSections() []core.HelpSection { return m.help }
 
 // Route serves the segments below the prefix from its table.
 func (m *fakeModule) Route(ctx core.PageCtx, rest []string, args map[string]string) core.Page {
-	f, ok := m.routes[core.JoinPath(rest)]
+	f, ok := m.routes[strings.Join(rest, "/")]
 	if !ok {
 		return nil
 	}
@@ -191,11 +191,11 @@ func (m *fakeModule) addPage(path, title string, mutate func(*fakePage)) *fakeMo
 	if m.routes == nil {
 		m.routes = map[string]func(core.PageCtx, map[string]string) core.Page{}
 	}
-	segs := core.SplitPath(path)
+	segs := strings.Split(path, "/")
 	if m.prefix == "" {
 		m.prefix = segs[0]
 	}
-	m.routes[core.JoinPath(segs[1:])] = func(core.PageCtx, map[string]string) core.Page {
+	m.routes[strings.Join(segs[1:], "/")] = func(core.PageCtx, map[string]string) core.Page {
 		p := newFakePage(path, title)
 		if mutate != nil {
 			mutate(p)
@@ -328,12 +328,6 @@ var (
 	}
 	keyHelp = func(tb testing.TB) tea.KeyPressMsg {
 		return press(tb, "ctrl+shift+/", tea.Key{Code: '/', Mod: tea.ModCtrl | tea.ModShift})
-	}
-	keyBack = func(tb testing.TB) tea.KeyPressMsg {
-		return press(tb, "alt+left", tea.Key{Code: tea.KeyLeft, Mod: tea.ModAlt})
-	}
-	keyFwd = func(tb testing.TB) tea.KeyPressMsg {
-		return press(tb, "alt+right", tea.Key{Code: tea.KeyRight, Mod: tea.ModAlt})
 	}
 )
 
@@ -482,7 +476,7 @@ func TestNavigateSwitchesPage(t *testing.T) {
 	}
 }
 
-func TestRetainedPageRunsInitOnce(t *testing.T) {
+func TestNavigateRunsTheNewPageInit(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
 		addPage(pathHome, "home", nil).
 		addPage(pathRecords, "records", nil)
@@ -490,18 +484,8 @@ func TestRetainedPageRunsInitOnce(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 	send(t, app, core.NavigateMsg{Path: pathRecords})
 
-	page := mod.page(t, pathRecords)
-	if page.initCount != 1 {
-		t.Fatalf("Init ran %d times on first visit, want 1", page.initCount)
-	}
-
-	send(t, app, core.NavigateMsg{Path: pathHome}, core.BackMsg{})
-
-	if page.initCount != 1 {
-		t.Errorf("Init re-ran on a retained page: %d times", page.initCount)
-	}
-	if got := app.ActivePath(); got != pathRecords {
-		t.Errorf("back landed on %q, want %q", got, pathRecords)
+	if got := mod.page(t, pathRecords).initCount; got != 1 {
+		t.Fatalf("Init ran %d times on navigation, want 1", got)
 	}
 }
 
@@ -509,15 +493,16 @@ func TestNavigateToCurrentPathIsIdempotent(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
 
 	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 	for range 3 {
 		send(t, app, core.NavigateMsg{Path: pathHome})
 	}
 	if got := app.ActivePath(); got != pathHome {
-		t.Fatalf("pattern = %q", got)
+		t.Fatalf("path = %q", got)
 	}
-	send(t, app, keyBack(t))
-	if got := app.ActivePath(); got != pathHome {
-		t.Errorf("repeat navigation grew history: back landed on %q, want %q", got, pathHome)
+	// Already active: no second factory call, no second instance.
+	if app.ActivePage() != core.Page(page) {
+		t.Error("re-navigating to the active path rebuilt the page")
 	}
 }
 

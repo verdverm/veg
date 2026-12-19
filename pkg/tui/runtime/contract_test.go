@@ -147,44 +147,27 @@ func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 	}
 }
 
-// The runtime reassigning its own theme field is not enough: pages are retained
-// and dialogs can be open across the flip, and each holds its own Theme value.
-func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
+// The runtime reassigning its own theme field is not enough: the open dialog and
+// the active page each hold a Theme of their own, copied in at construction.
+func TestThemeChangeReachesTheActivePageAndOpenDialogs(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		// noLayers routes the page's own View() content through the runtime's
-		// wrapping layer, which is what a plain string page does. "home body" is
-		// then page output only: chrome never renders it, and the records page
-		// renders "records body", so a stale or dropped page cannot pass.
 		addPage(pathHome, "themed page", func(p *fakePage) { p.noLayers = true }).
-		addPage(pathRecords, "records page", func(p *fakePage) { p.noLayers = true }).
 		addDialogSpec(spec)
 
 	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
-	// Visiting records keeps two retained instances alive at once, which is the
-	// case that a runtime-only theme field would get wrong.
-	send(t, app, core.NavigateMsg{Path: pathRecords})
-	send(t, app, core.NavigateMsg{Path: pathHome})
-
-	themed := map[string]*fakePage{
-		"active":   mod.page(t, pathHome),
-		"retained": mod.page(t, pathRecords),
-	}
-	for name, p := range themed {
-		if !p.theme.IsDark() {
-			t.Fatalf("%s page did not start dark", name)
-		}
+	if !page.theme.IsDark() {
+		t.Fatal("page did not start dark")
 	}
 
 	send(t, app, tea.BackgroundColorMsg{Color: color.White})
 	if app.ActiveTheme().IsDark() {
 		t.Fatal("runtime theme did not follow the reported light background")
 	}
-	for name, p := range themed {
-		if p.theme.IsDark() {
-			t.Errorf("%s page still renders dark after a light background was reported", name)
-		}
+	if page.theme.IsDark() {
+		t.Error("active page still renders dark after a light background was reported")
 	}
 
 	// And a dialog opened after that flip, then flipped again while open.
@@ -196,10 +179,8 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	if !dlg.theme.IsDark() {
 		t.Error("open dialog did not follow the flip back to dark")
 	}
-	for name, p := range themed {
-		if !p.theme.IsDark() {
-			t.Errorf("%s page did not follow the flip back to dark", name)
-		}
+	if !page.theme.IsDark() {
+		t.Error("active page did not follow the flip back to dark")
 	}
 
 	// Back to light, and a real frame is what proves nothing was lost.
@@ -208,9 +189,6 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	content := goldentest.Normalize(app.View().Content)
 	if !strings.Contains(content, "home body") {
 		t.Errorf("active page content lost across a theme flip:\n%s", content)
-	}
-	if strings.Contains(content, "records body") {
-		t.Errorf("the retained page leaked into the active frame:\n%s", content)
 	}
 }
 

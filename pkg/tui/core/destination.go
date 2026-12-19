@@ -1,8 +1,6 @@
 package core
 
 import (
-	"strings"
-
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -31,9 +29,6 @@ func (m NavigateMsg) Destination() Destination {
 func GoTo(path string, args map[string]string) tea.Cmd {
 	return func() tea.Msg { return NavigateMsg{Path: path, Args: args} }
 }
-
-// BackMsg pops the navigation stack.
-type BackMsg struct{}
 
 // NotFoundPrefix is the prefix of the page shown for a path nothing serves.
 const NotFoundPrefix = "notfound"
@@ -73,25 +68,4 @@ func (p *notFoundPage) View() tea.View {
 	path := p.t.Text().Render("/" + p.path)
 	hint := p.t.Dim().Render("ctrl+space opens the command list; ctrl+? shows help")
 	return tea.NewView(heading + "\n" + path + "\n\n" + hint)
-}
-
-// SplitPath splits a concrete path into its segments, dropping empty ones.
-func SplitPath(p string) []string {
-	var segs []string
-	for _, s := range strings.Split(strings.Trim(p, "/"), "/") {
-		if s != "" {
-			segs = append(segs, s)
-		}
-	}
-	return segs
-}
-
-// TrimPath normalizes a path: leading, trailing, and repeated slashes gone.
-func TrimPath(p string) string {
-	return strings.Join(SplitPath(p), "/")
-}
-
-// JoinPath joins already-split segments.
-func JoinPath(segs []string) string {
-	return strings.Join(segs, "/")
 }

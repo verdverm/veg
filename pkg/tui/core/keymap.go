@@ -9,7 +9,6 @@ import (
 type GlobalBindings struct {
 	Commands key.Binding
 	Help     key.Binding
-	Back     key.Binding
 	Quit     key.Binding
 }
 
@@ -19,8 +18,7 @@ type GlobalBindings struct {
 // textarea claims ctrl+k (delete-to-end) and ctrl+d (delete-forward), so the
 // ctrl+k commands alias and the ctrl+d quit alias are gated on "no focused
 // editor". ctrl+space and ctrl+c are claimed by nothing, so they work
-// everywhere. History navigation is alt+left/right only: bare arrows belong to
-// whatever page scrolls, so there is no alias to fight over.
+// everywhere.
 func DefaultGlobalBindings() GlobalBindings {
 	return GlobalBindings{
 		Commands: key.NewBinding(
@@ -31,10 +29,6 @@ func DefaultGlobalBindings() GlobalBindings {
 			key.WithKeys("ctrl+/"),
 			key.WithHelp("ctrl+?", "help"),
 		),
-		Back: key.NewBinding(
-			key.WithKeys("alt+left"),
-			key.WithHelp("alt+left", "back"),
-		),
 		Quit: key.NewBinding(
 			key.WithKeys("ctrl+c", "ctrl+d", "q"),
 			key.WithHelp("q", "quit"),
@@ -44,7 +38,7 @@ func DefaultGlobalBindings() GlobalBindings {
 
 // ShortHelp is the global bindings in help order, folded from the globals.
 func (g GlobalBindings) ShortHelp() []key.Binding {
-	return []key.Binding{g.Commands, g.Help, g.Back, g.Quit}
+	return []key.Binding{g.Commands, g.Help, g.Quit}
 }
 
 // EditorClaimed reports whether a focused text editor would consume this
