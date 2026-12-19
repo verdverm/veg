@@ -1,7 +1,7 @@
 package runtime
 
 // Layer 1 of the plan's test strategy: pure model tests. No program, no I/O —
-// possible because New and every page factory do no I/O. These cover the shell
+// possible because New and every page factory do no I/O. These cover the runtime
 // contract: construction, routing, the scoped key order, the dialog overlay,
 // pointer routing, cursor resolution, and the folded contributions.
 
@@ -31,7 +31,7 @@ const (
 
 // --- test doubles ---
 
-// fakePage implements every page capability the shell discovers, with none of
+// fakePage implements every page capability the runtime discovers, with none of
 // the domain, so a test can assert exactly which scope a key landed in.
 type fakePage struct {
 	route string
@@ -47,7 +47,7 @@ type fakePage struct {
 	// oneLayer keeps geometry trivial for the cursor and hit-test tests
 	oneLayer bool
 
-	// noLayers makes the shell wrap View() content into a single layer, which is
+	// noLayers makes the runtime wrap View() content into a single layer, which is
 	// how a plain string page renders. Use it when a test needs to identify the
 	// page's own View output in the frame.
 	noLayers bool
@@ -66,7 +66,7 @@ type fakePage struct {
 	pasteCount int
 	otherCount int
 
-	// theme is recorded so a test can assert the shell pushed a theme flip to a
+	// theme is recorded so a test can assert the runtime pushed a theme flip to a
 	// retained page rather than only to itself.
 	theme core.Theme
 
@@ -299,7 +299,7 @@ func newTestApp(tb testing.TB, initial string, mods ...*fakeModule) *Runtime {
 // frame. The View call is load-bearing: absolute layer offsets are recorded
 // while the frame is assembled, and the cursor and hit-test tests read them
 // back from the next View. Chain resolution is cmdtest's job — navigation and
-// dialog commands both nest (show → relayout, Run → CloseDialog) and the shell
+// dialog commands both nest (show → relayout, Run → CloseDialog) and the runtime
 // returns a tea.Sequence, so an unresolved chain is an invisible no-op.
 func send(tb testing.TB, a *Runtime, msgs ...tea.Msg) {
 	tb.Helper()
@@ -584,7 +584,7 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 		})
 	}
 
-	t.Run("editor owns keys the shell also binds", func(t *testing.T) {
+	t.Run("editor owns keys the runtime also binds", func(t *testing.T) {
 		mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 			p.editorSet = true
 			p.editor = true
@@ -650,7 +650,7 @@ func TestCommandListOpensFromEveryScope(t *testing.T) {
 	})
 }
 
-// A page that declares a binding owns it, ahead of the shell's aliases.
+// A page that declares a binding owns it, ahead of the runtime's aliases.
 func TestPageBindingsWinOverShellAliases(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.declared = []key.Binding{
@@ -945,7 +945,7 @@ func TestRawMouseMessagesAreSwallowed(t *testing.T) {
 
 // --- cursor ---
 
-// A page reports a cursor relative to one of its own layers; the shell adds that
+// A page reports a cursor relative to one of its own layers; the runtime adds that
 // layer's absolute position. GetLayer X/Y are parent-relative and unusable here,
 // which is why core.Offsets records positions during frame assembly.
 func TestPageCursorResolvesToAbsoluteFramePosition(t *testing.T) {

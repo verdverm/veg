@@ -1,4 +1,4 @@
-// Package agent is the mock agent module: a sessions table, a transcript, and
+// Package agent is the mock agent module: a sessions table, a chat history, and
 // detail tabs, all behind a narrow Service interface that the tracer bullet
 // fills with fixtures and a later phase fills with a real adapter.
 //
@@ -154,8 +154,8 @@ func handle(ctx core.PageCtx, st *State, rest []string) core.Page {
 	return nil
 }
 
-// renderTranscript is shared by the chat and info pages.
-func renderTranscript(t core.Theme, width int, msgs []Message) string {
+// renderChatHistory is shared by the chat and info pages.
+func renderChatHistory(t core.Theme, width int, msgs []Message) string {
 	lines := make([]string, 0, len(msgs)*2)
 	for _, msg := range msgs {
 		head := roleStyle(t, msg.Role).Render(msg.At + " " + msg.Role)

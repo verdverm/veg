@@ -41,11 +41,11 @@ pkg/tui/modules/agent/
   stream.go          persisted and partial event projection
   stats.go           usage, turns, timing, and costs
   theme.go           agent-specific semantic styles
-  transcript/        Session > Message > Part rendering components
+  chat-history/      Session > Message > Part rendering components
   testing/           fixtures, fake service, scripts, and test driver
 
 pkg/tui/components/
-  transcript/        reusable viewport, selection, and row-mapping pieces
+  chat-history/      reusable viewport, selection, and row-mapping pieces
   selection/         text and block selection
   dialogs/           reusable picker and table dialogs
   alerts/            transient notifications
@@ -70,11 +70,11 @@ type SessionState struct {
     Stream   StreamState
     Queue    QueueState
     Stats    SessionStats
-    View     TranscriptState
+    View     ChatHistoryState
 }
 ```
 
-`TranscriptState` retains message identity, scroll position, selection, tool
+`ChatHistoryState` retains message identity, scroll position, selection, tool
 verbosity, and thought verbosity. Loading a different session or opening its
 chat page does not reset another session's state.
 
@@ -98,14 +98,14 @@ on the Bubble Tea update path; views read the resulting state.
 The chat page is a local flex column:
 
 ```text
-transcript   flexible height
+chat history   flexible height
 activity     present when active
 error        present when set
 input        measured dynamic height
 session info fixed measured height
 ```
 
-The transcript owns its viewport and message components. The input owns its
+The chat history owns its viewport and message components. The input owns its
 textarea, cursor, and completion list. Session information is an ordinary chat
 component, not runtime layout policy. Opening a dialog suspends input focus
 and restores it on close.
@@ -115,10 +115,10 @@ focused editor, including `ctrl+a` for select-all and `ctrl+c` for copying an
 input selection. `esc` first clears selection or blurs the editor, then returns
 to sessions. `ctrl+x` requests interruption.
 
-## 2. Transcript components
+## 2. Chat history components
 
 Port `pkg/agent/cmd/tui/components/messages` incrementally into
-`modules/agent/transcript`. Its existing `Session > Message > Part` structure
+`modules/agent/chat-history`. Its existing `Session > Message > Part` structure
 is the starting point.
 
 The first pass can retain ADK event types inside this agent-owned package.
@@ -140,7 +140,7 @@ retain their rendered lines; changed partial events redraw; width, theme, or
 verbosity changes redraw affected content. Calculate turn counters and usage
 in the stream projection rather than rescanning history for every message.
 
-Pre-wrap content to the transcript width. Viewport offsets, source row maps,
+Pre-wrap content to the chat history width. Viewport offsets, source row maps,
 and selection coordinates must use the same rendered rows. Each interactive
 part records its rectangle and handles local pointer events. Start with a
 clickable icon and a marked word in fake data; then connect copy, link, and
@@ -239,7 +239,7 @@ process is required.
 Submitting a prompt appends the user event, starts the selected script, and
 updates queue and activity state. Interruption stops subsequent script steps,
 emits an interrupted event, clears transient activity and queue state, restores
-input focus, and leaves the persisted transcript intact. Unknown commands,
+input focus, and leaves the persisted chat history intact. Unknown commands,
 service failures, and subscription closure have scripted cases too.
 
 ### Mock interactions
@@ -251,7 +251,7 @@ Wire these before the real service:
 - completion in the input from the local command registry;
 - selection dialogs using the same state-update commands;
 - prompt send, streaming, completion, and interruption;
-- transcript scrolling, follow-bottom, selection, and copy;
+- chat history scrolling, follow-bottom, selection, and copy;
 - clickable message icons, words, and tool expansion;
 - session list and information pages;
 - navigation away during streaming and back to the same session.
@@ -338,7 +338,7 @@ on spinner ticks.
 | --- | --- | --- |
 | 1 | Runtime module updater and key ownership contracts | Background messages and focused-editor keys have runtime tests |
 | 2 | Chat page with deterministic fixtures and local flex composition | Draft, populated, narrow, and wide states render correctly |
-| 3 | Port transcript messages and tool parts | Component tests and representative goldens pass |
+| 3 | Port chat history messages and tool parts | Component tests and representative goldens pass |
 | 4 | Add fake service, scripts, submission, and interruption | Full mock conversations run without external services |
 | 5 | Add selection, clickable parts, dialogs, commands, and completion | Interaction and pointer tests pass |
 | 6 | Add module streaming, multi-session retention, and navigation tests | Background progression and race tests pass |

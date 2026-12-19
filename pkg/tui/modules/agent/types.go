@@ -29,7 +29,7 @@ type SessionSnapshot struct {
 	Usage    Usage
 }
 
-// Message is one transcript line.
+// Message is one chat history line.
 type Message struct {
 	Role     string
 	Text     string

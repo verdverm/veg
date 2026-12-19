@@ -83,7 +83,7 @@ column
 ```
 
 A page or component composes its own children in the same way. Chat can use a
-column for transcript, input, and session information; each message can have
+column for chat history, input, and session information; each message can have
 its own nested layout; an explorer can use a row for tree and content. A simple
 list can render directly into the region it receives. Page-specific layout
 stays in the page package, like a React component's local composition, rather
@@ -223,7 +223,7 @@ Start with fake sessions containing:
 - tool calls, progress, and responses;
 - message metadata, icons, links, and selectable text.
 
-The transcript owns message components; messages own their part components.
+The chat history owns message components; messages own their part components.
 Each message can use nested flex rows and columns for metadata, rails, content,
 and tool details. Individual icons, actions, links, and words can own small
 rectangles and handle clicks locally. An action emits a typed message to its
@@ -233,7 +233,7 @@ Build these interactions with fake sessions first. Clicking an icon or marked
 word produces a visible fake-data state change. This verifies component
 geometry, pointer delivery, updates, and redraw behavior at the scale of dozens
 or hundreds of components. Text selection and drag behavior are implemented in
-the owning transcript component.
+the owning chat history component.
 
 ## 8. Reusable dependency-direction tests
 

@@ -8,7 +8,7 @@ package tui
 // selection, no close.
 //
 // cmdtest is what makes this honest. A ChooseDialogMsg is resolved through the
-// shell's Update, the owner's Select runs there (not inside a command), and the
+// runtime's Update, the owner's Select runs there (not inside a command), and the
 // SetStatus the handler returns is a nested chain that a naive driver drops.
 
 import (
@@ -32,7 +32,7 @@ func keyOf(tb testing.TB, want string, k tea.Key) tea.KeyPressMsg {
 	return msg
 }
 
-// openAt resolves the route, sizes the shell, and runs Init plus its chain, so
+// openAt resolves the route, sizes the runtime, and runs Init plus its chain, so
 // the sessions table is loaded and the page is laid out. A picker over an
 // unloaded page would not be the state a user is in.
 func openAt(tb testing.TB, route string) *appTester {
@@ -51,7 +51,7 @@ func openAt(tb testing.TB, route string) *appTester {
 }
 
 // appTester keeps the composition plus the frame helpers the tests share. The
-// shell is driven as the tea.Model it is, so cmdtest expands its chains.
+// runtime is driven as the tea.Model it is, so cmdtest expands its chains.
 type appTester struct {
 	app *runtime.Runtime
 }

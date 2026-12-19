@@ -46,7 +46,7 @@ func stubClipboard(t *testing.T) *string {
 func TestUserPromptTextAtLocatesUserMessageBox(t *testing.T) {
 	root, cm := renderChatFixture(t)
 
-	user := root.transcript
+	user := root.chatHistory
 	if user == nil || user.UserPromptTextAt(1) != "copy me" {
 		t.Fatal("fixture did not capture the user prompt")
 	}

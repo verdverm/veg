@@ -10,7 +10,7 @@ import (
 // LayerHitMsg carries the ID of the layer under the pointer, the original mouse
 // message, and coordinates relative to that layer's top-left cell. Components
 // map pointer positions from relative coordinates, so borders and offsets are
-// handled centrally by the shell.
+// handled centrally by the runtime.
 type LayerHitMsg struct {
 	ID         string
 	Mouse      tea.MouseMsg
@@ -40,7 +40,7 @@ func IsLeftClick(msg tea.MouseMsg) bool {
 	return ok && click.Button == tea.MouseLeft
 }
 
-// Offsets records absolute layer positions the shell itself computed. Cursor
+// Offsets records absolute layer positions the runtime itself computed. Cursor
 // placement needs absolute coordinates, but lipgloss exposes no child list and
 // GetX/GetY are parent-relative, so the positions are recorded while the frame
 // is assembled rather than read back from the tree.

@@ -20,7 +20,7 @@ func TestUnknownViewDoesNotNavigate(t *testing.T) {
 	}
 }
 
-func TestCurrEnvInvalidatesTranscriptCache(t *testing.T) {
+func TestCurrEnvInvalidatesChatHistoryCache(t *testing.T) {
 	events := testEvents{{Author: "agent", LLMResponse: toolContent("agent", &genai.Part{Text: "answer"})}}
 	m := testRenderModel(events, toolVerbosityPreview, thoughtVerbosityLine)
 	m.currEnv = "first"

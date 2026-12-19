@@ -8,7 +8,7 @@ import (
 )
 
 // HelpSection is a titled group of bindings (preferred) or prose (fallback).
-// Help text lives with the contributor; the shell only folds and renders.
+// Help text lives with the contributor; the runtime only folds and renders.
 type HelpSection struct {
 	Title    string
 	Bindings []key.Binding

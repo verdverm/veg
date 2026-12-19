@@ -8,9 +8,9 @@ import (
 	"github.com/verdverm/veg/pkg/tui/components/flex"
 )
 
-// The shell from the TUI sketch: a fixed header, a flexible page, and a fixed
+// The runtime from the TUI sketch: a fixed header, a flexible page, and a fixed
 // status bar. The flexible middle gets every row the fixed rows leave behind.
-func Example_shellColumn() {
+func Example_runtimeColumn() {
 	page := flex.Column(
 		flex.Text("veg ▸ home"),
 		flex.Text("hello"),
@@ -28,12 +28,12 @@ func Example_shellColumn() {
 	// q quit
 }
 
-// The chat page: transcript flexes, activity is a single row, and the input
-// and session info have explicit heights. The transcript takes every row the
+// The chat page: chat history flexes, activity is a single row, and the input
+// and session info have explicit heights. The chat history takes every row the
 // fixed children leave behind.
 func Example_chatColumn() {
 	chat := flex.Column(
-		flex.Text("transcript").WithFlex(1),
+		flex.Text("chat history").WithFlex(1),
 		flex.Text("activity").Fixed(0, 1),
 		flex.Text("input").Fixed(0, 2),
 		flex.Text("session info").Fixed(0, 1),
@@ -41,7 +41,7 @@ func Example_chatColumn() {
 
 	fmt.Println(flex.Render(chat, 20, 6))
 	// Output:
-	// transcript
+	// chat history
 	//
 	// activity
 	// input
@@ -49,7 +49,7 @@ func Example_chatColumn() {
 	// session info
 }
 
-// An explorer is a row inside the shell's flexible body: a fixed tree column, a
+// An explorer is a row inside the runtime's flexible body: a fixed tree column, a
 // flexible content column, and a title above the content.
 func Example_nestedRowInColumn() {
 	explorer := flex.Column(

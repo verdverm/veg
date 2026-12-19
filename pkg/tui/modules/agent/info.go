@@ -133,7 +133,7 @@ func (p *infoPage) renderTab(width int) string {
 	case "summary":
 		content = p.renderSummary()
 	case "messages":
-		content = renderTranscript(p.theme, 0, p.snapshot.Messages)
+		content = renderChatHistory(p.theme, 0, p.snapshot.Messages)
 	case "state":
 		content = p.renderState()
 	case "usage":
@@ -198,7 +198,7 @@ func (p *infoPage) Layers() []*lipgloss.Layer {
 	}
 }
 
-// View is side-effect free: relayout belongs to Update, and the shell renders
+// View is side-effect free: relayout belongs to Update, and the runtime renders
 // this page through Layers().
 func (p *infoPage) View() tea.View {
 	return tea.NewView(lipgloss.JoinVertical(lipgloss.Left, p.renderTabs(), p.viewport.View()))

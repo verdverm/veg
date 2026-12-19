@@ -11,7 +11,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/utils"
 )
 
-// Deps is the shell state the message renderers read from. views.Model owns
+// Deps is the runtime state the message renderers read from. views.Model owns
 // every field and the Model methods build a Deps per render; the formatters
 // themselves stay free of model plumbing.
 type Deps struct {
@@ -24,7 +24,7 @@ type Deps struct {
 	ThoughtVerbosity ThoughtVerbosity
 }
 
-// InfoStyles are the per-message info-area styles the shell builds from the
+// InfoStyles are the per-message info-area styles the runtime builds from the
 // CUE theme. Each is applied to its slice of the info line.
 type InfoStyles struct {
 	Marker    lipgloss.Style

@@ -1,6 +1,6 @@
 veg ▸ home                                           welcome
 veg tui
-a shell with no runtime, no database, no container engine
+a mock runtime, no database, no container engine
 
   • ctrl+space   commands, anywhere
   • ctrl+?       aggregated help from every module
