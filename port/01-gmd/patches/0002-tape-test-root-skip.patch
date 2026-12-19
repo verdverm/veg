@@ -1,0 +1,12 @@
+--- a/pkg/testutil/tape_test.go
++++ b/pkg/testutil/tape_test.go
+@@ -448,6 +448,9 @@
+ }
+ 
+ func TestTape_FileWriteFailure(t *testing.T) {
++	if os.Geteuid() == 0 {
++		t.Skip("read-only dir check is ineffective as root")
++	}
+ 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 		w.WriteHeader(http.StatusOK)
+ 		fmt.Fprint(w, "ok")

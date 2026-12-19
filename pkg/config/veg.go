@@ -4,6 +4,7 @@ var Veg *VegConfig
 
 type VegConfig struct {
 	Tui Tui
+	Web Web
 
 	SysDataDir  string
 	UserDataDir string
