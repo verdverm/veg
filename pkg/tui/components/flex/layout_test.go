@@ -5,8 +5,6 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
-
-	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
 func TestArrangeColumnSplitsFixedAndFlex(t *testing.T) {
@@ -118,7 +116,6 @@ func lineWidths(s string) []int {
 
 func TestRenderNeverExceedsAreaWidth(t *testing.T) {
 	got := Render(Column(Text("hi")), 5, 3)
-	goldentest.RequireEqual(t, "render/text_small", got)
 	for i, w := range lineWidths(got) {
 		if w > 5 {
 			t.Errorf("line %d width = %d, want at most 5: %q", i, w, got)

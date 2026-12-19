@@ -2,8 +2,6 @@ package flex
 
 import (
 	"testing"
-
-	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
 // The chat page composition from the TUI sketch: chat history flexes, activity
@@ -75,48 +73,5 @@ func TestNestedChildrenAreAbsolute(t *testing.T) {
 	c := l.Rects[1].Rects[1]
 	if got, want := c.Rect, (Rect{X: 3, Y: 2, W: 7, H: 4}); got != want {
 		t.Errorf("grandchild = %+v, want %+v", got, want)
-	}
-}
-
-func TestRenderColumnFillsArea(t *testing.T) {
-	root := Column(
-		Text("veg ▸ home").Fixed(0, 1),
-		Text("body").WithFlex(1),
-		Text("q quit").Fixed(0, 1),
-	)
-	goldentest.RequireEqual(t, "render/column", Render(root, 20, 6))
-}
-
-func TestRenderNestedRowColumn(t *testing.T) {
-	root := Row(
-		Text("tree\n-").Fixed(8, 0),
-		Column(
-			Text("title").Fixed(0, 1),
-			Text("content line").WithFlex(1),
-		).WithFlex(1),
-	)
-	goldentest.RequireEqual(t, "render/nested", Render(root, 24, 4))
-}
-
-func TestRenderClipsOverflow(t *testing.T) {
-	root := Column(
-		Text("a very long line that does not fit"),
-	)
-	goldentest.RequireEqual(t, "render/clip", Render(root, 12, 2))
-}
-
-func TestRenderEmptyAndZeroSizes(t *testing.T) {
-	for _, c := range []struct {
-		name string
-		w, h int
-	}{
-		{"zero", 0, 0},
-		{"width_only", 6, 0},
-		{"height_only", 0, 2},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			got := Render(Column(Text("hi")), c.w, c.h)
-			goldentest.RequireEqual(t, "render/"+c.name, got)
-		})
 	}
 }

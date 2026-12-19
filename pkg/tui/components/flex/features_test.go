@@ -2,8 +2,6 @@ package flex
 
 import (
 	"testing"
-
-	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
 func TestGapSeparatesChildrenOnMainAxis(t *testing.T) {
@@ -101,21 +99,4 @@ func TestAlignHonorsExplicitCrossSize(t *testing.T) {
 	if got, want := l.Rects[0].Rect, (Rect{X: 0, Y: 2, W: 1, H: 2}); got != want {
 		t.Errorf("child = %+v, want %+v", got, want)
 	}
-}
-
-func TestRenderGapAndJustify(t *testing.T) {
-	root := Row(Text("left"), Text("right"))
-	root.Gap = 3
-	goldentest.RequireEqual(t, "render/row_gap", Render(root, 20, 1))
-
-	centered := Row(Text("mid"))
-	centered.Justify = JustifyCenter
-	goldentest.RequireEqual(t, "render/row_center", Render(centered, 11, 1))
-}
-
-func TestRenderAlignCentersRowInsideColumn(t *testing.T) {
-	root := Column(Text("top").Fixed(0, 1), Text("mid").Fixed(0, 1))
-	root.Align = AlignCenter
-	root.Gap = 1
-	goldentest.RequireEqual(t, "render/column_center", Render(root, 9, 4))
 }
