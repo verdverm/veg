@@ -79,7 +79,7 @@ func TestSequenceIsExpandedInOrder(t *testing.T) {
 
 func TestNestedAndNilCommands(t *testing.T) {
 	// compactCmds drops nils and returns a lone command directly, so a real
-	// chain is a mixture of shapes several levels deep — exactly what the shell
+	// chain is a mixture of shapes several levels deep — exactly what the runtime
 	// emits (Sequence(show, relayout) where show is a page Init returning Batch).
 	r := &recorder{}
 	RunCmd(t, r, tea.Sequence(

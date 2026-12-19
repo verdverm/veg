@@ -6,7 +6,7 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// Layer IDs owned by the shell. Page layers are named by the pages themselves.
+// Layer IDs owned by the runtime. Page layers are named by the pages themselves.
 const (
 	LayerHeader  = "chrome.header"
 	LayerStatus  = "chrome.status"
@@ -30,12 +30,12 @@ type DialogSpec struct {
 	New     func(t Theme) Dialog
 
 	// Select handles a value the dialog reports as chosen, and runs inside the
-	// shell's Update — not inside a command. That placement is the whole point:
+	// runtime's Update — not inside a command. That placement is the whole point:
 	// a module mutating its own state from a command would be writing to it
 	// outside the ordered update loop. Returning a command here (typically
 	// SetStatus) is how the handler reports back.
 	//
-	// Closing after a choice is the shell's job, so a handler that fails can
+	// Closing after a choice is the runtime's job, so a handler that fails can
 	// leave the dialog open rather than half-apply a selection.
 	Select func(value string) tea.Cmd
 }
@@ -48,7 +48,7 @@ type ChooseDialogMsg struct {
 	Value  string
 }
 
-// ThemeReceiver is an optional capability on a page or a dialog: the shell
+// ThemeReceiver is an optional capability on a page or a dialog: the runtime
 // pushes a re-derived theme when the terminal reports its background.
 //
 // A push, not a re-construction, is required because pages are retained and a
@@ -59,7 +59,7 @@ type ThemeReceiver interface {
 	SetTheme(t Theme)
 }
 
-// OpenDialogMsg asks the shell to open a registered dialog by ID. Command
+// OpenDialogMsg asks the runtime to open a registered dialog by ID. Command
 // entries use it so dialogs stay reachable from one place.
 type OpenDialogMsg struct{ ID string }
 
@@ -130,7 +130,7 @@ func (d *DialogManager) ID() string {
 }
 
 // SetTheme pushes a theme to the open dialog, if it accepts one. Called from
-// the shell's Update on a background-color report, so an already-open dialog
+// the runtime's Update on a background-color report, so an already-open dialog
 // re-derives its styles instead of keeping the theme it was built with. The
 // dialog re-lays itself out from the size it was already given.
 func (d *DialogManager) SetTheme(t Theme) {
@@ -157,7 +157,7 @@ func (d *DialogManager) Update(msg tea.Msg) tea.Cmd {
 }
 
 // Layer returns the centered dialog layer, or nil when nothing is open. The
-// overlay always has an ID so it is hittable, which is what lets the shell
+// overlay always has an ID so it is hittable, which is what lets the runtime
 // clear every other layer's ID while a dialog is open.
 //
 // It is called from View, so it is strictly read-only: sizing happens on the
@@ -182,7 +182,7 @@ func (d *DialogManager) Layer(width, height int) *lipgloss.Layer {
 
 // Cursor returns the open dialog's cursor in absolute screen coordinates, or
 // nil. The dialog reports a position relative to its own rendered content; the
-// centered overlay offset is added here because only the shell knows it.
+// centered overlay offset is added here because only the runtime knows it.
 //
 // The offset comes from the overlay layer, so Cursor has to be called after
 // Layer — which is how App.View orders them.

@@ -14,7 +14,7 @@ const listMaxWidth = 60
 
 // List is a single-select list dialog — the shape every module needs for a mock
 // agent/model/environment picker. Choosing an item reports core.ChooseDialogMsg,
-// which the shell routes to the owner's registered Select, so the dialog stays
+// which the runtime routes to the owner's registered Select, so the dialog stays
 // domain-free and never carries a domain callback of its own.
 type List struct {
 	id       string
@@ -78,7 +78,7 @@ func (d *List) Update(msg tea.Msg) tea.Cmd {
 			return d.move(1)
 		case key.Matches(keypress, d.keymap.enter):
 			if d.current < len(d.items) {
-				// The choice is a message the shell resolves, not a command run
+				// The choice is a message the runtime resolves, not a command run
 				// here: a picked item has to reach the owner's Update path.
 				return func() tea.Msg {
 					return core.ChooseDialogMsg{Dialog: d.id, Value: d.items[d.current]}

@@ -1,6 +1,6 @@
 package messages
 
-// Nerd font glyphs shared by the message renderers. The shell aliases these
+// Nerd font glyphs shared by the message renderers. The runtime aliases these
 // so the history and the info area draw the same characters.
 const (
 	IconFolder = ""

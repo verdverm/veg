@@ -10,11 +10,11 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Layer IDs for the chat page. The input layer ID is what the shell's cursor
+// Layer IDs for the chat page. The input layer ID is what the runtime's cursor
 // math resolves against.
 const (
-	layerChatTranscript = "page.agent.chat.transcript"
-	layerChatInput      = "page.agent.chat.input"
+	layerChatHistory = "page.agent.chat.history"
+	layerChatInput   = "page.agent.chat.input"
 )
 
 var keySendDraft = key.NewBinding(
@@ -22,7 +22,7 @@ var keySendDraft = key.NewBinding(
 	key.WithHelp("alt+enter", "submit draft (mock)"),
 )
 
-// chatPage is a transcript plus a draft textarea. There is no prompt submission
+// chatPage is a chat history plus a draft textarea. There is no prompt submission
 // in this phase: alt+enter only reports to the status line, which is the seam a
 // real submit will occupy.
 type chatPage struct {
@@ -56,7 +56,7 @@ func (p *chatPage) Route() string { return PathChat(p.sid) }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 
-// SetTheme implements core.ThemeReceiver. The transcript lives in the viewport
+// SetTheme implements core.ThemeReceiver. The chat history lives in the viewport
 // as rendered content, so it has to be re-rendered rather than just restyled.
 func (p *chatPage) SetTheme(t core.Theme) {
 	p.theme = t
@@ -83,7 +83,7 @@ func (p *chatPage) KeyBindings() []key.Binding {
 	return []key.Binding{keyBack, keyInfo, keyAgents, keyModels, keyEnvs, keySendDraft}
 }
 
-// HasFocusedEditor makes the textarea the owner of the keyboard: the shell will
+// HasFocusedEditor makes the textarea the owner of the keyboard: the runtime will
 // not quit on q, open the command list on ctrl+k, or delete-forward on ctrl+d while
 // the draft is focused.
 func (p *chatPage) HasFocusedEditor() bool { return p.textarea.Focused() }
@@ -160,20 +160,20 @@ func (p *chatPage) relayout() {
 
 func (p *chatPage) renderBody(width int) string {
 	if len(p.snapshot.Messages) == 0 {
-		return p.theme.Dim().Render("no transcript loaded for " + string(p.sid))
+		return p.theme.Dim().Render("no chat history loaded for " + string(p.sid))
 	}
 	s := p.snapshot.Summary
 	return lipgloss.JoinVertical(lipgloss.Left,
 		p.theme.Heading().Render(s.Title),
 		p.theme.Dim().Render(s.Agent+" · "+s.Model+" · "+s.EnvName),
 		"",
-		renderTranscript(p.theme, width, p.snapshot.Messages),
+		renderChatHistory(p.theme, width, p.snapshot.Messages),
 	)
 }
 
 func (p *chatPage) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.viewport.View()).ID(layerChatTranscript),
+		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory),
 		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput),
 	}
 }
@@ -189,13 +189,13 @@ func (p *chatPage) renderInput() string {
 		Render(body)
 }
 
-// Cursor declares the textarea's cursor relative to the input layer; the shell
+// Cursor declares the textarea's cursor relative to the input layer; the runtime
 // adds that layer's absolute position.
 //
 // Both bubbles editors default to a virtual cursor, and Cursor() returns nil in
 // that mode: the caret is drawn into the content rather than positioned as a
 // hardware cursor. That is a deliberate Charm approach and the current contract
-// of this page — nothing here asks the shell for a hardware cursor. If a later
+// of this page — nothing here asks the runtime for a hardware cursor. If a later
 // phase calls SetVirtualCursor(false), these positions are also wrong as they
 // stand: the offset returned here is relative to the layer content, and would
 // have to add the border and padding of renderInput on top of the borderless
@@ -217,14 +217,14 @@ func (p *chatPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.
 		}
 		p.textarea, cmd = p.textarea.Update(msg)
 		return cmd
-	case layerChatTranscript:
+	case layerChatHistory:
 		p.viewport, cmd = p.viewport.Update(msg)
 		return cmd
 	}
 	return nil
 }
 
-// View is deliberately side-effect free: the shell renders this page through
+// View is deliberately side-effect free: the runtime renders this page through
 // Layers(), and sizing lives in relayout, which Update drives. Re-laying out
 // here would mean View mutated state on every frame.
 func (p *chatPage) View() tea.View {

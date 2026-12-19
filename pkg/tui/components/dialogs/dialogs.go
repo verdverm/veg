@@ -1,4 +1,4 @@
-// Package dialogs holds the shell-level dialogs: aggregated help, and the
+// Package dialogs holds the runtime-level dialogs: aggregated help, and the
 // single-select list dialog the modules reuse for mock agent/model/environment
 // pickers.
 package dialogs
@@ -9,7 +9,7 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// IDs of the dialogs the shell registers itself.
+// IDs of the dialogs the runtime registers itself.
 const (
 	HelpID = "help"
 )

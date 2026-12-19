@@ -91,7 +91,7 @@ func (p *page) View() tea.View {
 // 60/80/120 goldens catch.
 func (p *page) body() string {
 	title := p.theme.Heading().Render("veg tui")
-	lead := p.theme.Text().Render("a shell with no runtime, no database, no container engine")
+	lead := p.theme.Text().Render("a mock runtime, no database, no container engine")
 	bullets := []string{
 		"ctrl+space   commands, anywhere",
 		"ctrl+?       aggregated help from every module",

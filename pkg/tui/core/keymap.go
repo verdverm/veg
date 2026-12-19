@@ -5,7 +5,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// GlobalBindings are the shell's own keys.
+// GlobalBindings are the runtime's own keys.
 type GlobalBindings struct {
 	Commands key.Binding
 	Help     key.Binding
@@ -13,7 +13,7 @@ type GlobalBindings struct {
 	Quit     key.Binding
 }
 
-// DefaultGlobalBindings builds the shell keymap.
+// DefaultGlobalBindings builds the runtime keymap.
 //
 // Editor-owned keys are why global bindings cannot blindly come first: bubbles'
 // textarea claims ctrl+k (delete-to-end) and ctrl+d (delete-forward), so the
@@ -48,7 +48,7 @@ func (g GlobalBindings) ShortHelp() []key.Binding {
 }
 
 // EditorClaimed reports whether a focused text editor would consume this
-// message before the shell may: ctrl+d, ctrl+k, and plain q.
+// message before the runtime may: ctrl+d, ctrl+k, and plain q.
 func EditorClaimed(msg tea.KeyPressMsg, b key.Binding) bool {
 	if !key.Matches(msg, b) {
 		return false

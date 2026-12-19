@@ -40,7 +40,7 @@ const (
 )
 
 // runProgram drives msgs in order through p.Send, quits, and returns the final
-// shell plus everything written to the terminal.
+// runtime plus everything written to the terminal.
 //
 // Send blocks until the loop has taken the message, so one goroutine sending in
 // sequence gives a deterministic order without calling Update directly. Note
@@ -161,7 +161,7 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 	}
 }
 
-// The command list opens and filters through the loop, and esc leaves the shell
+// The command list opens and filters through the loop, and esc leaves the runtime
 // clean with the page still reachable.
 func TestHeadlessDialogWorkflow(t *testing.T) {
 	app, err := newApp("home")
@@ -197,7 +197,7 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 
 // The size a page receives is derived from the measured chrome height and
 // forwarded by the loop, so no Update-only test observes it end to end. If the
-// shell ever forwards the window instead of the page area, these layer heights
+// runtime ever forwards the window instead of the page area, these layer heights
 // are what overflowed the frame.
 //
 // Both bounds matter: without the floor, a page that received no size at all

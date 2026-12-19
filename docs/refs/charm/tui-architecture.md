@@ -17,7 +17,7 @@ forwards relevant messages to children and folds their commands
 
 - Prefer **one active page model + retained instances** over deeply nested
   full-screen models. Retention gives state survival across navigation for
-  free: the shell keeps constructed pages in a map and just swaps which one is
+  free: the runtime keeps constructed pages in a map and just swaps which one is
   rendered.
 - Keep child rendering as strings when children are plain sub-views; return
   full `tea.View` composition only at the root.
@@ -63,17 +63,17 @@ type keyContributor     interface{ KeyBindings() []key.Binding }
   (`Route{Params: map[string]string}`) so `veg chat --session X` opens page
   `agent.chat` with a param instead of a second binary path.
 - **Navigation is a message.** Pages emit `navigateMsg{route, params}`; the
-  shell handles it. Pages must never mutate shell state directly
+  runtime handles it. Pages must never mutate runtime state directly
   (`m.root.setPage(...)` reach-backs are a code smell).
 - **Modules own features.** A module directory registers its pages, dialogs,
-  keybindings, and help content with the shell, and owns its state. Shared
-  chrome/widgets live in a components tree; the core shell must not import
+  keybindings, and help content with the runtime, and owns its state. Shared
+  chrome/widgets live in a components tree; the core runtime must not import
   feature packages. This mirrors how cobra help builds through command nesting.
 
 ## 4. Registries over switches
 
 Every cross-cutting feature should be a registry that pages/modules
-contribute to, folded by the shell:
+contribute to, folded by the runtime:
 
 - **Dialogs**: `DialogSpec{ID, Binding, Factory(DialogContext) Dialog}` plus a
   `Dialog` interface (`Update`, `View`, `SetSize`). A `DialogManager` handles
@@ -126,7 +126,7 @@ Routing on layer IDs from both paths unifies dialogs, panes, and pages.
 
 No Redux-style global store. Go's analog is a small context struct passed to
 constructors (`PageCtx{Theme, Navigate func, Service, Help}`) plus explicit
-capability interfaces. Cross-module reads go through shell-level contributed
+capability interfaces. Cross-module reads go through runtime-level contributed
 providers (status line, palette items), not direct field access into another
 module. Keep the context small and split by capability — a god-context is the
 failure mode of this pattern.

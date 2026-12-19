@@ -85,7 +85,7 @@ func TestPageGoldens(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				// The size a page lays out against is forwarded by the shell as a
+				// The size a page lays out against is forwarded by the runtime as a
 				// command, so it must be resolved: discarding it captures an
 				// unsized page, which is exactly the state the overflow was found in.
 				cmdtest.Run(t, app, tea.WindowSizeMsg{Width: size.w, Height: size.h})

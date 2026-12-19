@@ -5,7 +5,7 @@ import (
 )
 
 // navBindings are the keys the sessions table owns. Declaring them is what keeps
-// `j`/`k`/`enter` out of the shell's way.
+// `j`/`k`/`enter` out of the runtime's way.
 var navBindings = []key.Binding{
 	keyDown,
 	keyUp,

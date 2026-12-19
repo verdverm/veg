@@ -281,7 +281,7 @@ func (p *sessionsPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) 
 	return nil
 }
 
-// View is side-effect free: relayout belongs to Update. The shell renders this
+// View is side-effect free: relayout belongs to Update. The runtime renders this
 // page through Layers(), and content is rebuilt on every size, cursor, and
 // data-change message.
 func (p *sessionsPage) View() tea.View {

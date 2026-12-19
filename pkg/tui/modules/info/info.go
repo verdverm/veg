@@ -55,7 +55,7 @@ func (p *page) View() tea.View {
 		"core: contracts only, charm + stdlib",
 		"components: chrome, dialogs, commandlist",
 		"modules: home, agent, search, info",
-		"shell: the only model that returns a view",
+		"runtime: the only model that returns a view",
 	}
 	lines := make([]string, 0, len(blocks))
 	for _, b := range blocks {

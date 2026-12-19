@@ -1,5 +1,5 @@
-// Package chrome renders the shell's header and status bar. Both are pure
-// string renderers with no model and no state: the shell owns geometry and
+// Package chrome renders the runtime's header and status bar. Both are pure
+// string renderers with no model and no state: the runtime owns geometry and
 // measured stacking; these produce content.
 package chrome
 
@@ -39,9 +39,9 @@ func Header(t core.Theme, width int, app string, path string, title string) stri
 	return lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Repeat(" ", inner), right)
 }
 
-// StatusBar renders status contributions on the left and the shell's short help
+// StatusBar renders status contributions on the left and the runtime's short help
 // on the right. Statuses are pre-rendered strings from module closures, so the
-// shell never reaches into a module for data.
+// runtime never reaches into a module for data.
 func StatusBar(t core.Theme, width int, statuses []string, hints []key.Binding) string {
 	var right []string
 	for _, b := range hints {

@@ -7,7 +7,7 @@ import (
 	"google.golang.org/adk/v2/session"
 )
 
-// SessionContext contains the shell state needed to render a transcript.
+// SessionContext contains the runtime state needed to render the chat history.
 type SessionContext struct {
 	Events     []*session.Event
 	Deps       Deps
@@ -17,7 +17,7 @@ type SessionContext struct {
 	Summaries  map[int]string
 }
 
-// Session is the root transcript component. It retains Message children by
+// Session is the root chat history component. It retains Message children by
 // event identity and composes their rendered lines.
 type Session struct {
 	messages []Message
@@ -47,7 +47,7 @@ type messageState struct {
 	lines      []string
 }
 
-// NewSession constructs an empty transcript component.
+// NewSession constructs an empty chat history component.
 func NewSession() *Session { return &Session{} }
 
 // Reset releases retained messages when the active session changes.
@@ -72,7 +72,7 @@ func (s *Session) View(ctx SessionContext) []string {
 	return lines
 }
 
-// UserPromptTextAt resolves a transcript row to its source user prompt.
+// UserPromptTextAt resolves a chat history row to its source user prompt.
 func (s *Session) UserPromptTextAt(row int) string {
 	start := 0
 	for _, message := range s.messages {

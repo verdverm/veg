@@ -26,7 +26,7 @@ var deniedPrefixes = []string{
 	"glebarez",
 	"gorm.io",
 	// same-tree packages that core/components are upstream of by design
-	"github.com/verdverm/veg/pkg/tui/shell",
+	"github.com/verdverm/veg/pkg/tui/runtime",
 	"github.com/verdverm/veg/pkg/tui/modules",
 	"github.com/verdverm/veg/pkg/tui/internal",
 }

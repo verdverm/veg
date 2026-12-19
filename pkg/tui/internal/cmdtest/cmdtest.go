@@ -13,8 +13,8 @@
 // dropped. See .extern/charm/bubbletea/commands.go.
 //
 // sequenceMsg is unexported, so reaching its elements needs reflection. That is
-// the only reason this package exists: a test that claims to drive a shell must
-// execute the commands a shell returns. Anything it cannot classify is a
+// the only reason this package exists: a test that claims to drive a runtime must
+// execute the commands a runtime returns. Anything it cannot classify is a
 // failure rather than a message quietly forwarded to a page.
 package cmdtest
 

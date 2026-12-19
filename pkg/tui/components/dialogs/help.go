@@ -12,8 +12,8 @@ import (
 // helpMaxWidth caps the help dialog so prose stays readable on wide terminals.
 const helpMaxWidth = 80
 
-// Help is a scrollable, aggregated help dialog. Closing is the shell's esc
-// handling; scrolling is claimed via KeyBindings so the shell's aliases cannot
+// Help is a scrollable, aggregated help dialog. Closing is the runtime's esc
+// handling; scrolling is claimed via KeyBindings so the runtime's aliases cannot
 // steal the arrows.
 type Help struct {
 	sections []core.HelpSection

@@ -1,6 +1,6 @@
 package runtime
 
-// Modal input routing, theme propagation to consumers outside the shell, and
+// Modal input routing, theme propagation to consumers outside the runtime, and
 // View purity. Three contracts, each of which let a real defect pass before:
 // a paste reaching a background textarea, a retained page rendering with the
 // startup theme, and a View that mutated model state.
@@ -18,11 +18,11 @@ import (
 
 // asyncResultMsg stands in for a page's own asynchronous command result. The
 // type is arbitrary: what matters is that it is neither user input nor a
-// message the shell handles.
+// message the runtime handles.
 type asyncResultMsg struct{ text string }
 
 // A modal must consume paste rather than leak it. Terminals deliver a bracketed
-// paste as a message, not as keys, so a shell that routed only KeyPressMsg to
+// paste as a message, not as keys, so a runtime that routed only KeyPressMsg to
 // the dialog would paste straight into a hidden textarea.
 func TestModalDialogConsumesPaste(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
@@ -115,8 +115,8 @@ func TestAsyncResultsAreNotBroadcastToTheDialog(t *testing.T) {
 
 // Cursor traffic is contained by focus rather than by message type: a blurred
 // bubbles editor ignores everything, which is why openDialog suspends page
-// focus. This asserts the focus handoff at the shell boundary, which is the
-// part the shell owns.
+// focus. This asserts the focus handoff at the runtime boundary, which is the
+// part the runtime owns.
 func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
@@ -135,7 +135,7 @@ func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 	}
 
 	// A blink reaches the page, and a blurred editor is what discards it. That
-	// containment is the page's job; the shell's is only to have blurred it.
+	// containment is the page's job; the runtime's is only to have blurred it.
 	send(t, app, asyncResultMsg{text: "blink"})
 	if page.otherCount != 1 {
 		t.Errorf("page got %d messages, want 1", page.otherCount)
@@ -147,12 +147,12 @@ func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 	}
 }
 
-// The shell reassigning its own theme field is not enough: pages are retained
+// The runtime reassigning its own theme field is not enough: pages are retained
 // and dialogs can be open across the flip, and each holds its own Theme value.
 func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		// noLayers routes the page's own View() content through the shell's
+		// noLayers routes the page's own View() content through the runtime's
 		// wrapping layer, which is what a plain string page does. "home body" is
 		// then page output only: chrome never renders it, and the records page
 		// renders "records body", so a stale or dropped page cannot pass.
@@ -163,7 +163,7 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 
 	// Visiting records keeps two retained instances alive at once, which is the
-	// case that a shell-only theme field would get wrong.
+	// case that a runtime-only theme field would get wrong.
 	send(t, app, core.NavigateMsg{Path: pathRecords})
 	send(t, app, core.NavigateMsg{Path: pathHome})
 
@@ -179,7 +179,7 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 
 	send(t, app, tea.BackgroundColorMsg{Color: color.White})
 	if app.ActiveTheme().IsDark() {
-		t.Fatal("shell theme did not follow the reported light background")
+		t.Fatal("runtime theme did not follow the reported light background")
 	}
 	for name, p := range themed {
 		if p.theme.IsDark() {
@@ -190,7 +190,7 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 	// And a dialog opened after that flip, then flipped again while open.
 	send(t, app, keyP(t))
 	if dlg.theme.IsDark() {
-		t.Fatal("dialog did not open with the shell's current light theme")
+		t.Fatal("dialog did not open with the runtime's current light theme")
 	}
 	send(t, app, tea.BackgroundColorMsg{Color: color.Black})
 	if !dlg.theme.IsDark() {
@@ -307,7 +307,7 @@ func TestPageBuiltAfterAThemeFlipGetsTheCurrentTheme(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 	send(t, app, tea.BackgroundColorMsg{Color: color.White})
 	if app.ActiveTheme().IsDark() {
-		t.Fatal("shell theme did not follow the reported light background")
+		t.Fatal("runtime theme did not follow the reported light background")
 	}
 
 	// records has never been built yet.

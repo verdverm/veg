@@ -27,11 +27,11 @@ type PageCtx struct {
 	Theme Theme
 }
 
-// --- optional page capabilities, discovered by the shell ---
+// --- optional page capabilities, discovered by the runtime ---
 
 // LayerContributor pages provide their own layer tree, which is what makes
 // per-region hit testing possible. Pages that only render a string are wrapped
-// in a single full-area layer by the shell.
+// in a single full-area layer by the runtime.
 type LayerContributor interface {
 	Layers() []*lipgloss.Layer
 }
@@ -43,8 +43,8 @@ type MouseHandler interface {
 }
 
 // KeyContributor declares the bindings a page or dialog owns. This is how it
-// claims a key the shell also has an alias for (q, ctrl+k, bare arrows): the
-// shell matches declared bindings before its aliases, so a page that scrolls on
+// claims a key the runtime also has an alias for (q, ctrl+k, bare arrows): the
+// runtime matches declared bindings before its aliases, so a page that scrolls on
 // arrows keeps them.
 type KeyContributor interface {
 	KeyBindings() []key.Binding
@@ -66,7 +66,7 @@ type CommandContributor interface {
 }
 
 // CursorProvider declares the hardware cursor for the frame, positioned
-// relative to one of its own layers. The shell resolves the absolute offset
+// relative to one of its own layers. The runtime resolves the absolute offset
 // from its known layer tree; Compositor.GetLayer's X/Y are parent-relative and
 // are not usable for this.
 type CursorProvider interface {
@@ -80,7 +80,7 @@ type FocusSuspend interface {
 }
 
 // EditorFocused reports whether a text editor currently owns the keyboard. The
-// shell gates global bindings that a bubbles textarea would otherwise steal
+// runtime gates global bindings that a bubbles textarea would otherwise steal
 // (ctrl+d, ctrl+k, …) on this.
 type EditorFocused interface {
 	HasFocusedEditor() bool

@@ -1,7 +1,7 @@
 package dialogs
 
 // The list dialog has two contracts these tests pin. Selecting an item has to
-// produce a core.ChooseDialogMsg that the shell can route — not a tea.Cmd
+// produce a core.ChooseDialogMsg that the runtime can route — not a tea.Cmd
 // delivered as a message, which Bubble Tea would never run. And the selection
 // marker has to stay on screen while scrolling, because a choice the user
 // cannot see is not a choice.
@@ -107,7 +107,7 @@ func TestCursorIsClampedAtBothEnds(t *testing.T) {
 	}
 }
 
-// Choosing is a message the shell resolves, never a command handed back as a
+// Choosing is a message the runtime resolves, never a command handed back as a
 // message: Bubble Tea does not run a func value that arrives as input, which is
 // how a pick used to vanish without closing the dialog.
 func TestChooseReportsATypedMessageNotACommand(t *testing.T) {

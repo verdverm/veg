@@ -6,12 +6,12 @@ import (
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
-// The chat page composition from the TUI sketch: transcript flexes, activity
+// The chat page composition from the TUI sketch: chat history flexes, activity
 // and error rows are present only when set, the input is measured, and session
 // info has a fixed height.
 func TestNestedLayoutChatPageColumn(t *testing.T) {
 	root := Column(
-		Text("transcript").WithFlex(1),
+		Text("chat history").WithFlex(1),
 		Text("activity").Fixed(0, 1),
 		Text("error").Fixed(0, 1),
 		Text("input").Fixed(0, 2),
@@ -19,9 +19,9 @@ func TestNestedLayoutChatPageColumn(t *testing.T) {
 	)
 	l := Arrange(root, 40, 12)
 
-	// transcript takes what is left: 12 - 1 - 1 - 2 - 1 = 7
+	// chat history takes what is left: 12 - 1 - 1 - 2 - 1 = 7
 	if got, want := l.Rects[0].Rect, (Rect{X: 0, Y: 0, W: 40, H: 7}); got != want {
-		t.Errorf("transcript = %+v, want %+v", got, want)
+		t.Errorf("chat history = %+v, want %+v", got, want)
 	}
 	if got, want := l.Rects[3].Rect, (Rect{X: 0, Y: 9, W: 40, H: 2}); got != want {
 		t.Errorf("input = %+v, want %+v", got, want)
@@ -33,7 +33,7 @@ func TestNestedLayoutChatPageColumn(t *testing.T) {
 
 func TestRowInsideColumnNests(t *testing.T) {
 	// explorer: a fixed tree column beside a flexible content column, both
-	// inside the flexible body of a shell column.
+	// inside the flexible body of a runtime column.
 	root := Column(
 		Text("header").Fixed(0, 1),
 		Row(
