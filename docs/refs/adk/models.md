@@ -1,6 +1,13 @@
 # Models
 
-Source: `.extern/adk/model/`. Import `google.golang.org/adk/v2/model`.
+Source: `model/`. Import `google.golang.org/adk/v2/model`. Paths are relative
+to the ADK repo root.
+
+The model layer is a small `LLM` interface plus per-provider implementations.
+This doc covers `LLM`/`Capabilities`, `LLMRequest`/`LLMResponse`, the model
+registry, each shipped implementation (`gemini`, `openaimodel`,
+`anthropicmodel`, `apigee`), context caching, and how an LLM agent's request is
+assembled by the flow of request processors.
 
 ## The LLM interface
 

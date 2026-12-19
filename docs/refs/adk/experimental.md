@@ -1,5 +1,13 @@
 # Experimental packages & agentregistry
 
+Source: `exp/`, `internal/configurable/`, `agentregistry/`. Paths are relative
+to the ADK repo root.
+
+What lives outside the stable surface: the `exp/` tree (public but explicitly
+unstable, one package per concern), the config-driven agent factories under
+`internal/configurable`, and the `agentregistry` client for Google Cloud's Agent
+Registry.
+
 ## exp/ — public but unstable
 
 `exp/doc.go` marks the whole tree as not-stable API. Each package is independent.

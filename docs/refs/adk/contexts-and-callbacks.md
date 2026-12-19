@@ -1,7 +1,15 @@
 # Contexts and Callbacks
 
-Source: `.extern/adk/agent/context.go`, `agent/common_context.go`,
+Source: `agent/context.go`, `agent/common_context.go`,
 `agent/callback_context_wrapper.go`, `agent/agent.go`, `agent/context_mock.go`.
+Paths are relative to the ADK repo root.
+
+Every agent, model and tool callback in ADK v2 receives the same
+`agent.Context`. This doc lays out the three context interfaces and how they
+nest, how an invocation breaks down into agent calls and steps, how identity is
+recovered from a plain `context.Context`, and which callback results
+short-circuit the call they wrap. Mutation is not done in place — it is written
+into `EventActions`, which the runner applies when the event is appended.
 
 ## The hierarchy
 
@@ -110,8 +118,8 @@ cc := &fakeCtx{agent.StrictContextMock{Ctx: context.Background()}}
 var _ agent.Context = (*fakeCtx)(nil)
 ```
 
-There is also a mock file (`agent/context_mock.go`) and `common_context_mock.go`
-for thin stubs used in tests.
+There is also a mock file (`agent/context_mock.go`) and
+`agent/common_context_mock.go` for thin stubs used in tests.
 
 ## Callback short-circuit semantics (exact)
 

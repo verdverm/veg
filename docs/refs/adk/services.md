@@ -1,5 +1,13 @@
 # Services: artifact, memory, auth, telemetry, platform
 
+Source: `artifact/`, `memory/`, `auth/`, `telemetry/`, `platform/`, `util/`.
+Paths are relative to the ADK repo root.
+
+The supporting services an ADK app wires into its runner: artifact storage
+(files by version), memory (user-scoped search), credential providers and
+stores, OpenTelemetry setup, and the `platform` determinism seams that make
+event IDs and timestamps replay-safe.
+
 ## artifact (`artifact/`)
 
 ```go
@@ -73,7 +81,7 @@ with options `WithOtelToCloud`, `WithGcpResourceProject`,
 has `Shutdown(ctx)` and `SetGlobalOtelProviders()`. Internal instrumentation
 (`internal/telemetry`) emits `invoke_agent`, `invoke_node`, `call_llm`,
 model-call and tool spans with GenAI semantic conventions; there is a
-`metric_reader.go` and `config.go`.
+`metric_reader.go` and `config.go` in `telemetry/` itself.
 
 ## platform (`platform/`) — determinism seams
 
