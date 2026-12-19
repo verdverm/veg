@@ -37,7 +37,7 @@ func keyOf(tb testing.TB, want string, k tea.Key) tea.KeyPressMsg {
 // unloaded page would not be the state a user is in.
 func openAt(tb testing.TB, route string) *appTester {
 	tb.Helper()
-	app, err := New(route)
+	app, err := newApp(route)
 	if err != nil {
 		tb.Fatal(err)
 	}

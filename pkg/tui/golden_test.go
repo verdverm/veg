@@ -81,7 +81,7 @@ func TestPageGoldens(t *testing.T) {
 		for _, size := range goldenSizes {
 			name := route.name + "_" + strconv.Itoa(size.w) + "x" + strconv.Itoa(size.h)
 			t.Run(name, func(t *testing.T) {
-				app, err := New(route.path)
+				app, err := newApp(route.path)
 				if err != nil {
 					t.Fatal(err)
 				}
