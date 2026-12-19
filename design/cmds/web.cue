@@ -60,6 +60,9 @@ WebCommand: schema.Command & {
 		Short: "search configured web providers"
 		Long:  "Search the web across multiple providers in parallel. Results are merged and deterministically deduplicated."
 
+		Imports: [{As: "libwebcmd", Path: "github.com/verdverm/veg/pkg/web/cmd"}]
+		Body:    "err = libwebcmd.Search(args, flags.RootPflags, flags.WebPflags, flags.Web__SearchFlags)"
+
 		Flags: [...schema.Flag] & [{
 			Name:    "Limit"
 			Long:    "limit"
@@ -156,14 +159,17 @@ WebCommand: schema.Command & {
 			Long:    "dedup"
 			Short:   ""
 			Type:    "string"
-			Default: "\"heuristic\""
-			Help:    "dedup method: heuristic, none"
+			Default: "\"\""
+			Help:    "dedup method: heuristic, none (default from web.search.dedup config)"
 		}]
 	}, {
 		Name:  "fetch"
 		Usage: "fetch <url> [url2 ...]"
 		Short: "fetch a web page"
 		Long:  "Fetch clean, readable content from one or more URLs through the configured browser provider."
+
+		Imports: [{As: "libwebcmd", Path: "github.com/verdverm/veg/pkg/web/cmd"}]
+		Body:    "err = libwebcmd.Fetch(args, flags.RootPflags, flags.WebPflags, flags.Web__FetchFlags)"
 
 		Flags: [...schema.Flag] & [{
 			Name:    "Format"
@@ -213,6 +219,9 @@ WebCommand: schema.Command & {
 		Usage: "crawl <url>"
 		Short: "crawl a web site and persist the results"
 		Long:  "Crawl a site starting from a seed URL. Discovers links and retrieves content recursively, bounded by depth and page count. Requires a browser provider that supports Crawl (Cloudflare)."
+
+		Imports: [{As: "libwebcmd", Path: "github.com/verdverm/veg/pkg/web/cmd"}]
+		Body:    "err = libwebcmd.Crawl(args, flags.RootPflags, flags.WebPflags, flags.Web__CrawlFlags)"
 
 		Flags: [...schema.Flag] & [{
 			Name:    "Depth"

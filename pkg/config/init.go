@@ -16,6 +16,10 @@ func init() {
 	// CUE `tui` field sets overwrites these.
 	Veg.Tui = DefaultTui()
 
+	// Web defaults, matching schemas/web.#Web. Anything the CUE `web` field
+	// sets overwrites these.
+	Veg.Web = DefaultWeb()
+
 	configDir, err := os.UserConfigDir()
 	if err != nil {
 		fmt.Println("WARN: unable to find user config dir:", err)

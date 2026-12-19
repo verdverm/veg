@@ -43,7 +43,7 @@ func SetupWeb__SearchFlags(fset *pflag.FlagSet, fpole *Web__SearchFlagpole) {
 	fset.StringVarP(&(fpole.DateEnd), "date-end", "", "", "filter by publish date end (ISO 8601)")
 	fset.StringArrayVarP(&(fpole.AdditionalQueries), "additional-queries", "", []string{}, "additional queries to expand search (repeatable)")
 	fset.StringVarP(&(fpole.Category), "category", "", "", "filter by category")
-	fset.StringVarP(&(fpole.Dedup), "dedup", "", "heuristic", "dedup method: heuristic, none")
+	fset.StringVarP(&(fpole.Dedup), "dedup", "", "", "dedup method: heuristic, none (default from web.search.dedup config)")
 }
 
 func init() {

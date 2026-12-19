@@ -1,14 +1,14 @@
 package cmdweb
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 
+	libwebcmd "github.com/verdverm/veg/pkg/web/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
-	weblib "github.com/verdverm/veg/pkg/web/cli"
 )
 
 var crawlLong = `Crawl a site starting from a seed URL. Discovers links and retrieves content recursively, bounded by depth and page count. Requires a browser provider that supports Crawl (Cloudflare).`
@@ -21,30 +21,9 @@ func init() {
 
 func CrawlRun(args []string) (err error) {
 
-	if len(args) != 1 {
-		return fmt.Errorf("crawl requires exactly one URL argument")
-	}
+	err = libwebcmd.Crawl(args, flags.RootPflags, flags.WebPflags, flags.Web__CrawlFlags)
 
-	settings := weblib.LoadSettings()
-	fl := weblib.Flags{
-		ProviderGroup:   flags.WebPflags.ProviderGroup,
-		SearchProvider:  flags.WebPflags.SearchProvider,
-		BrowserProvider: flags.WebPflags.BrowserProvider,
-		NoPersist:       flags.WebPflags.NoPersist,
-		PersistDir:      flags.WebPflags.PersistDir,
-		Caller:          flags.WebPflags.Caller,
-	}
-	params := weblib.CrawlParams{
-		StartURL:   args[0],
-		Depth:      flags.Web__CrawlFlags.Depth,
-		MaxPages:   flags.Web__CrawlFlags.MaxPages,
-		SameDomain: flags.Web__CrawlFlags.SameDomain,
-		Include:    flags.Web__CrawlFlags.Include,
-		Exclude:    flags.Web__CrawlFlags.Exclude,
-		JSON:       flags.Web__CrawlFlags.JSON,
-	}
-
-	return weblib.Crawl(context.Background(), os.Stdout, os.Stderr, settings, fl, params)
+	return err
 }
 
 var CrawlCmd = &cobra.Command{
