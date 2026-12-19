@@ -11,7 +11,7 @@ embeds: embed & {@agentic(embed)}
 
 defaults: {
 	agent:   "coding"
-	model:   "qwen-flash"
+	model:   "ds4f"
 	environ: "agent"
 } @agentic(defaults)
 

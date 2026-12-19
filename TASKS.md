@@ -27,6 +27,14 @@ Selected for Development:
   - [~] port gmd
   - [ ] search & wiki interface
 
+  Big:
+
+  - [@] consolidation
+  - [ ] docs, refs, agentsmd
+  - [ ] adk-cue and subagents
+  - [ ] consolidate adk/flow
+  - [ ] tool/env improvements (including host environ provider)
+
 ### Current: tui refactor
 
 We are building a new tui from scratch

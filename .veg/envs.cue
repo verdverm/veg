@@ -41,6 +41,8 @@ ctr: {
 		from: root.ctr.dev
 		steps: [
 			// add .extern dirs for reference
+			env.Dir & {path: "/work/.extern/homelab", source: root.src.verdverm.homelab},
+			env.Dir & {path: "/work/.extern/agentic", source: root.src.verdverm.agentic},
 			env.Dir & {path: "/work/.extern/adk", source: root.src.adk.disk},
 			env.Dir & {path: "/work/.extern/cue", source: root.src.extern.cue},
 			env.Dir & {path: "/work/.extern/dagger", source: root.src.extern.dagger},
@@ -84,9 +86,9 @@ ctr: {
 			secrets.gitconfig,
 			secrets.sshconfig,
 
-			env.SecretVars & {
-				GH_TOKEN: secrets.github
-			},
+			// env.SecretVars & {
+			// 	GH_TOKEN: secrets.github
+			// },
 		]
 	}
 }

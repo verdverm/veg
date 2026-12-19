@@ -16,7 +16,7 @@ presets: [string]: {
 
 presets: default: {
   agent: "coding"
-  model: "qwen-flash"
+  model: "ds4f"
   env:   "agent"
   dir:   "."
 }

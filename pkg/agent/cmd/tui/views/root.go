@@ -209,7 +209,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 		isDark: true,
 		err:    nil,
 
-		toolVerbosity:    toolVerbosityPreview,
+		toolVerbosity:    toolVerbosityCompact,
 		thoughtVerbosity: thoughtVerbosityLine,
 
 		envStatsCache:   make(map[string]*envStats),

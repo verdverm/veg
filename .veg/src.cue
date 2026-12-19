@@ -23,6 +23,10 @@ src: {
 		path:      flags.disk
 		gitignore: true
 	}
+	verdverm: {
+		homelab: env.#HostDir & {@env(src-homelab-disk), path: "../homelab"}
+		agentic: env.#HostDir & {@env(src-homelab-disk), path: "../agentic"}
+	}
 	adk: {
 		disk: env.#HostDir & {@env(src-adk-disk), path: flags.adk}
 		fork: env.#GitRepo & {@env(src-adk-fork), url: "https://github.com/verdverm/adk-go", ref: "veg", depth: -1, includeTags: true}
