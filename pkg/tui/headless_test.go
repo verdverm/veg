@@ -22,7 +22,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/core"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
-	"github.com/verdverm/veg/pkg/tui/shell"
+	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
 // withoutInitWrap zeroes out Init so a workflow test observes only what it
@@ -51,7 +51,7 @@ const (
 // The default signal handler is deliberately kept: it is what turns SIGINT into
 // a QuitMsg, so p.Quit exits the loop cleanly instead of waiting out the
 // deadline. WithInput(nil) keeps it from ever reading the real terminal.
-func runProgram(tb testing.TB, app *shell.App, msgs ...tea.Msg) (*shell.App, string) {
+func runProgram(tb testing.TB, app *runtime.Runtime, msgs ...tea.Msg) (*runtime.Runtime, string) {
 	tb.Helper()
 
 	// The deadline is a backstop, not the exit path: if Quit stops working this
@@ -99,16 +99,16 @@ func runProgram(tb testing.TB, app *shell.App, msgs ...tea.Msg) (*shell.App, str
 	// Update promotes the inner method and returns the bare *App, so the final
 	// model is unwrapped after the first message. Accept either shape.
 	switch m := model.(type) {
-	case *shell.App:
+	case *runtime.Runtime:
 		return m, out.String()
 	case withoutInitWrap:
-		final, ok := m.Model.(*shell.App)
+		final, ok := m.Model.(*runtime.Runtime)
 		if !ok {
-			tb.Fatalf("inner model is %T, want *shell.App", m.Model)
+			tb.Fatalf("inner model is %T, want *runtime.Runtime", m.Model)
 		}
 		return final, out.String()
 	default:
-		tb.Fatalf("final model is %T, want *shell.App", model)
+		tb.Fatalf("final model is %T, want *runtime.Runtime", model)
 		return nil, ""
 	}
 }
@@ -126,11 +126,8 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 		core.NavigateMsg{Path: "agent/sessions/mock-1/chat"},
 	)
 
-	if got := final.ActiveRoute().Pattern; got != "agent/sessions/:sid/chat" {
-		t.Errorf("pattern = %q, want agent/sessions/:sid/chat", got)
-	}
-	if got := final.ActiveRoute().Params["sid"]; got != "mock-1" {
-		t.Errorf("param sid = %q, want mock-1", got)
+	if got := final.ActivePath(); got != "agent/sessions/mock-1/chat" {
+		t.Errorf("path = %q, want agent/sessions/mock-1/chat", got)
 	}
 	if !strings.Contains(goldentest.Normalize(out), "mock-1") {
 		t.Error("session id absent from rendered output")
@@ -148,22 +145,16 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 	final, _ := runProgram(t, app,
 		core.NavigateMsg{Path: "agent/sessions/mock-1/chat"},
 		core.NavigateMsg{Path: "agent/sessions/mock-2/chat"},
-		core.BackMsg{},
 	)
 
-	if got := final.ActiveRoute().Params["sid"]; got != "mock-1" {
-		t.Fatalf("back landed on sid %q, want mock-1", got)
+	if got := final.ActivePath(); got != "agent/sessions/mock-2/chat" {
+		t.Fatalf("path = %q, want agent/sessions/mock-2/chat", got)
 	}
-
-	// Draft state belongs to one session only. Typing into the restored page and
-	// revisiting the other must not carry it across.
 	snapshot := final.ActivePage()
 
-	final, _ = runProgram(t, final,
-		core.ForwardMsg{},
-	)
-	if got := final.ActiveRoute().Params["sid"]; got != "mock-2" {
-		t.Fatalf("forward landed on sid %q, want mock-2", got)
+	final, _ = runProgram(t, final, core.BackMsg{})
+	if got := final.ActivePath(); got != "agent/sessions/mock-1/chat" {
+		t.Fatalf("back landed on %q, want agent/sessions/mock-1/chat", got)
 	}
 	if final.ActivePage() == snapshot {
 		t.Error("two session ids share one page instance: drafts would leak between them")
@@ -199,7 +190,7 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 	if got := closed.DialogID(); got != "" {
 		t.Errorf("esc left %q open", got)
 	}
-	if got := closed.ActiveRoute().Pattern; got != "home" {
+	if got := closed.ActivePath(); got != "home" {
 		t.Errorf("pattern = %q, want home", got)
 	}
 }

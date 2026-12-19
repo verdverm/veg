@@ -1,6 +1,6 @@
 // Package search is a second mock module, present to prove the architecture
-// claim: a new feature area is a directory plus one registration line. Two
-// routes, no dialogs, no state beyond a query string.
+// claim: a new feature area is a directory plus one registration line. It owns
+// the `search` prefix; `search/history` and `search/<term>` are its own paths.
 package search
 
 import (
@@ -13,29 +13,23 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Route patterns registered by this module.
-const (
-	RouteHistory = "search/history"
-	// RouteQuery carries the term as a param so it survives back/forward and a
-	// CLI argument: `veg tui search/search/mock`.
-	RouteQuery = "search/search/:q"
-)
+// Prefix is the path segment this module owns.
+const Prefix = "search"
+
+// ArgQuery names the query argument, so a caller can pass a term without
+// encoding it in the path: GoTo(Prefix, map[string]string{ArgQuery: "mock"}).
+const ArgQuery = "q"
 
 // Module returns the search registration.
 func Module() core.Module {
-	m := core.NewModule("search")
-	m.AddPage(RouteHistory, "history", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return &historyPage{theme: ctx.Theme}
-	})
-	m.AddPage(RouteQuery, "query", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return &queryPage{theme: ctx.Theme, q: params["q"]}
-	})
+	m := core.NewModule("search", Prefix)
+	m.SetRoute(handle)
 	m.AddCommand(core.Command{
 		ID:       "search.query.mock",
 		Title:    "search mock results",
 		Group:    "search",
 		Keywords: []string{"search", "lorem"},
-		Run:      core.GoTo(RouteQuery, map[string]string{"q": "mock"}),
+		Run:      core.GoTo(Prefix+"/mock", nil),
 	})
 	m.AddHelp(core.ProseSection("Search",
 		"placeholder module: history lists lorem rows, query renders lorem hits",
@@ -43,12 +37,25 @@ func Module() core.Module {
 	return m
 }
 
+// handle reads the rest of the path: "history" is the list, any other first
+// segment is the query term. The term may also arrive as an argument.
+func handle(ctx core.PageCtx, rest []string, args map[string]string) core.Page {
+	if len(rest) > 0 && rest[0] == "history" {
+		return &historyPage{theme: ctx.Theme}
+	}
+	q := args[ArgQuery]
+	if len(rest) > 0 {
+		q = rest[0]
+	}
+	return &queryPage{theme: ctx.Theme, q: q}
+}
+
 type historyPage struct {
 	theme core.Theme
 	width int
 }
 
-func (p *historyPage) Route() string { return RouteHistory }
+func (p *historyPage) Route() string { return Prefix + "/history" }
 func (p *historyPage) Title() string { return "history" }
 func (p *historyPage) Init() tea.Cmd { return nil }
 
@@ -86,7 +93,7 @@ type queryPage struct {
 	width int
 }
 
-func (p *queryPage) Route() string { return RouteQuery }
+func (p *queryPage) Route() string { return Prefix + "/" + p.q }
 func (p *queryPage) Title() string { return "query" }
 func (p *queryPage) Init() tea.Cmd { return nil }
 

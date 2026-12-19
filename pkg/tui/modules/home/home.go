@@ -1,6 +1,7 @@
 // Package home is the tracer bullet's landing page: lorem content, one mock
-// action, nothing else. It proves a module can register a page, contribute help
-// and a status item, and be reachable from the palette with zero shell changes.
+// action, nothing else. It proves a module can register a path prefix, serve a
+// page beneath it, contribute help and a status item, and be reachable from the
+// palette with zero runtime changes.
 package home
 
 import (
@@ -11,13 +12,13 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Route is the home pattern.
-const Route = "home"
+// Prefix is the path segment this module owns.
+const Prefix = "home"
 
 // Module returns the home registration.
 func Module() core.Module {
-	m := core.NewModule("home")
-	m.AddPage(Route, "home", pageFactory)
+	m := core.NewModule("home", Prefix)
+	m.SetRoute(handle)
 	m.AddCommand(core.Command{
 		ID:       "home.refresh",
 		Title:    "refresh mock status",
@@ -39,7 +40,11 @@ var refreshBinding = key.NewBinding(
 	key.WithHelp("r", "refresh mock status"),
 )
 
-func pageFactory(ctx core.PageCtx, params map[string]string) core.Page {
+// handle serves the home page at the bare prefix; anything deeper is not home.
+func handle(ctx core.PageCtx, rest []string, _ map[string]string) core.Page {
+	if len(rest) > 0 {
+		return nil
+	}
 	return &page{theme: ctx.Theme}
 }
 
@@ -49,7 +54,7 @@ type page struct {
 	width, height int
 }
 
-func (p *page) Route() string { return Route }
+func (p *page) Route() string { return Prefix }
 func (p *page) Title() string { return "welcome" }
 func (p *page) Init() tea.Cmd { return nil }
 
@@ -90,7 +95,7 @@ func (p *page) body() string {
 	bullets := []string{
 		"ctrl+space   command palette, anywhere",
 		"ctrl+?       aggregated help from every module",
-		"alt+left     back, alt+right forward",
+		"alt+left     back",
 		"q / ctrl+c   quit",
 	}
 	lines := make([]string, 0, len(bullets))

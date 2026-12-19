@@ -4,7 +4,7 @@ a shell with no runtime, no database, no container engine
 
   • ctrl+space   command palette, anywhere
   • ctrl+?       aggregated help from every module
-  • alt+left     back, alt+right forward
+  • alt+left     back
   • q / ctrl+c   quit
 
 
@@ -21,4 +21,4 @@ a shell with no runtime, no database, no container engine
 
 
 
-mock runtime                                                                      ctrl+space/ctrl+?/alt+left/alt+right/q
+mock runtime                                                                                ctrl+space/ctrl+?/alt+left/q

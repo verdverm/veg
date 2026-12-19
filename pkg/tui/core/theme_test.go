@@ -49,53 +49,6 @@ func TestThemeBorderDiffersPerMode(t *testing.T) {
 	}
 }
 
-// The router's construction context is what a page built after a flip receives.
-// A page first visited after a BackgroundColorMsg used to be built with the
-// theme the router captured in New, back when it was dark — including the
-// not-found page a bad path lands on.
-func TestRouterSetThemeReachesPagesBuiltLater(t *testing.T) {
-	table := NewRouteTable()
-	var got []Theme
-	for _, pattern := range []string{"home", "late"} {
-		if err := table.Add(pattern, func(ctx PageCtx, _ map[string]string) Page {
-			got = append(got, ctx.Theme)
-			return &testPage{route: pattern}
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := table.Add(NotFound, NotFoundPage()); err != nil {
-		t.Fatal(err)
-	}
-
-	r := NewRouter(table, PageCtx{Theme: DefaultTheme()})
-	if _, err := r.Navigate("home", nil); err != nil {
-		t.Fatal(err)
-	}
-
-	light := NewTheme(false)
-	r.SetTheme(light)
-
-	if _, err := r.Navigate("late", nil); err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 2 || got[1].IsDark() {
-		t.Errorf("page built after the flip got a dark theme, want the light one")
-	}
-
-	nf, err := r.NavigateOrNotFound("no/such/route", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	nfp, ok := nf.(*notFoundPage)
-	if !ok {
-		t.Fatalf("not-found page has type %T", nf)
-	}
-	if nfp.t.IsDark() {
-		t.Error("not-found page built after the flip still has the startup theme")
-	}
-}
-
 // A message from the terminal is the only category the modal rule routes to an
 // open dialog; the missing PasteStart and key release were the two that fell
 // through to a background page.

@@ -1,4 +1,4 @@
-veg ▸ notfound ▸ bogus~route                                                                                   not found
+veg ▸ bogus ▸ route                                                                                            not found
 no route matches
 /bogus/route
 
@@ -21,4 +21,4 @@ ctrl+space opens the palette; ctrl+? shows help
 
 
 
-mock runtime                                                                      ctrl+space/ctrl+?/alt+left/alt+right/q
+mock runtime                                                                                ctrl+space/ctrl+?/alt+left/q

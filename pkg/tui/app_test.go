@@ -34,28 +34,28 @@ func TestSmoke(t *testing.T) {
 
 	send(tea.WindowSizeMsg{Width: 80, Height: 24})
 
-	for _, route := range []string{
-		"home", "info", "search/history", "search/search/mock",
+	for _, path := range []string{
+		"home", "info", "search/history", "search/mock",
 		"agent/sessions", "agent/sessions/mock-1/chat", "agent/sessions/mock-1/info",
 	} {
-		send(core.NavigateMsg{Path: route})
-		if got := app.ActiveRoute().Pattern; got == "" {
-			t.Errorf("route %q did not resolve", route)
+		send(core.NavigateMsg{Path: path})
+		if got := app.ActivePage().Route(); got != path {
+			t.Errorf("path %q resolved to page %q", path, got)
 		}
 	}
 
 	// a bad CLI argument must land on the not-found page, not crash
 	send(core.NavigateMsg{Path: "bogus/route/here"})
-	if got := app.ActiveRoute().Pattern; got != core.NotFound {
-		t.Errorf("bad route: pattern = %q, want %q", got, core.NotFound)
+	if got := app.ActivePath(); got != "bogus/route/here" {
+		t.Errorf("bad path: got %q", got)
+	}
+	if got := app.ActivePage().Title(); got != "not found" {
+		t.Errorf("bad path page title = %q, want not found", got)
 	}
 
-	// history walks back and forward without going out of range
+	// back pops the stack without going out of range
 	for range 8 {
 		send(core.BackMsg{})
-	}
-	for range 8 {
-		send(core.ForwardMsg{})
 	}
 
 	// dialogs and pages at a size where components clamp

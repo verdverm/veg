@@ -2,9 +2,13 @@
 // detail tabs, all behind a narrow Service interface that the tracer bullet
 // fills with fixtures and a later phase fills with a real adapter.
 //
-// It is also the reference for what a module contributes: pages, dialogs,
-// commands, help, and status items — registered once at composition time, with
-// no shell surgery.
+// It owns the `agent` path prefix. Everything below the prefix — sessions, a
+// session id, and a view — is this module's own business; the runtime never
+// sees those segments.
+//
+// It is also the reference for what a module contributes: a path handler,
+// dialogs, commands, help, and status items — registered once at composition
+// time, with no runtime surgery.
 package agent
 
 import (
@@ -18,12 +22,17 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Route patterns registered by this module.
+// Prefix is the path segment this module owns.
+const Prefix = "agent"
+
+// Concrete paths served by this module.
 const (
-	RouteSessions = "agent/sessions"
-	RouteChat     = "agent/sessions/:sid/chat"
-	RouteInfo     = "agent/sessions/:sid/info"
+	RouteSessions = Prefix + "/sessions"
 )
+
+// PathChat and PathInfo build the concrete paths for one session.
+func PathChat(sid SessionID) string { return RouteSessions + "/" + string(sid) + "/chat" }
+func PathInfo(sid SessionID) string { return RouteSessions + "/" + string(sid) + "/info" }
 
 // Dialog IDs contributed by this module.
 const (
@@ -33,7 +42,7 @@ const (
 )
 
 // State is the module's own state, shared by its pages, dialogs, and status
-// closures through factory closures. The shell never sees it.
+// closures through factory closures. The runtime never sees it.
 type State struct {
 	svc Service
 
@@ -58,22 +67,15 @@ func (s *State) Selection() Selection { return s.selected }
 func Module(svc Service) core.Module {
 	st := NewState(svc)
 
-	m := core.NewModule("agent")
-
-	m.AddPage(RouteSessions, "sessions", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return newSessionsPage(ctx, st)
-	})
-	m.AddPage(RouteChat, "chat", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return newChatPage(ctx, st, SessionID(params["sid"]))
-	})
-	m.AddPage(RouteInfo, "session info", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return newInfoPage(ctx, st, SessionID(params["sid"]))
+	m := core.NewModule("agent", Prefix)
+	m.SetRoute(func(ctx core.PageCtx, rest []string, _ map[string]string) core.Page {
+		return handle(ctx, st, rest)
 	})
 
 	// The picker handlers below are the Select callbacks of their dialogs, and
-	// the shell invokes them from its own Update. Assigning st.selected here is
-	// therefore inside the ordered update loop, which is the entire reason this
-	// shape exists: the earlier version assigned from inside a tea.Cmd, i.e.
+	// the runtime invokes them from its own Update. Assigning st.selected here is
+	// therefore inside the ordered update loop. That is the entire reason this
+	// shape exists: an earlier version assigned from inside a tea.Cmd, i.e.
 	// from a goroutine-shaped callback outside that loop.
 	m.AddDialog(dialogs.ListSpec(DialogAgents, "agents",
 		key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "agents")),
@@ -93,6 +95,14 @@ func Module(svc Service) core.Module {
 			st.selected.EnvName = name
 			return core.SetStatus("environ: " + name)
 		}))
+
+	m.AddCommand(core.Command{
+		ID:       "navigate:" + RouteSessions,
+		Title:    "go to sessions",
+		Group:    "navigate",
+		Keywords: []string{RouteSessions, "open", "route"},
+		Run:      core.GoTo(RouteSessions, nil),
+	})
 
 	m.AddHelp(core.BindingsSection("Sessions", navBindings...))
 	m.AddHelp(core.BindingsSection("Agent selection", selectionBindings...))
@@ -120,6 +130,28 @@ func Module(svc Service) core.Module {
 	})
 
 	return m
+}
+
+// handle resolves the path below the `agent` prefix. The rest is the module's
+// own vocabulary: ["sessions"], or ["sessions", sid, "chat"|"info"]. Anything
+// else is not served, and the runtime shows the not-found page.
+func handle(ctx core.PageCtx, st *State, rest []string) core.Page {
+	if len(rest) == 0 || rest[0] != "sessions" {
+		return nil
+	}
+	switch len(rest) {
+	case 1:
+		return newSessionsPage(ctx, st)
+	case 3:
+		sid := SessionID(rest[1])
+		switch rest[2] {
+		case "chat":
+			return newChatPage(ctx, st, sid)
+		case "info":
+			return newInfoPage(ctx, st, sid)
+		}
+	}
+	return nil
 }
 
 // renderTranscript is shared by the chat and info pages.
