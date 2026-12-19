@@ -1,8 +1,8 @@
-// Package palette is the shell's command palette: a filterable list of
-// contributed commands. It knows nothing about modules — entries are folded by
-// the shell and handed in, and accepting an entry runs its command, which is
-// typically core.GoTo or a core.OpenDialogMsg.
-package palette
+// Package commandlist is the command dialog: a filterable list of contributed
+// commands. It knows nothing about modules — entries are folded by the runtime
+// and handed in, and accepting an entry runs its command, which is typically
+// core.GoTo or a core.OpenDialogMsg.
+package commandlist
 
 import (
 	"sort"
@@ -18,19 +18,19 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// DialogID is the palette's registration ID, referenced by the shell.
-const DialogID = "palette"
+// DialogID is the command dialog's registration ID, referenced by the runtime.
+const DialogID = "commands"
 
-// dialogMaxWidth caps the palette so it never fills a wide terminal.
+// dialogMaxWidth caps the dialog so it never fills a wide terminal.
 const dialogMaxWidth = 64
 
-// Source is what the shell provides so the palette is built at open time from
+// Source is what the runtime provides so the dialog is built at open time from
 // the current folded command set.
 type Source interface {
 	Commands() []core.Command
 }
 
-// Spec registers the palette dialog.
+// Spec registers the command dialog.
 func Spec(source Source) core.DialogSpec {
 	return core.DialogSpec{
 		ID:      DialogID,
@@ -41,7 +41,7 @@ func Spec(source Source) core.DialogSpec {
 	}
 }
 
-// Model is the palette dialog.
+// Model is the command list dialog.
 type Model struct {
 	all   []core.Command
 	views []core.Command
@@ -52,36 +52,36 @@ type Model struct {
 
 	cursor int
 	// maxRows caps how many entries are visible at once, however tall the frame
-	// is: a palette that spans the screen stops being a palette.
+	// is: a command dialog that spans the screen stops being one.
 	maxRows int
 
-	keymap paletteKeymap
+	keymap keymap
 
 	width  int
 	height int
 }
 
-type paletteKeymap struct {
+type keymap struct {
 	down, up, accept key.Binding
 }
 
-func (k paletteKeymap) ShortHelp() []key.Binding {
+func (k keymap) ShortHelp() []key.Binding {
 	return []key.Binding{k.down, k.up, k.accept}
 }
 
-func (k paletteKeymap) FullHelp() [][]key.Binding {
+func (k keymap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{k.ShortHelp()}
 }
 
-func defaultKeymap() paletteKeymap {
-	return paletteKeymap{
+func defaultKeymap() keymap {
+	return keymap{
 		down:   key.NewBinding(key.WithKeys("down", "ctrl+n"), key.WithHelp("↓", "next")),
 		up:     key.NewBinding(key.WithKeys("up", "ctrl+p"), key.WithHelp("↑", "previous")),
 		accept: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run")),
 	}
 }
 
-// New builds a palette over the given commands. No I/O, no goroutines.
+// New builds a command list over the given commands. No I/O, no goroutines.
 func New(commands []core.Command, t core.Theme) *Model {
 	filter := textinput.New()
 	filter.Placeholder = "filter commands"
@@ -104,13 +104,13 @@ func (m *Model) Visible() []core.Command { return m.views }
 func (m *Model) CursorIndex() int        { return m.cursor }
 func (m *Model) YOffset() int            { return m.viewport.YOffset() }
 
-// KeyBindings claims the palette's own navigation keys, so the shell's aliases
+// KeyBindings claims the dialog's own navigation keys, so the runtime's aliases
 // cannot fire while the user is filtering.
 func (m *Model) KeyBindings() []key.Binding {
 	return []key.Binding{m.keymap.down, m.keymap.up, m.keymap.accept}
 }
 
-// Update consumes the palette's keys, then the filter, and re-filters on any
+// Update consumes the dialog's keys, then the filter, and re-filters on any
 // other keystroke so the list tracks the query.
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if keypress, ok := msg.(tea.KeyPressMsg); ok {
@@ -178,7 +178,7 @@ func (m *Model) refilter() {
 }
 
 // accept runs the selected entry and closes. Enter after typing a filter is
-// therefore "run the best match", which is the point of a palette.
+// therefore "run the best match", which is the point of a filterable list.
 func (m *Model) accept() tea.Cmd {
 	if m.cursor >= len(m.views) {
 		return core.CloseDialog()
@@ -227,7 +227,7 @@ func sortedCommands(in []core.Command) []core.Command {
 	return out
 }
 
-// SetTheme re-derives the styles and rebuilds content, so a palette open across
+// SetTheme re-derives the styles and rebuilds content, so a dialog open across
 // a light/dark flip does not keep the theme it was built with.
 func (m *Model) SetTheme(t core.Theme) {
 	m.theme = t
@@ -321,7 +321,7 @@ func (m *Model) View() string {
 }
 
 // DialogCursor reports the filter's cursor, relative to this dialog's rendered
-// content. The shell adds the overlay's centered position.
+// content. The runtime adds the overlay's centered position.
 func (m *Model) DialogCursor() *tea.Cursor {
 	return m.filter.Cursor()
 }

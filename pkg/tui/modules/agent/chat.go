@@ -84,7 +84,7 @@ func (p *chatPage) KeyBindings() []key.Binding {
 }
 
 // HasFocusedEditor makes the textarea the owner of the keyboard: the shell will
-// not quit on q, open the palette on ctrl+k, or delete-forward on ctrl+d while
+// not quit on q, open the command list on ctrl+k, or delete-forward on ctrl+d while
 // the draft is focused.
 func (p *chatPage) HasFocusedEditor() bool { return p.textarea.Focused() }
 

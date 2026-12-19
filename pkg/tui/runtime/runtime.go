@@ -16,8 +16,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/verdverm/veg/pkg/tui/components/commandlist"
 	"github.com/verdverm/veg/pkg/tui/components/dialogs"
-	"github.com/verdverm/veg/pkg/tui/components/palette"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -115,7 +115,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 
 	// Runtime-owned dialogs come last so a module can shadow their bindings.
 	r.dialogSpecs = append(r.dialogSpecs,
-		palette.Spec(r),
+		commandlist.Spec(r),
 		dialogs.HelpSpec(r.HelpSections),
 	)
 
@@ -394,12 +394,12 @@ func copyArgs(args map[string]string) map[string]string {
 
 // --- dialogs ---
 
-func (r *Runtime) togglePalette() tea.Cmd {
-	if r.dialogs.ID() == palette.DialogID {
+func (r *Runtime) toggleCommands() tea.Cmd {
+	if r.dialogs.ID() == commandlist.DialogID {
 		r.dialogs.Close()
 		return nil
 	}
-	if spec := core.SpecForID(r.pageDialogSpecs(), palette.DialogID); spec != nil {
+	if spec := core.SpecForID(r.pageDialogSpecs(), commandlist.DialogID); spec != nil {
 		r.openDialog(*spec)
 	}
 	return nil
@@ -457,7 +457,7 @@ func (r *Runtime) DialogID() string { return r.dialogs.ID() }
 // ActiveTheme is the theme the runtime re-derived from the terminal background.
 func (r *Runtime) ActiveTheme() core.Theme { return r.theme }
 
-// Commands is the folded palette entry list.
+// Commands is the folded command entry list.
 func (r *Runtime) Commands() []core.Command { return r.commands }
 
 // HelpSections is the folded help list the help dialog renders. Page-level

@@ -52,7 +52,7 @@ func TestStatusBarPlacesHintsRightAndStatusesLeft(t *testing.T) {
 	theme := core.DefaultTheme()
 	statuses := []string{theme.Text().Render("mock runtime")}
 	hints := []key.Binding{
-		key.NewBinding(key.WithKeys("ctrl+space"), key.WithHelp("ctrl+space", "palette")),
+		key.NewBinding(key.WithKeys("ctrl+space"), key.WithHelp("ctrl+space", "commands")),
 		key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
 	}
 

@@ -60,7 +60,7 @@ func TestSmoke(t *testing.T) {
 
 	// dialogs and pages at a size where components clamp
 	send(tea.WindowSizeMsg{Width: 24, Height: 8})
-	send(core.OpenDialogMsg{ID: "palette"})
+	send(core.OpenDialogMsg{ID: "commands"})
 	send(core.OpenDialogMsg{ID: "help"})
 	send(core.CloseDialogMsg{})
 }
