@@ -6,6 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	libwebcmd "github.com/verdverm/veg/pkg/web/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
@@ -19,8 +21,7 @@ func init() {
 
 func CrawlRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = libwebcmd.Crawl(args, flags.RootPflags, flags.WebPflags, flags.Web__CrawlFlags)
 
 	return err
 }

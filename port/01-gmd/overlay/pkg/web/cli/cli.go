@@ -14,28 +14,32 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/web"
 	"github.com/verdverm/veg/pkg/web/builders"
 	"github.com/verdverm/veg/pkg/web/fusion"
 	"github.com/verdverm/veg/pkg/web/persist"
 )
 
-// Settings is the resolved web configuration for a command invocation.
-// Provider credentials come from the standard provider environment
-// variables (EXA_API_KEY, TAVILY_API_KEY, SEARXNG_BASE_URL,
-// CLOUDFLARE_API_KEY, CLOUDFLARE_ACCOUNT_ID); the group/selection fields
-// mirror the upstream web config surface. Persistence defaults to .veg/web,
-// a non-reserved veg location (the plan's §3.4 decision; Typesense stays
-// authoritative for index data).
+// Settings is the resolved web configuration for a command invocation. It is
+// built from config.Veg.Web, which decodes the project CUE `web` field
+// (schemas/web.#Web in .veg) over the built-in defaults. Credentials left empty
+// in the config fall back to the provider-standard environment variables
+// (EXA_API_KEY, TAVILY_API_KEY, SEARXNG_BASE_URL, CLOUDFLARE_API_KEY,
+// CLOUDFLARE_ACCOUNT_ID). Persistence defaults to .veg/web, a non-reserved veg
+// location (the plan's §3.4 decision; Typesense stays authoritative for index
+// data).
 type Settings struct {
 	Group               string
 	Groups              map[string]Group
 	EXAAPIKey           string
 	TavilyAPIKey        string
 	SearXNGBaseURL      string
+	SearXNGEngines      string
 	CloudflareAPIKey    string
 	CloudflareAccountID string
 
+	Dedup              string
 	PersistenceEnabled bool
 	PersistenceDir     string
 }
@@ -46,19 +50,37 @@ type Group struct {
 	Browser string
 }
 
-// LoadSettings builds Settings from the environment. Groups are nil until
-// the CUE config integration lands (phase 4); the defaults below keep the
-// mechanical commands functional standalone.
+// LoadSettings builds Settings from the decoded veg web config. The config
+// values come from the CUE `web` field; empty credentials fall back to the
+// provider-standard environment variables.
 func LoadSettings() *Settings {
-	return &Settings{
-		EXAAPIKey:           os.Getenv("EXA_API_KEY"),
-		TavilyAPIKey:        os.Getenv("TAVILY_API_KEY"),
-		SearXNGBaseURL:      os.Getenv("SEARXNG_BASE_URL"),
-		CloudflareAPIKey:    os.Getenv("CLOUDFLARE_API_KEY"),
-		CloudflareAccountID: os.Getenv("CLOUDFLARE_ACCOUNT_ID"),
+	w := config.Veg.Web
 
-		PersistenceEnabled: true,
-		PersistenceDir:     ".veg/web",
+	groups := make(map[string]Group, len(w.Groups))
+	for name, g := range w.Groups {
+		groups[name] = Group{Search: g.Search, Browser: g.Browser}
+	}
+
+	pick := func(cfg, env string) string {
+		if cfg != "" {
+			return cfg
+		}
+		return os.Getenv(env)
+	}
+
+	return &Settings{
+		Group:               w.Group,
+		Groups:              groups,
+		EXAAPIKey:           pick(w.Exa.APIKey, "EXA_API_KEY"),
+		TavilyAPIKey:        pick(w.Tavily.APIKey, "TAVILY_API_KEY"),
+		SearXNGBaseURL:      pick(w.Searxng.BaseURL, "SEARXNG_BASE_URL"),
+		SearXNGEngines:      w.Searxng.Engines,
+		CloudflareAPIKey:    pick(w.Cloudflare.APIKey, "CLOUDFLARE_API_KEY"),
+		CloudflareAccountID: pick(w.Cloudflare.AccountID, "CLOUDFLARE_ACCOUNT_ID"),
+
+		Dedup:              w.Search.Dedup,
+		PersistenceEnabled: w.Persistence.Enabled,
+		PersistenceDir:     w.Persistence.Dir,
 	}
 }
 
@@ -163,6 +185,7 @@ func (s *Settings) providerConfig(name string) web.ProviderConfig {
 		pc.Extra["api_key"] = s.TavilyAPIKey
 	case "searxng":
 		pc.Extra["base_url"] = s.SearXNGBaseURL
+		pc.Extra["engines"] = s.SearXNGEngines
 	case "cloudflare":
 		pc.Extra["api_key"] = s.CloudflareAPIKey
 		pc.Extra["account_id"] = s.CloudflareAccountID
@@ -244,6 +267,15 @@ func Search(ctx context.Context, out, errOut io.Writer, s *Settings, fl Flags, p
 	providers, err := s.resolveSearchProviders(fl.SearchProvider)
 	if err != nil {
 		return err
+	}
+
+	// The flag overrides the configured web.search.dedup; both default to
+	// heuristic when unset.
+	if p.Dedup == "" {
+		p.Dedup = s.Dedup
+	}
+	if p.Dedup == "" {
+		p.Dedup = "heuristic"
 	}
 
 	extra := map[string]any{

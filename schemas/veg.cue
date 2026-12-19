@@ -83,13 +83,22 @@ Veg: {
 			// kind of the agentic value
 			kind: string | *""
 		}
+
+		// veg/web
+		web: {
+			// marks a web configuration value
+			root: bool | *false
+
+			// name of the web configuration
+			name: string | *""
+		}
 	}
 }
 
 // LabelNames is for embedding, so that the metadata name
 // is filled in from the struct they are embedded in
 // See the datamodel schemas for examples.
-LabelNames: [string]~(N, _): {#veg: metadata: name: N}
+LabelNames: [string]~(N,_): {#veg: metadata: name: N}
 
 // Typical metadata useful in many places
 Metadata: {

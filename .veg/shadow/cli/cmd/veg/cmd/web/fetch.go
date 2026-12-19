@@ -6,6 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	libwebcmd "github.com/verdverm/veg/pkg/web/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
@@ -19,8 +21,7 @@ func init() {
 
 func FetchRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = libwebcmd.Fetch(args, flags.RootPflags, flags.WebPflags, flags.Web__FetchFlags)
 
 	return err
 }
