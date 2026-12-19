@@ -1,7 +1,10 @@
 # Servers
 
-Source: `.extern/adk/server/`. Three HTTP surfaces: `adkrest` (primary REST API),
-`adka2a` (Agent-to-Agent), `agentengine` (Agent Engine on Google Cloud).
+Source: `server/`. Paths are relative to the ADK repo root.
+
+Three HTTP surfaces: `adkrest` (primary REST API), `adka2a` (Agent-to-Agent),
+`agentengine` (Agent Engine on Google Cloud). This doc also covers the inbound
+`authn`/`authz` middleware and the `cmd/` CLI/launcher tree.
 
 ## adkrest — the REST API
 
@@ -58,8 +61,9 @@ Controllers live in `server/adkrest/controllers/` (`sessions.go`, `runtime.go`,
 and the default auth defaults.
 
 Server-side handling of the local `Clone`/`Splice` session extensions: the
-`FakeSessionService` test double returns "not implemented" (see
-[local-extensions.md](local-extensions.md)).
+`FakeSessionService` test double
+(`server/adkrest/internal/fakes/testsessionservice.go`) returns "not
+implemented" (see [local-extensions.md](local-extensions.md)).
 
 ### authn (inbound authentication)
 
@@ -102,7 +106,7 @@ expects.
 ## cmd
 
 `cmd/adkgo` is the CLI; `cmd/launcher` builds a launcher from a config; the
-rest of `cmd/internal` holds the CLI plumbing. `cmd/adkgo/internal/adkcli/main.go`
+rest of `cmd/internal` holds the CLI plumbing. `cmd/internal/adkcli/main.go`
 is the entrypoint. Examples under `examples/` (quickstart, tools, a2a, skills,
 workflow, rest, mcp, telemetry, toolconfirmation, contextcache, compaction, …)
 are runnable programs.

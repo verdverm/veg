@@ -1,13 +1,18 @@
 # Testing & Repository Conventions
 
-Source: `.extern/adk/AGENTS.md`, `internal/httprr/`, `internal/testutil/`,
-`session/sessiontestsuite/`, and the `testdata/*.httprr` recordings.
+Source: `AGENTS.md`, `internal/httprr/`, `internal/testutil/`,
+`session/sessiontestsuite/`, and the per-package `testdata/*.httprr`
+recordings. Paths are relative to the ADK repo root.
+
+How the ADK repo tests itself: replayed HTTP recordings instead of live model
+calls, a shared session-service conformance suite, determinism seams, and the
+build/lint/module rules and coding conventions a contribution must satisfy.
 
 ## The test layers
 
 1. **Replayed HTTP tests (the norm).** Model/network traffic is recorded once
-   against a real model into `testdata/*.httprr` and replayed deterministically
-   with no credentials. `internal/httprr` is a vendored record/replay
+   against a real model into `<pkg>/testdata/*.httprr` and replayed
+   deterministically with no credentials. `internal/httprr` is a vendored record/replay
    `http.RoundTripper` controlled by the `-httprecord` flag:
    ```go
    rr, err := httprr.Open(file, rt)   // rr.Client(), rr.Recording()
@@ -15,7 +20,8 @@ Source: `.extern/adk/AGENTS.md`, `internal/httprr/`, `internal/testutil/`,
    Never add a live model or network call to a test. Each `.httprr` is one
    request/response exchange.
 2. **RPC replayer.** `session/vertexai` uses a separate `rpcreplay` system with
-   `testdata/*.replay` files, refreshed by `UPDATE_REPLAYS=true`.
+   `session/vertexai/testdata/*.replay` files, refreshed by
+   `UPDATE_REPLAYS=true`.
 3. **In-process unit tests.** Pure Go, no network. `internal/testutil` gives
    helpers: `NewTestAgentRunner(t, agent)` (and `WithPluginManager`,
    `WithCompaction`), `CollectEvents`, `CollectParts`, `CollectTextParts`,
@@ -36,7 +42,7 @@ stripping) and `ErrNotFound` semantics. Extend the suite when you add a
 `-httprecord` is a **regexp against the recording's file path**, not `-run`.
 Narrow it to the exact `.httprr` file you intend to replace; a broad pattern
 rewrites unrelated recordings. Most recordings are subtest-derived, so list
-`testdata/*.httprr` and name the file exactly:
+`<pkg>/testdata/*.httprr` and name the file exactly:
 
 ```bash
 ls <pkg>/testdata/*.httprr
@@ -52,8 +58,8 @@ Commit only that file. `go generate ./<pkg>/...` re-records a whole package.
   deterministic event IDs and timestamps (workflow/replay tests rely on it).
 - `agent.StrictContextMock` — embed and override only what a test uses; unset
   methods panic (see [contexts-and-callbacks.md](contexts-and-callbacks.md)).
-- `internal/testutil.RecordingSessionService` (shared by server tests) replays
-  recorded session behaviour.
+- Server tests use the fake session service in `server/adkrest/internal/fakes`
+  (`FakeSessionService`, `server/adkrest/internal/fakes/testsessionservice.go`).
 
 ## Build / lint / module rules
 

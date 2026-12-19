@@ -1,7 +1,14 @@
 # Tools
 
-Source: `.extern/adk/tool/`. Import `google.golang.org/adk/v2/tool` and its
-subpackages. Every tool call receives the unified `agent.Context`.
+Source: `tool/`. Import `google.golang.org/adk/v2/tool` and its subpackages.
+Paths are relative to the ADK repo root. Every tool call receives the unified
+`agent.Context`.
+
+Tools are what an agent can do beyond talking. This doc covers the interfaces
+and optional capability assertions a tool must satisfy, the constructors that
+cover most needs (`functiontool`, `agenttool`, `mcptoolset`, `skilltoolset`,
+`toolsearch`), the built-in tools, human-in-the-loop confirmation, and the
+outbound auth model in `toolauth`.
 
 ## The interfaces
 

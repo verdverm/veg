@@ -1,6 +1,12 @@
 # Session, State, Events, and Compaction
 
-Source: `.extern/adk/session/`. Import `google.golang.org/adk/v2/session`.
+Source: `session/`. Import `google.golang.org/adk/v2/session`. Paths are
+relative to the ADK repo root.
+
+A session is an append-only event list plus scoped key-value state, served by a
+pluggable `session.Service`. This doc covers the `Session`/`State`/`Events`
+interfaces, the `Event` and `EventActions` shapes, the service contract and its
+backends, context compaction, and the pause/resume (`RequestInput`) mechanism.
 
 ## Session / State / Events
 

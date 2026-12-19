@@ -1,5 +1,9 @@
 # Local Extensions to This Checkout
 
+Source: `session/inmemory.go`, `session/service.go`, `session/database/`,
+`session/vertexai/`, `server/adkrest/internal/fakes/`. Paths are relative to the
+ADK repo root.
+
 This checkout is upstream `google.adk/v2` (2.x, after v2.8.0) plus a small set of
 local API additions. They are **not** upstream; code written against them will
 not compile against a stock upstream checkout. Everything else in these docs is
@@ -36,7 +40,7 @@ compaction window) — without going through the generic Create/AppendEvent API.
 | `session.InMemoryService()` (`session/inmemory.go`) | implemented | implemented |
 | `session/database` (`session/database/service.go`) | returns error "not implemented" | returns error |
 | `session/vertexai` (`session/vertexai/vertexai.go`) | returns error "not implemented" | returns error |
-| `server/adkrest` test fake (`FakeSessionService`) | returns error "not implemented" | returns error |
+| `server/adkrest` test fake (`server/adkrest/internal/fakes/testsessionservice.go`, `FakeSessionService`) | returns error "not implemented" | returns error |
 
 ### In-memory semantics
 
