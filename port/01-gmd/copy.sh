@@ -14,7 +14,7 @@ cd "$DST"
 [ -d "$SRC/pkg/ts" ] || { echo "missing source: $SRC (clone .extern/gmd @ 98d8c3be14c01820fe299c131958e35b09b25587)" >&2; exit 1; }
 
 # ---------- outputs this script owns (wiped on each run) ----------
-rm -rf pkg/testutil pkg/chunking pkg/ts pkg/actx pkg/web
+rm -rf pkg/testutil pkg/chunking pkg/database/ts pkg/actx pkg/web
 
 # stale patch-reject debris from previous runs is cleared up front, so any
 # rejects found after this point belong to the current run.
@@ -22,7 +22,7 @@ rm -rf pkg/testutil pkg/chunking pkg/ts pkg/actx pkg/web
 find "$DST" \( -name '*.rej' -o -name '*.orig' \) -not -path "$DST/port/*" -delete
 
 # ---------- copy: explicit manifest, nothing else ----------
-mkdir -p pkg/testutil pkg/chunking pkg/ts/testserver pkg/ts/testdata
+mkdir -p pkg/testutil pkg/chunking pkg/database/ts/testserver pkg/database/ts/testdata
 mkdir -p pkg/actx/agentsmd/embeds pkg/actx/skills/embeds
 # web slice (plan §4.2): agent.go, prompts.go, web/embeds/, and pkg/web/exa are
 # NOT copied (LLM agent surface and duplicate legacy client). The narrowed
@@ -37,13 +37,13 @@ cp "$SRC/pkg/testutil/tape_test.go"                       pkg/testutil/
 cp "$SRC/pkg/chunking/markdown.go"                        pkg/chunking/
 cp "$SRC/pkg/chunking/markdown_test.go"                   pkg/chunking/
 
-cp "$SRC/pkg/ts/client.go"                                pkg/ts/
-cp "$SRC/pkg/ts/schema.go"                                pkg/ts/
-cp "$SRC/pkg/ts/client_test.go"                           pkg/ts/
-cp "$SRC/pkg/ts/client_replay_test.go"                    pkg/ts/
-cp "$SRC/pkg/ts/client_integration_test.go"               pkg/ts/
-cp "$SRC/pkg/ts/testserver/testserver.go"                 pkg/ts/testserver/
-cp "$SRC/pkg/ts/testdata/"*.json                          pkg/ts/testdata/
+cp "$SRC/pkg/ts/client.go"                                pkg/database/ts/
+cp "$SRC/pkg/ts/schema.go"                                pkg/database/ts/
+cp "$SRC/pkg/ts/client_test.go"                           pkg/database/ts/
+cp "$SRC/pkg/ts/client_replay_test.go"                    pkg/database/ts/
+cp "$SRC/pkg/ts/client_integration_test.go"               pkg/database/ts/
+cp "$SRC/pkg/ts/testserver/testserver.go"                 pkg/database/ts/testserver/
+cp "$SRC/pkg/ts/testdata/"*.json                          pkg/database/ts/testdata/
 
 cp "$SRC/pkg/context/agentsmd/agents.go"                  pkg/actx/agentsmd/
 cp "$SRC/pkg/context/agentsmd/agents_test.go"             pkg/actx/agentsmd/
