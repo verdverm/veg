@@ -27,7 +27,9 @@ real agent services.
 9. Charm reference notes describe the verified implementation alongside the
    code that establishes these patterns.
 
-## 1. Runtime and composition root
+## 1. Runtime and composition root [~]
+
+> `pkg/tui/runtime` exists with `runtime.go`/`frame.go`/`keys.go`/`pointer.go`, `NewRuntime(Options) (*Runtime, error)`, the thin `pkg/tui/app.go` composition root, and the headless `newApp` test helper in `compose_test.go`. Still missing: `Options` carries only `Modules`/`InitialPath`/`InitialArgs` (no core runtime or services), `tui.Run` drops args entirely, and `pkg/agent/cmd/chat.go` still starts the old `pkg/agent/cmd/tui` model.
 
 `pkg/tui/runtime` follows the subsystem pattern used elsewhere in the project:
 
@@ -56,7 +58,9 @@ file to build the same module list without running the program.
 The runtime is the only model that returns the final `tea.View`. Pages and
 components remain Tea-shaped models below it.
 
-## 2. Reusable flex layout, owned locally
+## 2. Reusable flex layout, owned locally [~]
+
+> `pkg/tui/components/flex` is complete as a package: `Box`/`Layout`/`Arrange` with nesting, fixed and flex sizing, gap, justify, align, measured content, plus a full golden directory and examples. Not yet owned locally: the runtime composes its root with measured heights and stacked layers, not flex, and no page (chat, explorer, sessions) uses flex for its own children. `components/drawer` and `components/dropdown` do not exist yet.
 
 `pkg/tui/components/flex` owns reusable row and column arithmetic. Header and
 status rendering are ordinary components used by the runtime; they do not own
@@ -103,7 +107,9 @@ components when the interaction is implemented:
 A page-contributed header menu can therefore open a dropdown or full-width
 drawer without changing the flex contract.
 
-## 3. Command registries and presentations
+## 3. Command registries and presentations [~]
+
+> The registry/view split partially landed: `core.Command` is contributed by modules and folded by the runtime, and `components/commandlist` is a reusable filterable/selectable view registered as a dialog (`commandlist.Spec`). No `pkg/tui/command/` package exists, `core.CommandContributor` on pages is declared but never folded, and the chat input completion example exists only as a flex golden (`chat_completion.golden`), not as working behavior.
 
 Command functionality has three reusable parts:
 
@@ -129,7 +135,9 @@ the input. Selecting a suggestion emits an ordinary message handled by the
 chat page. This exercises the same registry/view split as the global command
 dialog without coupling either presentation to the other.
 
-## 4. Simple paths plus arguments
+## 4. Simple paths plus arguments [~]
+
+> `core.Destination{Path, Args}`, `NavigateMsg`, path normalization, copied args, and the not-found page all exist. Divergences: dispatch is per-module prefix routing (`map[string]core.Module`) rather than a `map[string]PageFactory`, re-navigating to the same path silently drops new args instead of messaging the page, and neither `veg tui` (`RouteFromArgs`) nor `pkg/agent/cmd/chat.go` maps flags to destination args yet — the chat command never reaches the new runtime.
 
 The navigation requirement is CLI parity. For example,
 `veg agent chat [cue agent] [--flags ...]` can start a session with defaults
@@ -181,7 +189,9 @@ startup builds a draft chat view instead of attempting to load a mock session.
 Resolve repository references before page construction; factories remain free
 of I/O. `veg tui` accepts the same path-plus-args destination.
 
-## 5. Persistent rendering and stable identity
+## 5. Persistent rendering and stable identity [~]
+
+> Retention, theme push to retained pages and the open dialog, stable per-page layer IDs, measured stacking via `StackLayers`/`Offsets`, and one compositor per root `View` are in place. Not matching the text: `WindowSizeMsg` forwards a page area and each page lays out itself (no flex arrangement), and dialog visibility does alter layer identity — frame assembly clears every non-overlay layer ID while a modal is open.
 
 Runtime, page, and component structs are created once and updated through Tea
 messages:
@@ -196,7 +206,9 @@ messages:
 Start with straightforward redraw-on-data-update semantics and optimize only
 measured hot spots. Dialog visibility does not alter layer identity.
 
-## 6. Local pointer handling
+## 6. Local pointer handling [~]
+
+> Steps 1, 3, 4 and 5 are done: `runtime/mouseHandler` hit-tests the assembled compositor and emits `core.LayerHitMsg` with relative coordinates, `updateHit` delivers to the active page, and pages switch on their own layer IDs (`sessions.go`, `chat.go`) with click tests. Step 2 is missing: `DialogManager.Update` drops mouse messages and layer hits, so an open dialog gets no pointer events and has no outside-click behavior.
 
 Charm provides root hit testing. The root uses it to translate the event, then
 ownership determines behavior:
@@ -211,7 +223,9 @@ ownership determines behavior:
 
 Local components own the geometry and behavior needed for dispatch.
 
-## 7. Chat components and fine-grained interaction
+## 7. Chat components and fine-grained interaction [~]
+
+> The mock side exists: `modules/agent/mock.go` seeds fake sessions with user/assistant/tool messages and thinking blocks, and the chat page loads them. The port itself is not done — `renderChatHistory` in `modules/agent/agent.go` draws one flat styled string, so there are no message/part component models, no per-icon/link/word rectangles, no local click handling, and no text selection; the old `pkg/agent/cmd/tui` message components are untouched.
 
 Port the useful session/message work under `pkg/agent/cmd/tui` into the new TUI
 component tree, separating reusable rendering from agent service adapters.
@@ -235,7 +249,9 @@ geometry, pointer delivery, updates, and redraw behavior at the scale of dozens
 or hundreds of components. Text selection and drag behavior are implemented in
 the owning chat history component.
 
-## 8. Reusable dependency-direction tests
+## 8. Reusable dependency-direction tests [x]
+
+> `pkg/yagu/deptest.go` provides `CheckDependencyDirection` with per-subsystem allow/deny policy, and it is used by `pkg/tui/deps_test.go` (core/components stay domain-free; modules never import each other or runtime) and `pkg/runtime/deps_test.go`. The runtime's own edges are only covered indirectly, by the module and component tests.
 
 Use the reusable transitive dependency test helper for the TUI contracts and
 other subsystems:
@@ -249,7 +265,9 @@ other subsystems:
 Keep policy in each subsystem's test configuration rather than embedding
 TUI-specific allow lists in the shared helper.
 
-## 9. Documentation updates
+## 9. Documentation updates [~]
+
+> `docs/refs/charm` is verified against `.extern/charm` with source references, and `tui-architecture.md` labels its recommendations. Not yet recorded: the coordinate-translation rationale, why stable IDs must not double as modal reachability switches (the code still clears them while a modal is open), drawer/dropdown or flex composition notes, and the flex and pointer work landed without a refs update.
 
 Update `docs/refs/charm` alongside the corresponding code. Verify library
 claims against `.extern/charm` and label architectural recommendations as
@@ -263,7 +281,9 @@ Record:
 - flex composition and persistent components are application patterns, not
   newly claimed Charm APIs.
 
-## 10. Implementation order
+## 10. Implementation order [~]
+
+> Steps 1 and 3 have foundations in place, step 2 is partial (args dropped on same-path navigation, no CLI mapping), step 4 is half done (global registry only), step 5 is half done (dialog pointer path missing), steps 6 and 7 are not started, and step 8 is partly done (`pkg/agent/cmd/tui` naming updated, flex undocumented).
 
 | # | Change | Outcome |
 | --- | --- | --- |
