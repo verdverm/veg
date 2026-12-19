@@ -1,7 +1,7 @@
 // Package home is the tracer bullet's landing page: lorem content, one mock
 // action, nothing else. It proves a module can register a path prefix, serve a
 // page beneath it, contribute help and a status item, and be reachable from the
-// palette with zero runtime changes.
+// command list with zero runtime changes.
 package home
 
 import (
@@ -93,7 +93,7 @@ func (p *page) body() string {
 	title := p.theme.Heading().Render("veg tui")
 	lead := p.theme.Text().Render("a shell with no runtime, no database, no container engine")
 	bullets := []string{
-		"ctrl+space   command palette, anywhere",
+		"ctrl+space   commands, anywhere",
 		"ctrl+?       aggregated help from every module",
 		"alt+left     back",
 		"q / ctrl+c   quit",

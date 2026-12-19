@@ -7,23 +7,23 @@ import (
 
 // GlobalBindings are the shell's own keys.
 type GlobalBindings struct {
-	Palette key.Binding
-	Help    key.Binding
-	Back    key.Binding
-	Quit    key.Binding
+	Commands key.Binding
+	Help     key.Binding
+	Back     key.Binding
+	Quit     key.Binding
 }
 
 // DefaultGlobalBindings builds the shell keymap.
 //
 // Editor-owned keys are why global bindings cannot blindly come first: bubbles'
 // textarea claims ctrl+k (delete-to-end) and ctrl+d (delete-forward), so the
-// ctrl+k palette alias and the ctrl+d quit alias are gated on "no focused
+// ctrl+k commands alias and the ctrl+d quit alias are gated on "no focused
 // editor". ctrl+space and ctrl+c are claimed by nothing, so they work
 // everywhere. History navigation is alt+left/right only: bare arrows belong to
 // whatever page scrolls, so there is no alias to fight over.
 func DefaultGlobalBindings() GlobalBindings {
 	return GlobalBindings{
-		Palette: key.NewBinding(
+		Commands: key.NewBinding(
 			key.WithKeys("ctrl+space", "ctrl+k"),
 			key.WithHelp("ctrl+space", "commands"),
 		),
@@ -44,7 +44,7 @@ func DefaultGlobalBindings() GlobalBindings {
 
 // ShortHelp is the status-bar hint strip, folded from the globals.
 func (g GlobalBindings) ShortHelp() []key.Binding {
-	return []key.Binding{g.Palette, g.Help, g.Back, g.Quit}
+	return []key.Binding{g.Commands, g.Help, g.Back, g.Quit}
 }
 
 // EditorClaimed reports whether a focused text editor would consume this

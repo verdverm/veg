@@ -161,7 +161,7 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 	}
 }
 
-// The palette opens and filters through the loop, and esc leaves the shell
+// The command list opens and filters through the loop, and esc leaves the shell
 // clean with the page still reachable.
 func TestHeadlessDialogWorkflow(t *testing.T) {
 	app, err := newApp("home")
@@ -170,7 +170,7 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 	}
 
 	// No page holds a focused editor at /home, so plain letters belong to the
-	// palette filter rather than to a textarea.
+	// command list filter rather than to a textarea.
 	final, out := runProgram(t, app,
 		tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl},
 		tea.KeyPressMsg{Code: 's'},
@@ -178,11 +178,11 @@ func TestHeadlessDialogWorkflow(t *testing.T) {
 		tea.KeyPressMsg{Code: 's'},
 	)
 
-	if got := final.DialogID(); got != "palette" {
-		t.Fatalf("dialog = %q, want palette", got)
+	if got := final.DialogID(); got != "commands" {
+		t.Fatalf("dialog = %q, want commands", got)
 	}
 	if !strings.Contains(goldentest.Normalize(out), "sessions") {
-		t.Error("palette filter did not keep the sessions entry visible")
+		t.Error("command list filter did not keep the sessions entry visible")
 	}
 
 	closed, _ := runProgram(t, final, tea.KeyPressMsg{Code: tea.KeyEsc})

@@ -605,9 +605,9 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 	})
 }
 
-// ctrl+space is claimed by nothing, so the palette opens from any scope; ctrl+k
+// ctrl+space is claimed by nothing, so the command list opens from any scope; ctrl+k
 // is its alias and only works with no focused editor.
-func TestPaletteOpensFromEveryScope(t *testing.T) {
+func TestCommandListOpensFromEveryScope(t *testing.T) {
 	for _, focused := range []bool{false, true} {
 		t.Run(map[bool]string{true: "editor focused", false: "no editor"}[focused], func(t *testing.T) {
 			mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
@@ -617,8 +617,8 @@ func TestPaletteOpensFromEveryScope(t *testing.T) {
 			app := newTestApp(t, pathHome, mod)
 
 			send(t, app, keyCtrlSp(t))
-			if app.DialogID() != "palette" {
-				t.Fatalf("dialog = %q, want palette", app.DialogID())
+			if app.DialogID() != "commands" {
+				t.Fatalf("dialog = %q, want commands", app.DialogID())
 			}
 			// Same key again toggles it closed.
 			send(t, app, keyCtrlSp(t))
@@ -643,8 +643,8 @@ func TestPaletteOpensFromEveryScope(t *testing.T) {
 				}
 				continue
 			}
-			if app.DialogID() != "palette" {
-				t.Errorf("ctrl+k opened %q, want palette", app.DialogID())
+			if app.DialogID() != "commands" {
+				t.Errorf("ctrl+k opened %q, want commands", app.DialogID())
 			}
 		}
 	})
@@ -710,7 +710,7 @@ func TestOpenDialogConsumesAllInput(t *testing.T) {
 		t.Errorf("dialog did not consume q: %v", dlg.keysSeen)
 	}
 
-	// ctrl+? and the palette cannot stack on an open dialog.
+	// ctrl+? and the command list cannot stack on an open dialog.
 	send(t, app, keyHelp(t))
 	if got := app.DialogID(); got != "pick" {
 		t.Errorf("help stacked over the open dialog: %q", got)
@@ -800,7 +800,7 @@ func TestFocusIsSuspendedAndRestored(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 	page := mod.page(t, pathHome)
 
-	send(t, app, core.OpenDialogMsg{ID: "palette"})
+	send(t, app, core.OpenDialogMsg{ID: "commands"})
 	if page.HasFocusedEditor() {
 		t.Error("editor kept focus while a dialog was open")
 	}

@@ -4,7 +4,7 @@ import tea "charm.land/bubbletea/v2"
 
 // Module is a feature package's registration bundle: the path prefix it
 // answers for, the handler that turns the rest of a path into a page, and the
-// dialogs, palette commands, help sections, and status-bar items it contributes.
+// dialogs, command entries, help sections, and status-bar items it contributes.
 //
 // A module is registered once in the composition root. The runtime strips the
 // prefix and hands the module the remaining path segments, so a module is
@@ -92,7 +92,7 @@ type StatusItem struct {
 	Render func(t Theme) string
 }
 
-// Command is a palette entry. Run is a command the runtime executes when the
+// Command is a command entry. Run is a command the runtime executes when the
 // entry is accepted; navigation entries are made with GoTo.
 type Command struct {
 	ID       string

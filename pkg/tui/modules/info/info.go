@@ -53,7 +53,7 @@ func (p *page) View() tea.View {
 	blocks := []string{
 		"veg tui — tracer bullet",
 		"core: contracts only, charm + stdlib",
-		"components: chrome, dialogs, palette",
+		"components: chrome, dialogs, commandlist",
 		"modules: home, agent, search, info",
 		"shell: the only model that returns a view",
 	}

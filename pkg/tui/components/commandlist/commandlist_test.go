@@ -1,4 +1,4 @@
-package palette
+package commandlist
 
 // Selection visibility is the contract these tests exist for: an off-screen
 // entry is a choice the user cannot see. Before the EnsureVisible fix, moving
@@ -53,7 +53,7 @@ func keys(n int) []core.Command {
 	return out
 }
 
-// open builds a palette tall enough to render 2 rows, so 8 entries cannot all
+// open builds a command dialog tall enough to render 2 rows, so 8 entries cannot all
 // fit and scrolling is actually required: relayout uses height-10 rows, and
 // New caps it at maxRows.
 func open(tb testing.TB, n int) (*Model, *driver) {
@@ -87,7 +87,7 @@ func TestSelectionStaysVisiblePastOneViewport(t *testing.T) {
 	m, d := open(t, 8)
 
 	if m.CursorIndex() != 0 || m.YOffset() != 0 {
-		t.Fatalf("fresh palette: cursor %d offset %d, want 0/0", m.CursorIndex(), m.YOffset())
+		t.Fatalf("fresh dialog: cursor %d offset %d, want 0/0", m.CursorIndex(), m.YOffset())
 	}
 
 	press(t, d, 7)

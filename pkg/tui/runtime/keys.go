@@ -43,8 +43,8 @@ func (r *Runtime) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		return r, nil
 	}
-	if key.Matches(msg, r.globals.Palette) && !core.EditorClaimed(msg, r.globals.Palette) {
-		return r, r.togglePalette()
+	if key.Matches(msg, r.globals.Commands) && !core.EditorClaimed(msg, r.globals.Commands) {
+		return r, r.toggleCommands()
 	}
 	if key.Matches(msg, r.globals.Quit) && msg.String() == "ctrl+c" {
 		return r, tea.Quit
@@ -67,8 +67,8 @@ func (r *Runtime) updateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(msg, r.globals.Quit):
 		return r, tea.Quit
-	case key.Matches(msg, r.globals.Palette):
-		return r, r.togglePalette()
+	case key.Matches(msg, r.globals.Commands):
+		return r, r.toggleCommands()
 	}
 
 	// contributed dialogs bind whatever is left

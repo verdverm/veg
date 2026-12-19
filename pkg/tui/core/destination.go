@@ -72,7 +72,7 @@ func (p *notFoundPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (p *notFoundPage) View() tea.View {
 	heading := p.t.Heading().Render("no route matches")
 	path := p.t.Text().Render("/" + p.path)
-	hint := p.t.Dim().Render("ctrl+space opens the palette; ctrl+? shows help")
+	hint := p.t.Dim().Render("ctrl+space opens the command list; ctrl+? shows help")
 	return tea.NewView(heading + "\n" + path + "\n\n" + hint)
 }
 

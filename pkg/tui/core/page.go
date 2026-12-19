@@ -60,7 +60,7 @@ type HelpContributor interface {
 	HelpSections() []HelpSection
 }
 
-// CommandContributor pages contribute palette entries.
+// CommandContributor pages contribute command entries.
 type CommandContributor interface {
 	Commands() []Command
 }

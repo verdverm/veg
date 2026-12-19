@@ -59,7 +59,7 @@ type ThemeReceiver interface {
 	SetTheme(t Theme)
 }
 
-// OpenDialogMsg asks the shell to open a registered dialog by ID. Palette
+// OpenDialogMsg asks the shell to open a registered dialog by ID. Command
 // entries use it so dialogs stay reachable from one place.
 type OpenDialogMsg struct{ ID string }
 
@@ -212,7 +212,7 @@ type DialogCursor interface {
 	DialogCursor() *tea.Cursor
 }
 
-// SpecForID finds a contributed spec by ID, used by palette entries.
+// SpecForID finds a contributed spec by ID, used by command entries.
 func SpecForID(specs []DialogSpec, id string) *DialogSpec {
 	for _, s := range specs {
 		if s.ID == id {
