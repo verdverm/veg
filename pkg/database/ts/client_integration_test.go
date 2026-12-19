@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/verdverm/veg/pkg/database/ts/testserver"
 	"github.com/verdverm/veg/pkg/testutil"
-	"github.com/verdverm/veg/pkg/ts/testserver"
 )
 
 var testTSClient *Client

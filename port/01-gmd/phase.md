@@ -21,9 +21,9 @@ Copy manifest (source → destination), exact paths only:
 |---|---|
 | `pkg/testutil/tape.go`, `tape_test.go` | `pkg/testutil/` |
 | `pkg/chunking/markdown.go`, `markdown_test.go` | `pkg/chunking/` |
-| `pkg/ts/client.go`, `schema.go`, `client_test.go`, `client_replay_test.go`, `client_integration_test.go` | `pkg/ts/` |
-| `pkg/ts/testserver/testserver.go` | `pkg/ts/testserver/` |
-| `pkg/ts/testdata/*.json` (16 tapes) | `pkg/ts/testdata/` |
+| `pkg/ts/client.go`, `schema.go`, `client_test.go`, `client_replay_test.go`, `client_integration_test.go` | `pkg/database/ts/` |
+| `pkg/ts/testserver/testserver.go` | `pkg/database/ts/testserver/` |
+| `pkg/ts/testdata/*.json` (16 tapes) | `pkg/database/ts/testdata/` |
 | `pkg/context/{agentsmd,skills}` + embeds | `pkg/actx/` (package dir rename; `pkg/context/agents` is not ported — the agent role-definition surface is a clear removal per the owner comments) |
 | `pkg/web/{config,provider,registry,errors,slug}.go` + `errors_test.go`, `registry_test.go` | `pkg/web/` |
 | `pkg/web/builders/builders.go` | `pkg/web/builders/` |
@@ -41,7 +41,7 @@ Deliberate rewrites (not global string replacement):
 - Hand edits are captured as ordered patches in `port/01-gmd/patches/` (applied at the end of `rewrite.sh`
   with `patch -s -p1 --forward`, 00-initial's applier). Pre-patch baselines for regenerating them:
   `patches/orig/*.orig`.
-  - `0001` local `FrontmatterField` in `pkg/ts` (decouples `ts.DiffSchemaFields` from GMD `pkg/config`).
+  - `0001` local `FrontmatterField` in `pkg/database/ts` (decouples `ts.DiffSchemaFields` from GMD `pkg/config`).
   - `0002` skip `TestTape_FileWriteFailure` as root (mode-0555 not enforced for euid 0).
   - `0003` actx paths: project `.gmd/agents` → `.veg/agents`; global hardcoded `~/.config/gmd/agents` →
     `os.UserConfigDir()/veg/agents` (veg convention). REMOVED: `pkg/actx/agents` is not ported at all — the
@@ -81,7 +81,7 @@ present as an indirect and was promoted to a direct requirement by `go mod tidy`
 
 ## Reset boundary
 
-`copy.sh` wipes and re-copies **only**: `pkg/testutil`, `pkg/chunking`, `pkg/ts`, `pkg/actx`, `pkg/web`. Nothing else is
+`copy.sh` wipes and re-copies **only**: `pkg/testutil`, `pkg/chunking`, `pkg/database/ts`, `pkg/actx`, `pkg/web`. Nothing else is
 owned or wiped by this phase. Unlike 00-initial, this phase does NOT reset `go.mod`/`go.sum` from the sources;
 `rewrite.sh` inserts the one intentional pin (only when absent) and derives everything else with the single
 `go mod tidy` at its end — 00-initial's dependency-patch-then-one-tidy pattern.
@@ -140,7 +140,7 @@ Dependency notes:
 
 ## Notes
 
-- `pkg/ts/client_integration_test.go` keeps the `//go:build integration` tag; it starts a docker Typesense
+- `pkg/database/ts/client_integration_test.go` keeps the `//go:build integration` tag; it starts a docker Typesense
   container and is not run by `validate.sh`.
-- Replay tapes under `pkg/ts/testdata` are pre-redacted (authorization and `x-typesense-api-key` stripped by
+- Replay tapes under `pkg/database/ts/testdata` are pre-redacted (authorization and `x-typesense-api-key` stripped by
   testutil). No new recordings were made.

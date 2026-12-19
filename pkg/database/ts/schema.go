@@ -7,7 +7,7 @@ import (
 )
 
 // FrontmatterField declares a configured frontmatter field for the chunks schema.
-// It replaces the upstream config.FrontmatterField so pkg/ts stays independent of
+// It replaces the upstream config.FrontmatterField so pkg/database/ts stays independent of
 // the unified, #veg-backed wiki configuration.
 // The Type field uses Typesense-compatible type names (string, string[], int32, float, bool).
 type FrontmatterField struct {

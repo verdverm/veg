@@ -205,10 +205,10 @@ Upsert ──────────────── chunks + full document i
 ```
 pkg/actx/         agentsmd, skills + embedded assets
 pkg/chunking/     markdown chunker (heading-aware breakpoints)
-pkg/ts/           Typesense client wrapper, schema/diff, test server
+pkg/database/ts/  Typesense client wrapper, schema/diff, test server
 pkg/wiki/         unified source model, indexing orchestration, filesystem behavior,
                   frontmatter, graph, OKF, lint, diagnostics
-pkg/search/       local text/vector/hybrid mechanics over pkg/ts
+pkg/search/       local text/vector/hybrid mechanics over pkg/database/ts
 pkg/web/          provider abstraction, registry, errors, builders, persistence
 pkg/web/providers/ exa, tavily, searxng, cloudflare
 pkg/web/fusion/   parallel provider fan-out, deterministic merge/dedup
