@@ -116,7 +116,7 @@ func runProgram(tb testing.TB, app *shell.App, msgs ...tea.Msg) (*shell.App, str
 // A param route is spelled out in full both by the CLI and by the sessions
 // page, so this uses the same path shape they produce.
 func TestHeadlessNavigationWorkflow(t *testing.T) {
-	app, err := New("home")
+	app, err := newApp("home")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 // Retention and history across a real sequence of navigations: each visit must
 // resolve, and the two params of the same pattern must not share a page.
 func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
-	app, err := New("home")
+	app, err := newApp("home")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 // The palette opens and filters through the loop, and esc leaves the shell
 // clean with the page still reachable.
 func TestHeadlessDialogWorkflow(t *testing.T) {
-	app, err := New("home")
+	app, err := newApp("home")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.path, func(t *testing.T) {
-			app, err := New(tc.path)
+			app, err := newApp(tc.path)
 			if err != nil {
 				t.Fatal(err)
 			}

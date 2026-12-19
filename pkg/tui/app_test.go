@@ -13,7 +13,7 @@ import (
 // first-navigation panic in the router made `veg tui` unusable and nothing in
 // the tree caught it.
 func TestSmoke(t *testing.T) {
-	app, err := New("")
+	app, err := newApp("")
 	if err != nil {
 		t.Fatal(err)
 	}

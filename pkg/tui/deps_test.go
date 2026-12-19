@@ -8,15 +8,15 @@ package tui
 // rather than each file's direct imports.
 
 import (
-	"os/exec"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/verdverm/veg/pkg/yagu"
 )
 
-// bannedPrefixes may never appear in the dependency closure of the packages
+// deniedPrefixes may never appear in the dependency closure of the packages
 // under test, directly or transitively.
-var bannedPrefixes = []string{
+var deniedPrefixes = []string{
 	"github.com/verdverm/veg/pkg/agent",
 	"dagger.io",
 	"github.com/dagger",
@@ -25,11 +25,7 @@ var bannedPrefixes = []string{
 	"github.com/spf13/cobra",
 	"glebarez",
 	"gorm.io",
-}
-
-// selfBanned are packages in this same tree that core/components must not reach:
-// the shell and the modules are downstream of them by design.
-var selfBanned = []string{
+	// same-tree packages that core/components are upstream of by design
 	"github.com/verdverm/veg/pkg/tui/shell",
 	"github.com/verdverm/veg/pkg/tui/modules",
 	"github.com/verdverm/veg/pkg/tui/internal",
@@ -60,108 +56,53 @@ var allowedPrefixes = []string{
 	"golang.org/x/sys",
 }
 
-// selfOK are the packages under test themselves.
-var selfOK = []string{
-	"github.com/verdverm/veg/pkg/tui/core",
-	"github.com/verdverm/veg/pkg/tui/components",
-}
-
 func TestCoreAndComponentsStayDomainFree(t *testing.T) {
-	std := stdlibPackages(t)
-
-	groups := map[string][]string{
-		"core":       {"github.com/verdverm/veg/pkg/tui/core"},
-		"components": {"github.com/verdverm/veg/pkg/tui/components/..."},
-	}
-
-	for name, pkgs := range groups {
+	for name, pkgs := range map[string][]string{
+		"core":       {"./pkg/tui/core"},
+		"components": {"./pkg/tui/components/..."},
+	} {
 		t.Run(name, func(t *testing.T) {
-			for _, dep := range listDeps(t, pkgs) {
-				switch {
-				case startsWithAny(dep, bannedPrefixes), startsWithAny(dep, selfBanned):
-					t.Errorf("%s must not depend on %s", name, dep)
-				case startsWithAny(dep, selfOK), std[dep]:
-					// fine: the package under test, or stdlib
-				case startsWithAny(dep, allowedPrefixes):
-					// fine
-				default:
-					t.Errorf("%s depends on %s, which is not on the allow list", name, dep)
-				}
-			}
+			yagu.CheckDependencyDirection(t, yagu.DepDirectionRule{
+				Name:     name,
+				Packages: pkgs,
+				Allow:    allowedPrefixes,
+				Deny:     deniedPrefixes,
+			})
 		})
 	}
 }
 
 // TestModulesDoNotDependOnEachOther guards the other half of the claim: modules
 // reach core and components, never each other, so a feature area stays a
-// directory plus one line in Modules().
+// directory plus one line in the registry.
+//
+// The registry in app.go is the source of truth for the module list, so a new
+// module is covered without editing this test.
 func TestModulesDoNotDependOnEachOther(t *testing.T) {
-	modules := []string{
-		"github.com/verdverm/veg/pkg/tui/modules/home",
-		"github.com/verdverm/veg/pkg/tui/modules/agent",
-		"github.com/verdverm/veg/pkg/tui/modules/search",
-		"github.com/verdverm/veg/pkg/tui/modules/info",
-	}
+	const modulePrefix = "github.com/verdverm/veg/pkg/tui/modules/"
 
-	for _, m := range modules {
-		t.Run(m, func(t *testing.T) {
-			self := strings.TrimPrefix(m, "github.com/verdverm/veg/pkg/tui/modules/")
-			for _, dep := range listDeps(t, []string{m}) {
-				if !strings.HasPrefix(dep, "github.com/verdverm/veg/pkg/tui/modules/") {
+	for _, mod := range modules {
+		t.Run(mod.Path, func(t *testing.T) {
+			self, err := yagu.ResolveImports(mod.Path)
+			if err != nil {
+				t.Fatalf("resolve %s: %v", mod.Path, err)
+			}
+			if len(self) != 1 {
+				t.Fatalf("resolve %s: got %v", mod.Path, self)
+			}
+
+			deps, err := yagu.TransitiveDeps(mod.Path)
+			if err != nil {
+				t.Fatalf("transitive deps: %v", err)
+			}
+			for _, dep := range deps {
+				if !strings.HasPrefix(dep, modulePrefix) {
 					continue
 				}
-				if dep != m && !strings.HasPrefix(dep, m+"/") {
-					t.Errorf("module %q depends on another module %q", self, dep)
+				if dep != self[0] && !strings.HasPrefix(dep, self[0]+"/") {
+					t.Errorf("module %q depends on another module %q", self[0], dep)
 				}
 			}
 		})
 	}
-}
-
-func listDeps(tb testing.TB, pkgs []string) []string {
-	tb.Helper()
-
-	args := append([]string{"list", "-deps", "-e", "-f", "{{.ImportPath}}"}, pkgs...)
-	out, err := exec.Command("go", args...).Output()
-	if err != nil {
-		tb.Fatalf("go list: %v", err)
-	}
-
-	var deps []string
-	for _, line := range strings.Split(string(out), "\n") {
-		if line != "" {
-			deps = append(deps, line)
-		}
-	}
-	slices.Sort(deps)
-	return slices.Compact(deps)
-}
-
-// stdlibPackages asks the toolchain for its own std list rather than guessing:
-// Go has versioned paths (crypto/internal/entropy/v1.0.0) that a "no dot means
-// stdlib" heuristic gets wrong.
-func stdlibPackages(tb testing.TB) map[string]bool {
-	tb.Helper()
-
-	out, err := exec.Command("go", "list", "std").Output()
-	if err != nil {
-		tb.Fatalf("go list -std: %v", err)
-	}
-
-	std := make(map[string]bool)
-	for _, line := range strings.Split(string(out), "\n") {
-		if line != "" {
-			std[line] = true
-		}
-	}
-	return std
-}
-
-func startsWithAny(s string, prefixes []string) bool {
-	for _, p := range prefixes {
-		if strings.HasPrefix(s, p) {
-			return true
-		}
-	}
-	return false
 }

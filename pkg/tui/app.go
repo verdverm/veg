@@ -18,19 +18,40 @@ import (
 // why do we even have a public New if Run calls it every time and would require rewriting Run
 // on the outisde if ever needed
 
+// moduleDef is one registered feature area: the import path, for the
+// import-direction tests, and its constructor. A constructor rather than a
+// value because a module owns mutable state (the mock store, selections) and
+// two compositions must not share it.
+type moduleDef struct {
+	Path string
+	New  func() core.Module
+}
+
+// modules is the registry: adding a feature area is one line here and one
+// directory. It is the only list of modules; the import-direction test reads it
+// rather than repeating the paths.
+var modules = []moduleDef{
+	{Path: "github.com/verdverm/veg/pkg/tui/modules/home", New: home.Module},
+	{Path: "github.com/verdverm/veg/pkg/tui/modules/agent", New: func() core.Module { return agent.Module(agent.NewMockStore()) }},
+	{Path: "github.com/verdverm/veg/pkg/tui/modules/search", New: search.Module},
+	{Path: "github.com/verdverm/veg/pkg/tui/modules/info", New: info.Module},
+}
+
+// compose builds a fresh module list for one program.
+func compose() []core.Module {
+	mods := make([]core.Module, 0, len(modules))
+	for _, m := range modules {
+		mods = append(mods, m.New())
+	}
+	return mods
+}
+
 // Run builds the app and runs it to completion. initialRoute is the path from
 // the CLI args; empty means the shell default.
 func Run(initialRoute string) error {
-	modules := []core.Module{
-		home.Module(),
-		agent.Module(agent.NewMockStore()),
-		search.Module(),
-		info.Module(),
-	}
-
 	app, err := shell.New(shell.Options{
 		InitialPath: initialRoute,
-		Modules:     modules,
+		Modules:     compose(),
 	})
 	if err != nil {
 		return err
