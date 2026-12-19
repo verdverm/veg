@@ -1,4 +1,4 @@
-package shell
+package runtime
 
 // Layer 1 of the plan's test strategy: pure model tests. No program, no I/O —
 // possible because New and every page factory do no I/O. These cover the shell
@@ -22,9 +22,11 @@ import (
 )
 
 const (
-	patternHome     = "home"
-	patternRecords  = "rec"
-	patternRecordsP = "rec/:id"
+	pathHome    = "home"
+	pathRecords = "home/records"
+	pathRecord1 = "home/abc"
+	pathRecord2 = "home/def"
+	pathDeep    = "home/abc/detail"
 )
 
 // --- test doubles ---
@@ -137,10 +139,12 @@ func (p *fakePage) HandleMouse(id string, _ tea.MouseMsg, relX, relY int) tea.Cm
 
 func (p *fakePage) Cursor() (string, *tea.Cursor) { return p.cursorID, p.cursor }
 
-// fakeModule is the registration bundle a feature area contributes.
+// fakeModule is a registration bundle a feature area contributes. It serves
+// every path under one prefix from a table of factories keyed by concrete path.
 type fakeModule struct {
 	name     string
-	pages    []core.PageRegistration
+	prefix   string
+	routes   map[string]func(core.PageCtx, map[string]string) core.Page
 	dialogs  []core.DialogSpec
 	commands []core.Command
 	help     []core.HelpSection
@@ -150,18 +154,27 @@ type fakeModule struct {
 }
 
 func (m *fakeModule) Name() string                     { return m.name }
-func (m *fakeModule) Pages() []core.PageRegistration   { return m.pages }
+func (m *fakeModule) Prefix() string                   { return m.prefix }
 func (m *fakeModule) DialogSpecs() []core.DialogSpec   { return m.dialogs }
 func (m *fakeModule) Commands() []core.Command         { return m.commands }
 func (m *fakeModule) HelpSections() []core.HelpSection { return m.help }
 func (m *fakeModule) StatusItems() []core.StatusItem   { return m.status }
 
-// page returns the most recently built instance for a pattern.
-func (m *fakeModule) page(tb testing.TB, pattern string) *fakePage {
-	tb.Helper()
-	p, ok := m.built[pattern]
+// Route serves the segments below the prefix from its table.
+func (m *fakeModule) Route(ctx core.PageCtx, rest []string, args map[string]string) core.Page {
+	f, ok := m.routes[core.JoinPath(rest)]
 	if !ok {
-		tb.Fatalf("pattern %q was never built", pattern)
+		return nil
+	}
+	return f(ctx, args)
+}
+
+// page returns the most recently built instance for a path.
+func (m *fakeModule) page(tb testing.TB, path string) *fakePage {
+	tb.Helper()
+	p, ok := m.built[path]
+	if !ok {
+		tb.Fatalf("path %q was never built", path)
 	}
 	return p
 }
@@ -176,22 +189,28 @@ func (m *fakeModule) addStatus(items ...core.StatusItem) *fakeModule {
 	return m
 }
 
-func (m *fakeModule) addPage(pattern, title string, mutate func(*fakePage)) *fakeModule {
+// addPage registers a factory for a concrete path. The prefix is the first
+// segment of the path and is stripped before the table is keyed, mirroring what
+// the runtime does: the module never sees its own prefix.
+func (m *fakeModule) addPage(path, title string, mutate func(*fakePage)) *fakeModule {
 	if m.built == nil {
 		m.built = map[string]*fakePage{}
 	}
-	m.pages = append(m.pages, core.PageRegistration{
-		Pattern: pattern,
-		Title:   title,
-		Factory: func(core.PageCtx, map[string]string) core.Page {
-			p := newFakePage(pattern, title)
-			if mutate != nil {
-				mutate(p)
-			}
-			m.built[pattern] = p
-			return p
-		},
-	})
+	if m.routes == nil {
+		m.routes = map[string]func(core.PageCtx, map[string]string) core.Page{}
+	}
+	segs := core.SplitPath(path)
+	if m.prefix == "" {
+		m.prefix = segs[0]
+	}
+	m.routes[core.JoinPath(segs[1:])] = func(core.PageCtx, map[string]string) core.Page {
+		p := newFakePage(path, title)
+		if mutate != nil {
+			mutate(p)
+		}
+		m.built[path] = p
+		return p
+	}
 	return m
 }
 
@@ -261,16 +280,16 @@ func (d *fakeDialog) DialogCursor() *tea.Cursor { return d.cursor }
 
 // --- helpers ---
 
-func newTestApp(tb testing.TB, initial string, mods ...*fakeModule) *App {
+func newTestApp(tb testing.TB, initial string, mods ...*fakeModule) *Runtime {
 	tb.Helper()
 
 	modules := make([]core.Module, 0, len(mods))
 	for _, m := range mods {
 		modules = append(modules, m)
 	}
-	app, err := New(Options{Modules: modules, InitialPath: initial})
+	app, err := NewRuntime(Options{Modules: modules, InitialPath: initial})
 	if err != nil {
-		tb.Fatalf("New: %v", err)
+		tb.Fatalf("NewRuntime: %v", err)
 	}
 	app.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	return app
@@ -282,7 +301,7 @@ func newTestApp(tb testing.TB, initial string, mods ...*fakeModule) *App {
 // back from the next View. Chain resolution is cmdtest's job — navigation and
 // dialog commands both nest (show → relayout, Run → CloseDialog) and the shell
 // returns a tea.Sequence, so an unresolved chain is an invisible no-op.
-func send(tb testing.TB, a *App, msgs ...tea.Msg) {
+func send(tb testing.TB, a *Runtime, msgs ...tea.Msg) {
 	tb.Helper()
 
 	cmdtest.Run(tb, a, msgs...)
@@ -338,7 +357,7 @@ func isQuit(tb testing.TB, cmd tea.Cmd) bool {
 
 // updateQuit is the one place that calls Update without draining, for the tests
 // that assert on the returned command itself.
-func updateQuit(tb testing.TB, a *App, msg tea.Msg) bool {
+func updateQuit(tb testing.TB, a *Runtime, msg tea.Msg) bool {
 	tb.Helper()
 	return isQuit(tb, cmdtest.Once(tb, a, msg))
 }
@@ -355,7 +374,7 @@ func dialogSpec(id, binding string, out func() tea.Msg) (core.DialogSpec, *fakeD
 // click routes a pointer event the way the terminal does: through the view's
 // OnMouse closure, so the compositor hit-test and the relative-coordinate math
 // are exercised rather than bypassed.
-func click(tb testing.TB, a *App, x, y int) tea.Msg {
+func click(tb testing.TB, a *Runtime, x, y int) tea.Msg {
 	tb.Helper()
 
 	view := a.View()
@@ -373,41 +392,29 @@ func click(tb testing.TB, a *App, x, y int) tea.Msg {
 
 func TestNewResolvesInitialPath(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil).
-		addPage(patternRecordsP, "record", nil)
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil).
+		addPage(pathRecord1, "record", nil)
 
 	tests := []struct {
 		name    string
 		initial string
-		pattern string
-		params  map[string]string
+		path    string
 	}{
-		{name: "empty defaults to the shell route", initial: "", pattern: patternHome},
-		{name: "explicit path", initial: "rec", pattern: patternRecords},
-		{name: "params resolve", initial: "rec/7", pattern: patternRecordsP, params: map[string]string{"id": "7"}},
-		{name: "surrounding slashes are tolerated", initial: "/rec/", pattern: patternRecords},
-		{
-			name:    "unknown falls back to not-found",
-			initial: "nope/deep/here",
-			pattern: core.NotFound,
-			params:  map[string]string{"path": "nope~deep~here"},
-		},
-		{name: "single bad segment still renders a page", initial: "nope", pattern: core.NotFound, params: map[string]string{"path": "nope"}},
+		{name: "empty defaults to the runtime path", initial: "", path: pathHome},
+		{name: "explicit path", initial: "home/records", path: pathRecords},
+		{name: "deeper concrete path", initial: "home/abc", path: pathRecord1},
+		{name: "surrounding slashes are tolerated", initial: "/home/records/", path: pathRecords},
+		{name: "unknown falls back to not-found", initial: "nope/deep/here", path: "nope/deep/here"},
+		{name: "single bad segment still renders a page", initial: "nope", path: "nope"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			app := newTestApp(t, tc.initial, mod)
 
-			route := app.ActiveRoute()
-			if route.Pattern != tc.pattern {
-				t.Fatalf("pattern = %q, want %q", route.Pattern, tc.pattern)
-			}
-			for k, want := range tc.params {
-				if got := route.Params[k]; got != want {
-					t.Errorf("param %q = %q, want %q", k, got, want)
-				}
+			if got := app.ActivePath(); got != tc.path {
+				t.Fatalf("path = %q, want %q", got, tc.path)
 			}
 			if app.ActivePage() == nil {
 				t.Fatal("no active page")
@@ -417,28 +424,28 @@ func TestNewResolvesInitialPath(t *testing.T) {
 }
 
 func TestNewRejectsBadRegistration(t *testing.T) {
-	dup := (&fakeModule{name: "dup"}).
-		addPage(patternHome, "one", nil).
-		addPage(patternHome, "two", nil)
-	if _, err := New(Options{Modules: []core.Module{dup}}); err == nil {
-		t.Fatal("duplicate pattern: expected an error")
+	dup := []core.Module{
+		(&fakeModule{name: "one", prefix: "same"}).addPage("same/a", "a", nil),
+		(&fakeModule{name: "two", prefix: "same"}).addPage("same/b", "b", nil),
+	}
+	if _, err := NewRuntime(Options{Modules: dup}); err == nil {
+		t.Fatal("duplicate prefix: expected an error")
 	}
 
-	noFactory := &fakeModule{name: "nil"}
-	noFactory.pages = append(noFactory.pages, core.PageRegistration{Pattern: "x", Title: "x"})
-	if _, err := New(Options{Modules: []core.Module{noFactory}}); err == nil {
-		t.Fatal("nil factory: expected an error")
+	empty := &fakeModule{name: "nil"}
+	if _, err := NewRuntime(Options{Modules: []core.Module{empty}}); err == nil {
+		t.Fatal("empty prefix: expected an error")
 	}
 
-	malformed := (&fakeModule{name: "bad"}).addPage("a/:x/:x", "dup param", nil)
-	if _, err := New(Options{Modules: []core.Module{malformed}}); err == nil {
-		t.Fatal("duplicate param name: expected an error")
+	deep := &fakeModule{name: "deep", prefix: "a/b"}
+	if _, err := NewRuntime(Options{Modules: []core.Module{deep}}); err == nil {
+		t.Fatal("multi-segment prefix: expected an error")
 	}
 }
 
 func TestInitRequestsBackgroundColorAndInitsPage(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app, err := New(Options{Modules: []core.Module{mod}, InitialPath: patternHome})
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app, err := NewRuntime(Options{Modules: []core.Module{mod}, InitialPath: pathHome})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,8 +454,8 @@ func TestInitRequestsBackgroundColorAndInitsPage(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("Init returned no command")
 	}
-	if mod.page(t, patternHome).initCount != 1 {
-		t.Fatalf("page Init ran %d times, want 1", mod.page(t, patternHome).initCount)
+	if mod.page(t, pathHome).initCount != 1 {
+		t.Fatalf("page Init ran %d times, want 1", mod.page(t, pathHome).initCount)
 	}
 
 	// The background report re-derives the theme rather than being swallowed.
@@ -464,16 +471,16 @@ func TestInitRequestsBackgroundColorAndInitsPage(t *testing.T) {
 
 func TestNavigateSwitchesPage(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil)
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil)
 
-	app := newTestApp(t, patternHome, mod)
-	send(t, app, core.NavigateMsg{Path: patternRecords})
+	app := newTestApp(t, pathHome, mod)
+	send(t, app, core.NavigateMsg{Path: pathRecords})
 
-	if got := app.ActiveRoute().Pattern; got != patternRecords {
-		t.Fatalf("pattern = %q, want %q", got, patternRecords)
+	if got := app.ActivePath(); got != pathRecords {
+		t.Fatalf("pattern = %q, want %q", got, pathRecords)
 	}
-	page := mod.page(t, patternRecords)
+	page := mod.page(t, pathRecords)
 	if app.ActivePage() != core.Page(page) {
 		t.Fatal("active page is not the page the factory built")
 	}
@@ -485,97 +492,40 @@ func TestNavigateSwitchesPage(t *testing.T) {
 
 func TestRetainedPageRunsInitOnce(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil)
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil)
 
-	app := newTestApp(t, patternHome, mod)
-	send(t, app, core.NavigateMsg{Path: patternRecords})
+	app := newTestApp(t, pathHome, mod)
+	send(t, app, core.NavigateMsg{Path: pathRecords})
 
-	page := mod.page(t, patternRecords)
+	page := mod.page(t, pathRecords)
 	if page.initCount != 1 {
 		t.Fatalf("Init ran %d times on first visit, want 1", page.initCount)
 	}
 
-	send(t, app, core.NavigateMsg{Path: patternHome}, core.BackMsg{})
+	send(t, app, core.NavigateMsg{Path: pathHome}, core.BackMsg{})
 
 	if page.initCount != 1 {
 		t.Errorf("Init re-ran on a retained page: %d times", page.initCount)
 	}
-	if got := app.ActiveRoute().Pattern; got != patternRecords {
-		t.Errorf("back landed on %q, want %q", got, patternRecords)
-	}
-}
-
-func TestParamsArePageIdentity(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecordsP, "record", nil)
-
-	app := newTestApp(t, patternHome, mod)
-
-	send(t, app, core.NavigateMsg{Path: patternRecordsP, Params: map[string]string{"id": "abc"}})
-	first := mod.page(t, patternRecordsP)
-	if got := app.ActiveRoute().Params["id"]; got != "abc" {
-		t.Fatalf("param id = %q, want abc", got)
-	}
-
-	send(t, app, core.NavigateMsg{Path: patternRecordsP, Params: map[string]string{"id": "def"}})
-	second := mod.page(t, patternRecordsP)
-	if first == second {
-		t.Fatal("two params shared one page instance: draft state would leak between them")
-	}
-
-	send(t, app, core.BackMsg{})
-	// The double only tracks the most recently built page, so the retained
-	// instance is asserted through the shell rather than back through the map.
-	if app.ActivePage() != core.Page(first) {
-		t.Error("back did not restore the first instance")
-	}
-}
-
-func TestNavigateAndBackAreNotForwardLeaks(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil)
-
-	app := newTestApp(t, patternHome, mod)
-	send(t, app, core.NavigateMsg{Path: patternRecords})
-
-	for range 6 {
-		send(t, app, keyBack(t))
-	}
-	if got := app.ActiveRoute().Pattern; got != patternHome {
-		t.Fatalf("back stopped at %q, want %q", got, patternHome)
-	}
-	for range 6 {
-		send(t, app, keyFwd(t))
-	}
-	if got := app.ActiveRoute().Pattern; got != patternRecords {
-		t.Fatalf("forward stopped at %q, want %q", got, patternRecords)
-	}
-
-	// Branching from the start discards forward history.
-	send(t, app, keyBack(t))
-	send(t, app, core.NavigateMsg{Path: patternHome})
-	send(t, app, keyFwd(t))
-	if got := app.ActiveRoute().Pattern; got != patternHome {
-		t.Errorf("branch left forward history: landed on %q, want %q", got, patternHome)
+	if got := app.ActivePath(); got != pathRecords {
+		t.Errorf("back landed on %q, want %q", got, pathRecords)
 	}
 }
 
 func TestNavigateToCurrentPathIsIdempotent(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	for range 3 {
-		send(t, app, core.NavigateMsg{Path: patternHome})
+		send(t, app, core.NavigateMsg{Path: pathHome})
 	}
-	if got := app.ActiveRoute().Pattern; got != patternHome {
+	if got := app.ActivePath(); got != pathHome {
 		t.Fatalf("pattern = %q", got)
 	}
 	send(t, app, keyBack(t))
-	if got := app.ActiveRoute().Pattern; got != patternHome {
-		t.Errorf("repeat navigation grew history: back landed on %q, want %q", got, patternHome)
+	if got := app.ActivePath(); got != pathHome {
+		t.Errorf("repeat navigation grew history: back landed on %q, want %q", got, pathHome)
 	}
 }
 
@@ -595,8 +545,8 @@ func TestQuitKeysQuitWhenNoEditorHoldsThem(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-			app := newTestApp(t, patternHome, mod)
+			mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+			app := newTestApp(t, pathHome, mod)
 
 			if got := updateQuit(t, app, tc.key(t)); got != tc.want {
 				t.Fatalf("quit = %v, want %v", got, tc.want)
@@ -622,11 +572,11 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+			mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 				p.editorSet = true
 				p.editor = true
 			})
-			app := newTestApp(t, patternHome, mod)
+			app := newTestApp(t, pathHome, mod)
 
 			if got := updateQuit(t, app, tc.key(t)); got != tc.want {
 				t.Fatalf("quit = %v, want %v", got, tc.want)
@@ -635,12 +585,12 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 	}
 
 	t.Run("editor owns keys the shell also binds", func(t *testing.T) {
-		mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+		mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 			p.editorSet = true
 			p.editor = true
 		})
-		app := newTestApp(t, patternHome, mod)
-		page := mod.page(t, patternHome)
+		app := newTestApp(t, pathHome, mod)
+		page := mod.page(t, pathHome)
 
 		send(t, app, keyCtrlK(t), keyQ(t), keyCtrlD(t))
 
@@ -660,11 +610,11 @@ func TestFocusedEditorClaimsShellAliases(t *testing.T) {
 func TestPaletteOpensFromEveryScope(t *testing.T) {
 	for _, focused := range []bool{false, true} {
 		t.Run(map[bool]string{true: "editor focused", false: "no editor"}[focused], func(t *testing.T) {
-			mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+			mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 				p.editorSet = true
 				p.editor = focused
 			})
-			app := newTestApp(t, patternHome, mod)
+			app := newTestApp(t, pathHome, mod)
 
 			send(t, app, keyCtrlSp(t))
 			if app.DialogID() != "palette" {
@@ -680,11 +630,11 @@ func TestPaletteOpensFromEveryScope(t *testing.T) {
 
 	t.Run("ctrl+k alias only without an editor", func(t *testing.T) {
 		for _, focused := range []bool{false, true} {
-			mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+			mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 				p.editorSet = true
 				p.editor = focused
 			})
-			app := newTestApp(t, patternHome, mod)
+			app := newTestApp(t, pathHome, mod)
 
 			send(t, app, keyCtrlK(t))
 			if focused {
@@ -702,13 +652,13 @@ func TestPaletteOpensFromEveryScope(t *testing.T) {
 
 // A page that declares a binding owns it, ahead of the shell's aliases.
 func TestPageBindingsWinOverShellAliases(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.declared = []key.Binding{
 			key.NewBinding(key.WithKeys("q", "down", "l")),
 		}
 	})
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	if updateQuit(t, app, keyQ(t)) {
 		t.Error("q quit despite the page declaring it")
@@ -720,8 +670,8 @@ func TestPageBindingsWinOverShellAliases(t *testing.T) {
 }
 
 func TestHelpOpensButHelpKeyIsExplicit(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app := newTestApp(t, patternHome, mod)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, keyHelp(t))
 	if got := app.DialogID(); got != "help" {
@@ -741,11 +691,11 @@ func TestHelpOpensButHelpKeyIsExplicit(t *testing.T) {
 func TestOpenDialogConsumesAllInput(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, keyP(t))
 	if app.DialogID() != "pick" {
@@ -782,10 +732,10 @@ func TestOpenDialogConsumesAllInput(t *testing.T) {
 func TestDialogSameKeyTogglesAndEscCloses(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, keyP(t))
 	send(t, app, keyP(t))
@@ -810,11 +760,11 @@ func TestDialogManagerKeepsOne(t *testing.T) {
 	first, _ := dialogSpec("first", "p", nil)
 	second, _ := dialogSpec("second", "s", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(first).
 		addDialogSpec(second)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app,
 		core.OpenDialogMsg{ID: "first"},
@@ -832,8 +782,8 @@ func TestDialogManagerKeepsOne(t *testing.T) {
 }
 
 func TestUnknownDialogIDIsIgnored(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app := newTestApp(t, patternHome, mod)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, core.OpenDialogMsg{ID: "nope"})
 	if got := app.DialogID(); got != "" {
@@ -843,12 +793,12 @@ func TestUnknownDialogIDIsIgnored(t *testing.T) {
 
 // The chat page blurs its textarea for a dialog and restores it after.
 func TestFocusIsSuspendedAndRestored(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.editorSet = true
 		p.editor = true
 	})
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, core.OpenDialogMsg{ID: "palette"})
 	if page.HasFocusedEditor() {
@@ -864,14 +814,14 @@ func TestFocusIsSuspendedAndRestored(t *testing.T) {
 func TestNavigateClosesDialog(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil).
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, keyP(t))
-	send(t, app, core.NavigateMsg{Path: patternRecords})
+	send(t, app, core.NavigateMsg{Path: pathRecords})
 
 	if got := app.DialogID(); got != "" {
 		t.Fatalf("dialog %q survived navigation", got)
@@ -882,19 +832,19 @@ func TestNavigateClosesDialog(t *testing.T) {
 // dialog's own close.
 func TestDialogCommandCanDriveNavigation(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", func() tea.Msg {
-		return core.NavigateMsg{Path: patternRecords}
+		return core.NavigateMsg{Path: pathRecords}
 	})
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil).
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, keyP(t), keyEnter(t))
 
-	if got := app.ActiveRoute().Pattern; got != patternRecords {
-		t.Fatalf("pattern = %q, want %q", got, patternRecords)
+	if got := app.ActivePath(); got != pathRecords {
+		t.Fatalf("pattern = %q, want %q", got, pathRecords)
 	}
 	if got := app.DialogID(); got != "" {
 		t.Fatalf("dialog %q survived the navigation", got)
@@ -904,10 +854,10 @@ func TestDialogCommandCanDriveNavigation(t *testing.T) {
 func TestDialogReceivesFrameSize(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, keyP(t))
 
 	if dlg.width != 80 || dlg.height != 24 {
@@ -918,11 +868,11 @@ func TestDialogReceivesFrameSize(t *testing.T) {
 // --- pointer routing ---
 
 func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.oneLayer = true
 	})
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	// The header is measured, so the page area begins below it rather than at
 	// a hardcoded row. Click inside the page layer.
@@ -937,8 +887,8 @@ func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
 	if !ok {
 		t.Fatalf("click produced %T, want core.LayerHitMsg", msg)
 	}
-	if hit.ID != "page."+patternHome {
-		t.Fatalf("hit layer = %q, want %q", hit.ID, "page."+patternHome)
+	if hit.ID != "page."+pathHome {
+		t.Fatalf("hit layer = %q, want %q", hit.ID, "page."+pathHome)
 	}
 
 	send(t, app, msg)
@@ -956,11 +906,11 @@ func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
 func TestClickWhileDialogOpenReachesNoPage(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", func(p *fakePage) { p.oneLayer = true }).
+		addPage(pathHome, "home", func(p *fakePage) { p.oneLayer = true }).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, keyP(t))
 
@@ -980,11 +930,11 @@ func TestClickWhileDialogOpenReachesNoPage(t *testing.T) {
 }
 
 func TestRawMouseMessagesAreSwallowed(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.oneLayer = true
 	})
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	// The terminal delivers raw mouse too; routing is the hit-test path only.
 	send(t, app, tea.MouseClickMsg{Button: tea.MouseLeft, X: 2, Y: 2})
@@ -999,12 +949,12 @@ func TestRawMouseMessagesAreSwallowed(t *testing.T) {
 // layer's absolute position. GetLayer X/Y are parent-relative and unusable here,
 // which is why core.Offsets records positions during frame assembly.
 func TestPageCursorResolvesToAbsoluteFramePosition(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.oneLayer = true
-		p.cursorID = "page." + patternHome
+		p.cursorID = "page." + pathHome
 		p.cursor = tea.NewCursor(3, 0)
 	})
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	view := app.View()
 	if view.Cursor == nil {
@@ -1020,11 +970,11 @@ func TestPageCursorResolvesToAbsoluteFramePosition(t *testing.T) {
 }
 
 func TestStackedPageCursorLandsOnItsOwnLayer(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
-		p.cursorID = "title." + patternHome
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
+		p.cursorID = "title." + pathHome
 		p.cursor = tea.NewCursor(0, 0)
 	})
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	view := app.View()
 	if view.Cursor == nil {
@@ -1038,11 +988,11 @@ func TestStackedPageCursorLandsOnItsOwnLayer(t *testing.T) {
 }
 
 func TestUnknownCursorLayerIsIgnored(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.cursorID = "no.such.layer"
 		p.cursor = tea.NewCursor(1, 1)
 	})
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	if c := app.View().Cursor; c != nil {
 		t.Errorf("unknown layer produced a cursor at %+v", c)
@@ -1055,13 +1005,13 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	dlg.cursor = tea.NewCursor(2, 1)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", func(p *fakePage) {
-			p.cursorID = "page." + patternHome
+		addPage(pathHome, "home", func(p *fakePage) {
+			p.cursorID = "page." + pathHome
 			p.cursor = tea.NewCursor(1, 0)
 		}).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	before := app.View().Cursor
 	if before == nil || before.Y != 1 {
 		t.Fatalf("page cursor = %+v, want Y 1", before)
@@ -1090,12 +1040,12 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 
 func TestStatusItemsRenderInOrderIntoTheBar(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addStatus(core.StatusItem{ID: "late", Order: 20, Render: func(core.Theme) string { return "second" }}).
 		addStatus(core.StatusItem{ID: "early", Order: -5, Render: func(core.Theme) string { return "first" }}).
 		addStatus(core.StatusItem{ID: "blank", Order: 0, Render: func(core.Theme) string { return "" }})
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	content := goldentest.Normalize(app.View().Content)
 
 	if !strings.Contains(content, "first") || !strings.Contains(content, "second") {
@@ -1112,8 +1062,8 @@ func TestStatusItemsRenderInOrderIntoTheBar(t *testing.T) {
 func TestSetStatusAndErrSurfaceInTheStatusBar(t *testing.T) {
 	errFixture := errors.New("fixture failed")
 
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app := newTestApp(t, patternHome, mod)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app := newTestApp(t, pathHome, mod)
 
 	send(t, app, core.SetStatusMsg{Text: "saved mock"})
 	if content := goldentest.Normalize(app.View().Content); !strings.Contains(content, "saved mock") {
@@ -1131,9 +1081,9 @@ const patternTitle = "long ▸ breadcrumb ▸ path ▸ that ▸ wraps ▸ around
 // Chrome height is measured, so a taller header must not desync the page area.
 func TestMeasuredHeaderGrowthKeepsPageAreaCorrect(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, patternTitle, nil)
+		addPage(pathHome, patternTitle, nil)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, tea.WindowSizeMsg{Width: 20, Height: 12})
 
 	view := app.View()
@@ -1148,9 +1098,9 @@ func TestMeasuredHeaderGrowthKeepsPageAreaCorrect(t *testing.T) {
 
 func TestTinyFrameStillRenders(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil)
+		addPage(pathHome, "home", nil)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	for _, size := range []tea.WindowSizeMsg{
 		{Width: 1, Height: 1}, {Width: 4, Height: 3}, {Width: 0, Height: 0},
 	} {
@@ -1162,9 +1112,9 @@ func TestTinyFrameStillRenders(t *testing.T) {
 }
 
 func TestPageSizeForwardedOnResize(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, tea.WindowSizeMsg{Width: 120, Height: 40})
 	if page.width != 120 {
@@ -1189,9 +1139,9 @@ func TestFrameNeverExceedsWindow(t *testing.T) {
 		{Width: 60, Height: 24}, {Width: 120, Height: 40}, {Width: 20, Height: 6},
 	} {
 		mod := (&fakeModule{name: "m"}).
-			addPage(patternHome, patternTitle, nil).
+			addPage(pathHome, patternTitle, nil).
 			addStatus(core.StatusItem{ID: "s", Render: func(core.Theme) string { return "status text" }})
-		app := newTestApp(t, patternHome, mod)
+		app := newTestApp(t, pathHome, mod)
 
 		send(t, app, size)
 		if got := len(strings.Split(app.View().Content, "\n")); got > size.Height {

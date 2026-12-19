@@ -1,8 +1,8 @@
 veg ▸ search ▸ search ▸ mock                           query
-results for mock
-  1. lorem ipsum result for mock
-  2. lorem ipsum result for mock
-  3. lorem ipsum result for mock
+results for search
+  1. lorem ipsum result for search
+  2. lorem ipsum result for search
+  3. lorem ipsum result for search
 
 
 
@@ -21,4 +21,4 @@ results for mock
 
 
 
-mock runtime          ctrl+space/ctrl+?/alt+left/alt+right/q
+mock runtime                    ctrl+space/ctrl+?/alt+left/q

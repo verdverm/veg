@@ -1,6 +1,6 @@
 // Package tui is the composition root for `veg tui`: it wires the mock
-// services into the modules, registers the modules with the shell, and runs the
-// program. Only this package knows both modules and the shell.
+// services into the modules, registers the modules with the runtime, and runs
+// the program. Only this package knows both modules and the runtime.
 package tui
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/verdverm/veg/pkg/tui/modules/home"
 	"github.com/verdverm/veg/pkg/tui/modules/info"
 	"github.com/verdverm/veg/pkg/tui/modules/search"
-	"github.com/verdverm/veg/pkg/tui/shell"
+	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
 // (human): what even is this interface? This does not lend itself to being used from the outside
@@ -21,7 +21,8 @@ import (
 // moduleDef is one registered feature area: the import path, for the
 // import-direction tests, and its constructor. A constructor rather than a
 // value because a module owns mutable state (the mock store, selections) and
-// two compositions must not share it.
+// two compositions must not share it. The path prefix a module answers for is
+// its own; the runtime reads it from the module.
 type moduleDef struct {
 	Path string
 	New  func() core.Module
@@ -46,11 +47,11 @@ func compose() []core.Module {
 	return mods
 }
 
-// Run builds the app and runs it to completion. initialRoute is the path from
-// the CLI args; empty means the shell default.
-func Run(initialRoute string) error {
-	app, err := shell.New(shell.Options{
-		InitialPath: initialRoute,
+// Run builds the app and runs it to completion. initialPath is the path from
+// the CLI args; empty means the runtime default.
+func Run(initialPath string) error {
+	app, err := runtime.NewRuntime(runtime.Options{
+		InitialPath: initialPath,
 		Modules:     compose(),
 	})
 	if err != nil {

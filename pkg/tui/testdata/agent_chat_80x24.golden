@@ -21,4 +21,4 @@ coding_assist · glm-5.3 · debian13
 │ ┃                                                                          │
 │ alt+enter submit (mock) · esc back · i info                                │
 ╰────────────────────────────────────────────────────────────────────────────╯
-mock runtime                              ctrl+space/ctrl+?/alt+left/alt+right/q
+mock runtime                                        ctrl+space/ctrl+?/alt+left/q

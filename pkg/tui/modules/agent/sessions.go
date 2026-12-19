@@ -112,9 +112,9 @@ func (p *sessionsPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			p.relayout()
 			return p, nil
 		case key.Matches(msg, keyEnter):
-			return p, p.openRoute(RouteChat)
+			return p, p.openRoute(PathChat)
 		case key.Matches(msg, keyInfo):
-			return p, p.openRoute(RouteInfo)
+			return p, p.openRoute(PathInfo)
 		case key.Matches(msg, keyRefresh):
 			return p, p.reload()
 		case key.Matches(msg, keyDelete):
@@ -142,12 +142,12 @@ func (p *sessionsPage) current() (SessionSummary, bool) {
 	return p.rows[p.cursor], true
 }
 
-func (p *sessionsPage) openRoute(pattern string) tea.Cmd {
+func (p *sessionsPage) openRoute(build func(SessionID) string) tea.Cmd {
 	sess, ok := p.current()
 	if !ok {
 		return core.SetStatus("no session selected")
 	}
-	return core.GoTo(pattern, map[string]string{"sid": string(sess.ID)})
+	return core.GoTo(build(sess.ID), nil)
 }
 
 func (p *sessionsPage) deleteCurrent() tea.Cmd {

@@ -10,7 +10,6 @@ type GlobalBindings struct {
 	Palette key.Binding
 	Help    key.Binding
 	Back    key.Binding
-	Forward key.Binding
 	Quit    key.Binding
 }
 
@@ -36,10 +35,6 @@ func DefaultGlobalBindings() GlobalBindings {
 			key.WithKeys("alt+left"),
 			key.WithHelp("alt+left", "back"),
 		),
-		Forward: key.NewBinding(
-			key.WithKeys("alt+right"),
-			key.WithHelp("alt+right", "forward"),
-		),
 		Quit: key.NewBinding(
 			key.WithKeys("ctrl+c", "ctrl+d", "q"),
 			key.WithHelp("q", "quit"),
@@ -49,7 +44,7 @@ func DefaultGlobalBindings() GlobalBindings {
 
 // ShortHelp is the status-bar hint strip, folded from the globals.
 func (g GlobalBindings) ShortHelp() []key.Binding {
-	return []key.Binding{g.Palette, g.Help, g.Back, g.Forward, g.Quit}
+	return []key.Binding{g.Palette, g.Help, g.Back, g.Quit}
 }
 
 // EditorClaimed reports whether a focused text editor would consume this

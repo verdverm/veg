@@ -1,4 +1,4 @@
-package shell
+package runtime
 
 // Modal input routing, theme propagation to consumers outside the shell, and
 // View purity. Three contracts, each of which let a real defect pass before:
@@ -27,11 +27,11 @@ type asyncResultMsg struct{ text string }
 func TestModalDialogConsumesPaste(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, keyP(t))
 	send(t, app, tea.PasteMsg{Content: "into the modal"}, tea.PasteEndMsg{})
@@ -46,9 +46,9 @@ func TestModalDialogConsumesPaste(t *testing.T) {
 
 // With no dialog open, paste belongs to the page.
 func TestPasteReachesThePageWhenNoDialogIsOpen(t *testing.T) {
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", nil)
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", nil)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, tea.PasteMsg{Content: "pasted"}, tea.PasteEndMsg{})
 
@@ -71,11 +71,11 @@ func TestModalDialogConsumesPasteStartAndKeyRelease(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			spec, dlg := dialogSpec("pick", "p", nil)
 			mod := (&fakeModule{name: "m"}).
-				addPage(patternHome, "home", nil).
+				addPage(pathHome, "home", nil).
 				addDialogSpec(spec)
 
-			app := newTestApp(t, patternHome, mod)
-			page := mod.page(t, patternHome)
+			app := newTestApp(t, pathHome, mod)
+			page := mod.page(t, pathHome)
 
 			send(t, app, keyP(t))
 			send(t, app, tc.msg)
@@ -96,11 +96,11 @@ func TestModalDialogConsumesPasteStartAndKeyRelease(t *testing.T) {
 func TestAsyncResultsAreNotBroadcastToTheDialog(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	send(t, app, keyP(t))
 	send(t, app, asyncResultMsg{text: "sessions loaded"})
@@ -119,13 +119,13 @@ func TestAsyncResultsAreNotBroadcastToTheDialog(t *testing.T) {
 // part the shell owns.
 func TestCursorTrafficIsContainedByFocusNotByType(t *testing.T) {
 	spec, _ := dialogSpec("pick", "p", nil)
-	mod := (&fakeModule{name: "m"}).addPage(patternHome, "home", func(p *fakePage) {
+	mod := (&fakeModule{name: "m"}).addPage(pathHome, "home", func(p *fakePage) {
 		p.editorSet = true
 		p.editor = true
 	}).addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
-	page := mod.page(t, patternHome)
+	app := newTestApp(t, pathHome, mod)
+	page := mod.page(t, pathHome)
 
 	// OpenDialogMsg rather than the "p" key: a focused editor owns plain letters,
 	// which is the scope rule the keymap tests already pin.
@@ -156,20 +156,20 @@ func TestThemeChangeReachesRetainedPagesAndOpenDialogs(t *testing.T) {
 		// wrapping layer, which is what a plain string page does. "home body" is
 		// then page output only: chrome never renders it, and the records page
 		// renders "records body", so a stale or dropped page cannot pass.
-		addPage(patternHome, "themed page", func(p *fakePage) { p.noLayers = true }).
-		addPage(patternRecords, "records page", func(p *fakePage) { p.noLayers = true }).
+		addPage(pathHome, "themed page", func(p *fakePage) { p.noLayers = true }).
+		addPage(pathRecords, "records page", func(p *fakePage) { p.noLayers = true }).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 
 	// Visiting records keeps two retained instances alive at once, which is the
 	// case that a shell-only theme field would get wrong.
-	send(t, app, core.NavigateMsg{Path: patternRecords})
-	send(t, app, core.NavigateMsg{Path: patternHome})
+	send(t, app, core.NavigateMsg{Path: pathRecords})
+	send(t, app, core.NavigateMsg{Path: pathHome})
 
 	themed := map[string]*fakePage{
-		"active":   mod.page(t, patternHome),
-		"retained": mod.page(t, patternRecords),
+		"active":   mod.page(t, pathHome),
+		"retained": mod.page(t, pathRecords),
 	}
 	for name, p := range themed {
 		if !p.theme.IsDark() {
@@ -222,14 +222,14 @@ func TestViewIsRepeatable(t *testing.T) {
 	dlg.cursor = tea.NewCursor(1, 1)
 
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", func(p *fakePage) {
+		addPage(pathHome, "home", func(p *fakePage) {
 			p.oneLayer = true
-			p.cursorID = "page." + patternHome
+			p.cursorID = "page." + pathHome
 			p.cursor = tea.NewCursor(2, 0)
 		}).
 		addDialogSpec(cursorSpec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, tea.WindowSizeMsg{Width: 80, Height: 24})
 
 	for _, tc := range []struct {
@@ -281,10 +281,10 @@ func cursorPos(c *tea.Cursor) [2]int {
 func TestViewDoesNotSizeTheDialog(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, keyP(t))
 
 	before := dlg.setSizeCount
@@ -301,18 +301,18 @@ func TestViewDoesNotSizeTheDialog(t *testing.T) {
 // lazily, so the router's context has to follow the flip too.
 func TestPageBuiltAfterAThemeFlipGetsTheCurrentTheme(t *testing.T) {
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
-		addPage(patternRecords, "records", nil)
+		addPage(pathHome, "home", nil).
+		addPage(pathRecords, "records", nil)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, tea.BackgroundColorMsg{Color: color.White})
 	if app.ActiveTheme().IsDark() {
 		t.Fatal("shell theme did not follow the reported light background")
 	}
 
 	// records has never been built yet.
-	send(t, app, core.NavigateMsg{Path: patternRecords})
-	if mod.page(t, patternRecords).theme.IsDark() {
+	send(t, app, core.NavigateMsg{Path: pathRecords})
+	if mod.page(t, pathRecords).theme.IsDark() {
 		t.Error("a page built after a light flip still has the startup dark theme")
 	}
 
@@ -330,10 +330,10 @@ func TestPageBuiltAfterAThemeFlipGetsTheCurrentTheme(t *testing.T) {
 func TestDialogResizesWithTheFrame(t *testing.T) {
 	spec, dlg := dialogSpec("pick", "p", nil)
 	mod := (&fakeModule{name: "m"}).
-		addPage(patternHome, "home", nil).
+		addPage(pathHome, "home", nil).
 		addDialogSpec(spec)
 
-	app := newTestApp(t, patternHome, mod)
+	app := newTestApp(t, pathHome, mod)
 	send(t, app, keyP(t))
 
 	for _, size := range []tea.WindowSizeMsg{

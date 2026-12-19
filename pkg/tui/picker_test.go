@@ -20,7 +20,7 @@ import (
 	"github.com/verdverm/veg/pkg/tui/internal/cmdtest"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 	"github.com/verdverm/veg/pkg/tui/modules/agent"
-	"github.com/verdverm/veg/pkg/tui/shell"
+	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
 func keyOf(tb testing.TB, want string, k tea.Key) tea.KeyPressMsg {
@@ -44,7 +44,7 @@ func openAt(tb testing.TB, route string) *appTester {
 	a := &appTester{app: app}
 	cmdtest.Run(tb, app, tea.WindowSizeMsg{Width: 120, Height: 24})
 	cmdtest.InitRun(tb, app)
-	if got := a.app.ActiveRoute().Pattern; got != route {
+	if got := a.app.ActivePath(); got != route {
 		tb.Fatalf("route = %q, want %q", got, route)
 	}
 	return a
@@ -53,7 +53,7 @@ func openAt(tb testing.TB, route string) *appTester {
 // appTester keeps the composition plus the frame helpers the tests share. The
 // shell is driven as the tea.Model it is, so cmdtest expands its chains.
 type appTester struct {
-	app *shell.App
+	app *runtime.Runtime
 }
 
 func (a *appTester) send(tb testing.TB, msgs ...tea.Msg) {
@@ -146,9 +146,9 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 			}
 
 			// The page gets its keys back: a stuck modal would still swallow them.
-			before := a.app.ActiveRoute().Pattern
+			before := a.app.ActivePath()
 			a.send(t, keyOf(t, "i", tea.Key{Code: 'i', Text: "i"}))
-			if got := a.app.ActiveRoute().Pattern; got == before && got == agent.RouteSessions {
+			if got := a.app.ActivePath(); got == before && got == agent.RouteSessions {
 				t.Errorf("the page stopped responding after the picker closed (route %q)", got)
 			}
 		})

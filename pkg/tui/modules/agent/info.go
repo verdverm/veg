@@ -41,7 +41,7 @@ func newInfoPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
 	}
 }
 
-func (p *infoPage) Route() string { return RouteInfo }
+func (p *infoPage) Route() string { return PathInfo(p.sid) }
 func (p *infoPage) Title() string { return "info " + string(p.sid) }
 func (p *infoPage) Init() tea.Cmd { return p.load() }
 

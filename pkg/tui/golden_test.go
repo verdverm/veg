@@ -22,7 +22,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/internal/cmdtest"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
-	"github.com/verdverm/veg/pkg/tui/shell"
+	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
 // goldenRoutes covers one entry per registered pattern, params included.
@@ -71,7 +71,7 @@ var goldenContains = map[string][]string{
 //
 // cmdtest is what makes this honest: Init returns a tea.Batch, and a BatchMsg
 // handed to Update matches nothing and is dropped.
-func settle(tb testing.TB, app *shell.App) {
+func settle(tb testing.TB, app *runtime.Runtime) {
 	tb.Helper()
 	cmdtest.InitRun(tb, app)
 }

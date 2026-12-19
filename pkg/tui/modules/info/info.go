@@ -1,4 +1,4 @@
-// Package info is a third mock module with one route and no state, included for
+// Package info is a third mock module with one path and no state, included for
 // the same reason as search: adding an area must stay a directory plus one line
 // in the composition root.
 package info
@@ -12,16 +12,21 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Route is the pattern registered by this module.
-const Route = "info"
+// Prefix is the path segment this module owns.
+const Prefix = "info"
 
 // Module returns the info registration.
 func Module() core.Module {
-	m := core.NewModule("info")
-	m.AddPage(Route, "info", func(ctx core.PageCtx, params map[string]string) core.Page {
-		return &page{theme: ctx.Theme}
-	})
+	m := core.NewModule("info", Prefix)
+	m.SetRoute(handle)
 	return m
+}
+
+func handle(ctx core.PageCtx, rest []string, _ map[string]string) core.Page {
+	if len(rest) > 0 {
+		return nil
+	}
+	return &page{theme: ctx.Theme}
 }
 
 type page struct {
@@ -29,7 +34,7 @@ type page struct {
 	width int
 }
 
-func (p *page) Route() string { return Route }
+func (p *page) Route() string { return Prefix }
 func (p *page) Title() string { return "about" }
 func (p *page) Init() tea.Cmd { return nil }
 

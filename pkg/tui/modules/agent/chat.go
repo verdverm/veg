@@ -52,7 +52,7 @@ func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
 	}
 }
 
-func (p *chatPage) Route() string { return RouteChat }
+func (p *chatPage) Route() string { return PathChat(p.sid) }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 
@@ -127,7 +127,7 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case key.Matches(msg, keyBack):
 			return p, core.GoTo(RouteSessions, nil)
 		case key.Matches(msg, keyInfo) && !p.textarea.Focused():
-			return p, core.GoTo(RouteInfo, map[string]string{"sid": string(p.sid)})
+			return p, core.GoTo(PathInfo(p.sid), nil)
 		case key.Matches(msg, keySendDraft):
 			if p.draft == "" {
 				return p, core.SetStatus("draft is empty (submit is a mock)")
