@@ -72,9 +72,11 @@ ctr: {
 			secrets.gitconfig,
 			secrets.sshconfig,
 
-			// env.SecretVars & {
-			// 	GH_TOKEN: secrets.github
-			// },
+			env.SecretVars & {
+				GH_TOKEN: secrets.github
+				EXA_API_KEY: secrets.exa
+				TAVILY_API_KEY: secrets.tavily
+			},
 		]
 	}
 }

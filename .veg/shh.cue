@@ -17,6 +17,18 @@ secrets: {
 		path: "~/.kube"
 	}
 
+	exa: env.#Secret & {
+		@env(shh-exa)
+		name:   "exa-api-key"
+		source: "EXA_API_KEY" // set this to the token you want to use
+	}
+
+	tavily: env.#Secret & {
+		@env(shh-tavily)
+		name:   "tavily-api-key"
+		source: "TAVILY_API_KEY" // set this to the token you want to use
+	}
+
 	github: env.#Secret & {
 		@env(shh-github)
 		name:   "github-api-key"
