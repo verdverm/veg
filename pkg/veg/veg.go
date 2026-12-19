@@ -156,3 +156,10 @@ type Agentic struct {
 	Kind  string
 	Extra string
 }
+
+// veg/web configuration
+// #veg: web: {root: true, name: "name"}
+type Web struct {
+	Root bool
+	Name string
+}

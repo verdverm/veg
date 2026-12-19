@@ -1,13 +1,12 @@
 package cmdweb
 
 import (
-	"context"
 	"fmt"
 	"os"
 
 	"github.com/spf13/cobra"
 
-	weblib "github.com/verdverm/veg/pkg/web/cli"
+	libwebcmd "github.com/verdverm/veg/pkg/web/cmd"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
@@ -22,38 +21,9 @@ func init() {
 
 func SearchRun(args []string) (err error) {
 
-	if len(args) != 1 {
-		return fmt.Errorf("search requires exactly one query argument")
-	}
+	err = libwebcmd.Search(args, flags.RootPflags, flags.WebPflags, flags.Web__SearchFlags)
 
-	settings := weblib.LoadSettings()
-	fl := weblib.Flags{
-		ProviderGroup:   flags.WebPflags.ProviderGroup,
-		SearchProvider:  flags.WebPflags.SearchProvider,
-		BrowserProvider: flags.WebPflags.BrowserProvider,
-		NoPersist:       flags.WebPflags.NoPersist,
-		PersistDir:      flags.WebPflags.PersistDir,
-		Caller:          flags.WebPflags.Caller,
-	}
-	params := weblib.SearchParams{
-		Query:             args[0],
-		Limit:             flags.Web__SearchFlags.Limit,
-		Type:              flags.Web__SearchFlags.Type,
-		Text:              flags.Web__SearchFlags.Text,
-		Highlights:        flags.Web__SearchFlags.Highlights,
-		MaxChars:          flags.Web__SearchFlags.MaxChars,
-		JSON:              flags.Web__SearchFlags.JSON,
-		NoAutoprompt:      flags.Web__SearchFlags.NoAutoprompt,
-		Domains:           flags.Web__SearchFlags.Domains,
-		ExcludeDomains:    flags.Web__SearchFlags.ExcludeDomains,
-		DateStart:         flags.Web__SearchFlags.DateStart,
-		DateEnd:           flags.Web__SearchFlags.DateEnd,
-		AdditionalQueries: flags.Web__SearchFlags.AdditionalQueries,
-		Category:          flags.Web__SearchFlags.Category,
-		Dedup:             flags.Web__SearchFlags.Dedup,
-	}
-
-	return weblib.Search(context.Background(), os.Stdout, os.Stderr, settings, fl, params)
+	return err
 }
 
 var SearchCmd = &cobra.Command{
