@@ -517,7 +517,17 @@ func (a *App) updateHit(msg core.LayerHitMsg) (tea.Model, tea.Cmd) {
 
 // --- view: one compositor per frame ---
 
+// much of what is happening here seems like it could be done once at startup
+// then smaller changes made here, this appears to rebuild so much stuff
+
 func (a *App) View() tea.View {
+	// (human): the App should not be deciding layout or calculating anything
+	// this is the job of a layout, different pages will have different layouts
+	// we should also have a root layout, such that pages/components underneath
+	// news and render themselves according to the remaining height
+	// there will be similar for a page like a file browser
+	// where there will be a LHS filetree and the main content is the file content
+
 	header := chrome.Header(a.theme, a.width, "veg", a.router.CurrentPath(), a.activeTitle())
 	status := chrome.StatusBar(a.theme, a.width, a.statusStrings(), a.globals.ShortHelp())
 
@@ -560,6 +570,10 @@ func (a *App) View() tea.View {
 	// its ID, so Compositor.Hit can only return the overlay. Empty-ID layers are
 	// invisible to Hit.
 	if overlay != nil {
+		// why not give everything a unique name/id
+		// instead of setting all these ID's to "" conditionally?
+		// how do things get their ID's back next frame?
+		// are we generating new ID's every frame?
 		headerLayer.ID("")
 		statusLayer.ID("")
 		for _, l := range pageLayers {
