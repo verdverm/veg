@@ -1,11 +1,14 @@
 # Runner
 
-Source: `.extern/adk/runner/`. Import `google.golang.org/adk/v2/runner`.
+Source: `runner/`. Import `google.golang.org/adk/v2/runner`. Paths are
+relative to the ADK repo root.
 
 The runner is the execution engine that drives a run loop for a root agent
-within a session. It owns session load/create, user-message append, the
-agent/node invocation, event persistence, plugins, compaction and context
-caching.
+within a session. This doc covers `runner.Config`, `Run`/`RunLive`, the run
+options and agent modes, how events are appended, and what the runner wires up
+for compaction and context caching. It owns session load/create, user-message
+append, the agent/node invocation, event persistence, plugins, compaction and
+context caching.
 
 ## Construction
 

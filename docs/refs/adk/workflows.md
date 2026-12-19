@@ -1,11 +1,14 @@
 # Workflows (graph engine)
 
-Source: `.extern/adk/workflow/`. Import `google.golang.org/adk/v2/workflow`.
+Source: `workflow/`. Import `google.golang.org/adk/v2/workflow`. Paths are
+relative to the ADK repo root.
 
 The workflow package is a typed, resumable node/graph runtime. It is what the
 runner uses under the hood for LLM agents and what you use directly for
 multi-node orchestration: branching routes, fan-out/join, dynamic subtrees,
-retry/timeouts, and human-in-the-loop pauses.
+retry/timeouts, and human-in-the-loop pauses. This doc covers nodes, edges and
+routes, the node kinds and `NodeConfig`, the scheduler, dynamic subtree calls
+(`RunNode`), fan-out/join, and human-in-the-loop pause/resume.
 
 ## Node, Edge, Route
 

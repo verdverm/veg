@@ -1,12 +1,14 @@
 # Plugins
 
-Source: `.extern/adk/plugin/`, `internal/plugininternal/`. Import
-`google.golang.org/adk/v2/plugin`.
+Source: `plugin/`, `internal/plugininternal/`. Import
+`google.golang.org/adk/v2/plugin`. Paths are relative to the ADK repo root.
 
-Plugins are cross-cutting lifecycle hooks. They observe and intercept a run at
+Plugins are cross-cutting lifecycle hooks registered once on the runner rather
+than on each agent. They observe and intercept a run at
 every level — run, agent, model, tool — with the same callback contracts as the
-agent config, registered once on the runner (`runner.PluginConfig{Plugins: [...]}`)
-rather than on each agent.
+agent config, registered via `runner.PluginConfig{Plugins: [...]}`.
+This doc covers `plugin.Config` and its callbacks, the manager's ordering and
+short-circuit semantics, and the built-in plugins.
 
 ## plugin.Config
 

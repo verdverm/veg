@@ -1,8 +1,14 @@
 # Agents
 
-Source: `.extern/adk/agent/`, `agent/llmagent/`, `agent/workflowagents/`,
+Source: `agent/`, `agent/llmagent/`, `agent/workflowagents/`,
 `agent/workflowagent/`, `agent/remoteagent/`. Import paths
-`google.golang.org/adk/v2/agent` and friends.
+`google.golang.org/adk/v2/agent` and friends. Paths are relative to the ADK repo
+root.
+
+This doc covers the `agent.Agent` interface and its constructors: `llmagent`
+(the config-driven LLM agent, field by field), the workflow agents that
+orchestrate by delegation, the `workflowagent` adapter, A2A remote agents, the
+loader, and live streaming.
 
 ## The Agent interface
 
