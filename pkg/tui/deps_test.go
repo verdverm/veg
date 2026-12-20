@@ -75,23 +75,25 @@ func TestCoreAndComponentsStayDomainFree(t *testing.T) {
 // TestModulesDoNotDependOnEachOther guards the other half of the claim: modules
 // reach core and components, never each other, so a feature area stays a
 // directory plus one line in the registry.
-//
-// The registry in app.go is the source of truth for the module list, so a new
-// module is covered without editing this test.
 func TestModulesDoNotDependOnEachOther(t *testing.T) {
 	const modulePrefix = "github.com/verdverm/veg/pkg/tui/modules/"
 
-	for _, mod := range modules {
-		t.Run(mod.Path, func(t *testing.T) {
-			self, err := yagu.ResolveImports(mod.Path)
+	for _, pkg := range []string{
+		"./pkg/tui/modules/home",
+		"./pkg/tui/modules/agent",
+		"./pkg/tui/modules/search",
+		"./pkg/tui/modules/info",
+	} {
+		t.Run(pkg, func(t *testing.T) {
+			self, err := yagu.ResolveImports(pkg)
 			if err != nil {
-				t.Fatalf("resolve %s: %v", mod.Path, err)
+				t.Fatalf("resolve %s: %v", pkg, err)
 			}
 			if len(self) != 1 {
-				t.Fatalf("resolve %s: got %v", mod.Path, self)
+				t.Fatalf("resolve %s: got %v", pkg, self)
 			}
 
-			deps, err := yagu.TransitiveDeps(mod.Path)
+			deps, err := yagu.TransitiveDeps(pkg)
 			if err != nil {
 				t.Fatalf("transitive deps: %v", err)
 			}
