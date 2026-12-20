@@ -41,11 +41,11 @@ func compose() []core.Module {
 	return mods
 }
 
-// Run builds the app and runs it to completion. initialPath is the path from
-// the CLI args; empty means the runtime default.
-func Run(initialPath string) error {
+// Run builds the app and runs it to completion
+func Run(initialPath string, initialArgs map[string]string) error {
 	app, err := runtime.NewRuntime(runtime.Options{
 		InitialPath: initialPath,
+		InitialArgs: initialArgs,
 		Modules:     compose(),
 	})
 	if err != nil {

@@ -12,22 +12,8 @@ import (
 
 var tuiLong = `a terminal interface to Veg and CUE`
 
-// RouteFromArgs joins CLI args into a TUI route. Empty args means the default
-// route. Leading and trailing slashes are tolerated.
-func RouteFromArgs(args []string) string {
-	segs := make([]string, 0, len(args))
-	for _, a := range args {
-		for _, s := range strings.Split(strings.Trim(a, "/"), "/") {
-			if s != "" {
-				segs = append(segs, s)
-			}
-		}
-	}
-	return strings.Join(segs, "/")
-}
-
 func TuiRun(args []string) (err error) {
-	return tui.Run(RouteFromArgs(args))
+	return tui.Run(strings.Join(args, "/"), nil)
 }
 
 var TuiCmd = &cobra.Command{
