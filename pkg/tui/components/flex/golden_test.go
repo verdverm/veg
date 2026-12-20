@@ -134,9 +134,11 @@ func TestBorderedJustify(t *testing.T) {
 		{"end", JustifyEnd},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// 24 wide against children of 8+7 leaves 9 cells of free space, so
+			// each justify mode lands the children somewhere different.
 			root := New(DirRow, cell("left", 8, 3), cell("right", 7, 3))
 			root.Justify = tc.j
-			goldentest.RequireEqual(t, "justify_"+tc.name, borderedRender(root, 15, 3))
+			goldentest.RequireEqual(t, "justify_"+tc.name, borderedRender(root, 24, 3))
 		})
 	}
 }
