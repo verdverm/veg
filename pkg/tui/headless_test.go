@@ -223,7 +223,8 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 				t.Fatal("no active page")
 			}
 
-			runProgram(t, app)
+			final, _ := runProgram(t, app)
+			page = final.ActivePage()
 
 			lc, ok := page.(core.LayerContributor)
 			if !ok {
@@ -234,7 +235,8 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 				t.Fatal("no layers to measure")
 			}
 
-			if got := lipgloss.Height(layers[0].GetContent()); got < tc.minBody {
+			last := layers[len(layers)-1]
+			if got := last.GetY() + lipgloss.Height(last.GetContent()); got < tc.minBody {
 				t.Errorf("body layer is %d rows, want at least %d: "+
 					"the page-area size never reached the page", got, tc.minBody)
 			}

@@ -41,10 +41,9 @@ type chatPage struct {
 
 	width, height int
 
-	// rects come from the page's flex column: history flexes, the input is
-	// measured. Layers and the viewport are sized from them, so rendering and
-	// hit testing share one geometry pass.
-	historyRect, inputRect flex.Rect
+	// layout owns the page's flex column. Its arranged layers are shared by
+	// rendering, pointer hit testing, and the textarea cursor offset.
+	layout *flex.Box
 }
 
 func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
@@ -159,17 +158,18 @@ func (p *chatPage) relayout() {
 	// used to be subtracted here, and the frame would overflow the window.
 	p.textarea.SetWidth(max(1, p.width-4))
 	p.textarea.SetHeight(2)
-	inputH := lipgloss.Height(p.renderInput())
+	inputHeight := lipgloss.Height(p.renderInput())
+	historyHeight := max(0, p.height-inputHeight)
+	p.viewport.SetWidth(max(0, p.width))
+	p.viewport.SetHeight(historyHeight)
+	p.viewport.SetContent(p.renderBody(max(1, p.width)))
 
-	l := flex.Arrange(flex.Column(
-		flex.Text("history").WithFlex(1),
-		flex.Text("input").Fixed(0, inputH),
-	), p.width, p.height)
-	p.historyRect, p.inputRect = l.Rects[0].Rect, l.Rects[1].Rect
-
-	p.viewport.SetWidth(p.historyRect.W)
-	p.viewport.SetHeight(p.historyRect.H)
-	p.viewport.SetContent(p.renderBody(max(1, p.historyRect.W)))
+	p.layout = flex.New(flex.DirColumn,
+		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory),
+		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput),
+	)
+	p.layout.SetSize(p.width, p.height)
+	flex.Arrange(p.layout, p.width, p.height)
 }
 
 func (p *chatPage) renderBody(width int) string {
@@ -189,12 +189,14 @@ func (p *chatPage) renderBody(width int) string {
 }
 
 func (p *chatPage) Layers() []*lipgloss.Layer {
-	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory).
-			X(p.historyRect.X).Y(p.historyRect.Y),
-		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput).
-			X(p.inputRect.X).Y(p.inputRect.Y),
+	if p.layout == nil {
+		return nil
 	}
+	p.layout.Children[0] = lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory).
+		X(p.layout.Children[0].GetX()).Y(p.layout.Children[0].GetY())
+	p.layout.Children[1] = lipgloss.NewLayer(p.renderInput()).ID(layerChatInput).
+		X(p.layout.Children[1].GetX()).Y(p.layout.Children[1].GetY())
+	return p.layout.Children
 }
 
 func (p *chatPage) renderInput() string {

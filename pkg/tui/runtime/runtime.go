@@ -10,6 +10,7 @@ package runtime
 
 import (
 	"fmt"
+	"maps"
 	"path"
 	"strings"
 
@@ -52,6 +53,7 @@ type Runtime struct {
 
 	width  int
 	height int
+	args   map[string]string
 }
 
 // Options configures the composition. NewRuntime performs no I/O: everything
@@ -250,10 +252,9 @@ func (r *Runtime) navigate(dest core.Destination) {
 	if p == "" {
 		p = DefaultPath
 	}
-	if p == r.path {
+	if p == r.path && maps.Equal(dest.Args, r.args) {
 		return
 	}
-
 	segs := strings.Split(p, "/")
 	var page core.Page
 	if m, ok := r.byPrefix[segs[0]]; ok {
@@ -269,6 +270,7 @@ func (r *Runtime) navigate(dest core.Destination) {
 	r.pushTheme(page)
 
 	r.path = p
+	r.args = copyArgs(dest.Args)
 	r.page = page
 }
 

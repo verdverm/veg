@@ -52,9 +52,12 @@ func (r *Runtime) View() tea.View {
 	// so Compositor.Hit can only return the overlay. Empty-ID layers are
 	// invisible to Hit.
 	if overlay != nil {
-		for _, l := range pageLayers {
-			l.ID("")
+		masked := make([]*lipgloss.Layer, len(pageLayers))
+		for i, layer := range pageLayers {
+			copy := *layer
+			masked[i] = copy.ID("")
 		}
+		root = lipgloss.NewLayer("", masked...)
 		root.AddLayers(overlay)
 		comp = lipgloss.NewCompositor(root)
 	}

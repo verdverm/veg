@@ -41,6 +41,10 @@ var (
 		key.WithKeys("D"),
 		key.WithHelp("D", "delete session"),
 	)
+	keyInfo = key.NewBinding(
+		key.WithKeys("i"),
+		key.WithHelp("i", "info"),
+	)
 	keyAgents = key.NewBinding(
 		key.WithKeys("a"),
 		key.WithHelp("a", "agents"),

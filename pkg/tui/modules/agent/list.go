@@ -40,9 +40,9 @@ type listPage struct {
 
 	width, height int
 
-	// rects come from the page's flex column: the table flexes, the hint is one
-	// row. The table component is sized from them.
-	tableRect, hintRect flex.Rect
+	// layout owns the page's flex column. Its arranged layers are shared by
+	// rendering and pointer hit testing.
+	layout *flex.Box
 }
 
 func newListPage(ctx core.PageCtx, st *State) core.Page {
@@ -83,7 +83,7 @@ type listDeletedMsg struct{ deleted SessionID }
 type listErrMsg struct{ err error }
 
 func (p *listPage) KeyBindings() []key.Binding {
-	return append(p.table.KeyBindings(), keyEnter, keyRefresh, keyDelete)
+	return append(p.table.KeyBindings(), keyEnter, keyRefresh, keyDelete, keyInfo)
 }
 
 func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -104,6 +104,7 @@ func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case listDeletedMsg:
 		p.notice = "deleted " + string(msg.deleted)
+		p.relayout()
 		return p, p.load()
 
 	case listErrMsg:
@@ -113,6 +114,7 @@ func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		p.table.Update(msg)
+		p.relayout()
 		switch {
 		case key.Matches(msg, keyEnter):
 			return p, p.openChat()
@@ -120,6 +122,8 @@ func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return p, p.load()
 		case key.Matches(msg, keyDelete):
 			return p, p.deleteCurrent()
+		case key.Matches(msg, keyInfo):
+			return p, core.GoTo("info", nil)
 		}
 		return p, nil
 	}
@@ -176,20 +180,37 @@ func (p *listPage) deleteCurrent() tea.Cmd {
 }
 
 func (p *listPage) relayout() {
-	l := flex.Arrange(flex.Column(
-		flex.Text("table").WithFlex(1),
-		flex.Text("hint").Fixed(0, 1),
-	), p.width, p.height)
-	p.tableRect, p.hintRect = l.Rects[0].Rect, l.Rects[1].Rect
-
-	p.table.SetSize(p.tableRect.W, p.tableRect.H)
+	if p.width <= 0 || p.height <= 0 {
+		return
+	}
+	if p.layout == nil {
+		p.layout = flex.New(flex.DirColumn,
+			lipgloss.NewLayer(p.table.View()).ID(layerListTable),
+			lipgloss.NewLayer(p.hintView()).ID(layerListHint),
+		)
+	}
+	p.table.SetSize(p.width, max(0, p.height-1))
+	p.layout.Children[0] = lipgloss.NewLayer(p.table.View()).ID(layerListTable)
+	p.layout.Children[1] = lipgloss.NewLayer(p.hintView()).ID(layerListHint)
+	p.layout.SetSize(p.width, p.height)
+	flex.Arrange(p.layout, p.width, p.height)
+	p.table.SetSize(p.width, lipgloss.Height(p.layout.Children[0].GetContent()))
+	p.layout.Children[0] = lipgloss.NewLayer(p.table.View()).ID(layerListTable).
+		X(p.layout.Children[0].GetX()).Y(p.layout.Children[0].GetY())
 }
 
 func (p *listPage) Layers() []*lipgloss.Layer {
-	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.table.View()).ID(layerListTable).
-			X(p.tableRect.X).Y(p.tableRect.Y),
+	if p.layout == nil {
+		return nil
 	}
+	return p.layout.Children
+}
+
+func (p *listPage) hintView() string {
+	if p.notice != "" {
+		return p.notice
+	}
+	return "enter chat · j/k move · D delete · r refresh"
 }
 
 func (p *listPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
