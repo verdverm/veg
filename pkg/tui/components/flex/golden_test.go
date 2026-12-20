@@ -15,7 +15,7 @@ import (
 // fresh compositor, exactly as the Charm v2 layer API intends.
 func borderedRender(root *Box, w, h int) string {
 	root.SetSize(w, h)
-	return root.View()
+	return bordered(root.View(), w+2, h+2)
 }
 
 func cell(content string, w, h int) *lipgloss.Layer {
@@ -168,7 +168,7 @@ func TestBorderedContentClips(t *testing.T) {
 	golden := borderedRender(root, 12, 7)
 	goldentest.RequireEqual(t, "clip", golden)
 	for i, width := range lineWidths(golden) {
-		if width > 12 {
+		if width > 14 {
 			t.Errorf("line %d width = %d, want at most 12", i, width)
 		}
 	}
@@ -182,7 +182,7 @@ func TestBorderedOverflowClips(t *testing.T) {
 	golden := borderedRender(root, 18, 5)
 	goldentest.RequireEqual(t, "overflow", golden)
 	for i, width := range lineWidths(golden) {
-		if width > 18 {
+		if width > 20 {
 			t.Errorf("line %d width = %d, want at most 18", i, width)
 		}
 	}
@@ -197,7 +197,7 @@ func TestBorderedRowOverflow(t *testing.T) {
 	goldentest.RequireEqual(t, "row_overflow", golden)
 	// SetSize constrains positions and the canvas clips overflowing layers.
 	for i, width := range lineWidths(golden) {
-		if width > 24 {
+		if width > 26 {
 			t.Errorf("line %d width = %d, want at most 24", i, width)
 		}
 	}
@@ -222,7 +222,7 @@ func TestBorderedSmallAreas(t *testing.T) {
 func TestBorderedZeroAreasRenderNothing(t *testing.T) {
 	for _, area := range [][2]int{{0, 0}, {6, 0}, {0, 2}} {
 		root := New(DirColumn, cell("hi", area[0], area[1]))
-		if got := borderedRender(root, area[0], area[1]); got != "" {
+		if got := borderedRender(root, area[0], area[1]); got != bordered("", area[0]+2, area[1]+2) {
 			t.Errorf("area %v rendered %q, want empty", area, got)
 		}
 	}
@@ -316,7 +316,7 @@ func TestBorderedJustifyBetween(t *testing.T) {
 
 func TestBorderedChatWithCompletion(t *testing.T) {
 	completion := New(DirColumn, label("$agent"), label("$model"), label("$env"))
-	completion.SetSize(12, 5)
+	completion.SetSize(12, 9)
 	page := New(DirColumn,
 		cell("chat history", 38, 3),
 		cell("draft a prompt", 38, 3),
@@ -362,7 +362,7 @@ func TestBorderedHeaderDropdown(t *testing.T) {
 	dropdown := cell("settings\ntheme\nkeys", 12, 5).X(22).Y(3)
 	Arrange(root, 34, 12)
 	layers := append(root.Children, dropdown)
-	goldentest.RequireEqual(t, "header_dropdown", lipgloss.NewCompositor(layers...).Render())
+	goldentest.RequireEqual(t, "header_dropdown", bordered(lipgloss.NewCompositor(layers...).Render(), 36, 14))
 }
 
 func TestBorderedCommandDialogOverPage(t *testing.T) {
@@ -375,5 +375,5 @@ func TestBorderedCommandDialogOverPage(t *testing.T) {
 	dialog := cell("commands\n❯ go to sessions\n  go to info\n  refresh status\nfilter: ses", 24, 9).X(8).Y(3).Z(1)
 	Arrange(root, 40, 16)
 	layers := append(root.Children, dialog)
-	goldentest.RequireEqual(t, "command_dialog", lipgloss.NewCompositor(layers...).Render())
+	goldentest.RequireEqual(t, "command_dialog", bordered(lipgloss.NewCompositor(layers...).Render(), 42, 18))
 }

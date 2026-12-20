@@ -76,8 +76,13 @@ func (b *Box) Layers() []*lipgloss.Layer {
 	width, height := b.Width, b.Height
 	if width <= 0 || height <= 0 {
 		for _, child := range b.Children {
-			width = max(width, measure(child, true))
+		if b.Direction == DirRow {
+			width += measure(child, true)
 			height = max(height, measure(child, false))
+		} else {
+			width = max(width, measure(child, true))
+			height += measure(child, false)
+		}
 		}
 	}
 	Arrange(b, width, height)
@@ -102,12 +107,21 @@ func (b *Box) View() string {
 	}
 	Arrange(b, b.Width, b.Height)
 	canvas := lipgloss.NewCanvas(b.Width, b.Height)
-	canvas.Compose(lipgloss.NewCompositor(b.Children...))
+	layers := make([]*lipgloss.Layer, 0, len(b.Children))
+	for _, child := range b.Children {
+		if child != nil {
+			layers = append(layers, child)
+		}
+	}
+	canvas.Compose(lipgloss.NewCompositor(layers...))
 	return canvas.Render()
 }
 
+// what even is this? why would we have global vars like this?
 var arrangedSizes = map[*lipgloss.Layer][2]int{}
 var originalSizes = map[*lipgloss.Layer][2]int{}
+var layerSpecs =  map[*lipgloss.Layer]layerSpec{}
+
 
 func arrangedSize(b *Box, index int) (int, int) {
 	size := arrangedSizes[b.Children[index]]
@@ -188,7 +202,10 @@ func Arrange(b *Box, w, h int) {
 		offset := crossOffset(crossSizes[i], cross, b.Align)
 		content := fit(child.GetContent(), width, height)
 		original := readSpec(child)
-		layer := lipgloss.NewLayer(content).ID(original.id)
+		layer := lipgloss.NewLayer(content)
+		layer = writeSpec(layer, original)
+		layer.ID(original.id)
+		layer.Z(child.GetZ())
 		if horizontal {
 			layer.X(pos).Y(offset)
 		} else {
@@ -196,6 +213,7 @@ func Arrange(b *Box, w, h int) {
 		}
 		// Arrange mutates the supplied layer in place, preserving its identity.
 		*child = *layer
+		layerSpecs[child] = original
 		originalSizes[child] = [2]int{original.width, original.height}
 		arrangedSizes[child] = [2]int{width, height}
 		pos += sizes[i] + gap + between
@@ -214,6 +232,9 @@ func readSpec(layer *lipgloss.Layer) layerSpec {
 		return layerSpec{}
 	}
 	spec := layerSpec{id: layer.GetID()}
+	if saved, ok := layerSpecs[layer]; ok {
+		return saved
+	}
 	if !strings.HasPrefix(spec.id, metadataPrefix) {
 		if size, ok := originalSizes[layer]; ok {
 			spec.width, spec.height = size[0], size[1]
@@ -251,6 +272,9 @@ func fit(content string, width, height int) string {
 			line = source[i]
 		}
 		line = ansi.Truncate(line, width, "")
+		if line != source[min(i, len(source)-1)] {
+			line = ansi.Strip(line)
+		}
 		lines[i] = line + strings.Repeat(" ", max(0, width-ansi.StringWidth(line)))
 	}
 	return strings.Join(lines, "\n")
