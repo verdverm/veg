@@ -1,0 +1,24 @@
+┌────────────────────┬────────────────────┬───────────────────┬───────────────────┬────────────────────────────────────┐
+│Agent               │Model               │Environ            │Tools              │Description                         │
+├────────────────────┼────────────────────┼───────────────────┼───────────────────┼────────────────────────────────────┤
+│coding_assist       │glm-5.3             │debian13           │8                  │writes and edits code in the project│
+│doc_writer          │claude-opus-4-5     │go127              │3                  │keeps markdown in sync with code    │
+│migrator            │claude-opus-4-5     │node24             │4                  │applies mechanical code migrations  │
+│planner             │claude-opus-4-5     │node24             │2                  │breaks work into steps              │
+│release_bot         │glm-5.3             │node24             │5                  │cuts versions and writes notes      │
+│researcher          │gpt-5.2             │debian13           │4                  │searches docs and summarizes        │
+│reviewer            │gpt-5.2             │go127              │3                  │reads diffs and reports findings    │
+│reviewer_senior     │gpt-5.2             │go127              │3                  │second-pass review for risky changes│
+│tester              │gpt-5.2             │debian13           │6                  │writes and runs tests               │
+│triager             │glm-5.3             │go127              │2                  │sorts issues into buckets           │
+└────────────────────┴────────────────────┴───────────────────┴───────────────────┴────────────────────────────────────┘
+
+
+
+
+
+
+
+
+
+j/k move · g/G first/last · r refresh

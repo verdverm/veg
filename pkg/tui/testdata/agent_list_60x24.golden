@@ -1,0 +1,24 @@
+┌──────────────┬─────────────┬────────┬─────┬──────────────┐
+│Agent         │Model        │Environ │Tools│Description   │
+├──────────────┼─────────────┼────────┼─────┼──────────────┤
+│coding_assist │glm-5.3      │debian13│8    │writes and ed…│
+│doc_writer    │claude-opus-…│go127   │3    │keeps markdow…│
+│migrator      │claude-opus-…│node24  │4    │applies mecha…│
+│planner       │claude-opus-…│node24  │2    │breaks work i…│
+│release_bot   │glm-5.3      │node24  │5    │cuts versions…│
+│researcher    │gpt-5.2      │debian13│4    │searches docs…│
+│reviewer      │gpt-5.2      │go127   │3    │reads diffs a…│
+│reviewer_seni…│gpt-5.2      │go127   │3    │second-pass r…│
+│tester        │gpt-5.2      │debian13│6    │writes and ru…│
+│triager       │glm-5.3      │go127   │2    │sorts issues …│
+└──────────────┴─────────────┴────────┴─────┴──────────────┘
+
+
+
+
+
+
+
+
+
+j/k move · g/G first/last · r refresh

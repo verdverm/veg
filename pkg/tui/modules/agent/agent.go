@@ -28,6 +28,7 @@ const Prefix = "agent"
 // Concrete paths served by this module.
 const (
 	RouteSessions = Prefix + "/sessions"
+	RouteList     = Prefix + "/list"
 )
 
 // PathChat and PathInfo build the concrete paths for one session.
@@ -104,6 +105,14 @@ func Module(svc Service) core.Module {
 		Run:      core.GoTo(RouteSessions, nil),
 	})
 
+	m.AddCommand(core.Command{
+		ID:       "navigate:" + RouteList,
+		Title:    "go to agents",
+		Group:    "navigate",
+		Keywords: []string{RouteList, "agents", "list", "open", "route"},
+		Run:      core.GoTo(RouteList, nil),
+	})
+
 	m.AddHelp(core.BindingsSection("Sessions", navBindings...))
 	m.AddHelp(core.BindingsSection("Agent selection", selectionBindings...))
 
@@ -111,10 +120,16 @@ func Module(svc Service) core.Module {
 }
 
 // handle resolves the path below the `agent` prefix. The rest is the module's
-// own vocabulary: ["sessions"], or ["sessions", sid, "chat"|"info"]. Anything
-// else is not served, and the runtime shows the not-found page.
+// own vocabulary: ["sessions"], ["list"], or ["sessions", sid, "chat"|"info"].
+// Anything else is not served, and the runtime shows the not-found page.
 func handle(ctx core.PageCtx, st *State, rest []string) core.Page {
-	if len(rest) == 0 || rest[0] != "sessions" {
+	if len(rest) == 0 {
+		return nil
+	}
+	if rest[0] == "list" && len(rest) == 1 {
+		return newListPage(ctx, st)
+	}
+	if rest[0] != "sessions" {
 		return nil
 	}
 	switch len(rest) {

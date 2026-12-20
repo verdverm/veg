@@ -21,6 +21,16 @@ type SessionSummary struct {
 	UpdatedAt string
 }
 
+// AgentSummary is the row shape the agent list table renders.
+type AgentSummary struct {
+	Name        string
+	Model       string
+	Environ     string
+	Tools       int
+	SubAgents   int
+	Description string
+}
+
 // SessionSnapshot is the immutable-per-load view a chat or info page renders.
 type SessionSnapshot struct {
 	Summary  SessionSummary
@@ -54,6 +64,8 @@ var ErrNotFound = errors.New("mock session not found")
 // touching a page.
 type Service interface {
 	ListSessions() ([]SessionSummary, error)
+	// ListAgents backs the agent list page.
+	ListAgents() ([]AgentSummary, error)
 	GetSession(SessionID) (SessionSnapshot, error)
 	DeleteSession(SessionID) error
 	// Agents, Models, Environs back the mock selection dialogs.

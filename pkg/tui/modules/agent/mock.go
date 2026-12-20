@@ -39,6 +39,40 @@ func (s *MockStore) ListSessions() ([]SessionSummary, error) {
 	return out, nil
 }
 
+// ListAgents returns the mock agent fixture rows.
+func (s *MockStore) ListAgents() ([]AgentSummary, error) {
+	rows := seedAgents()
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
+	return rows, nil
+}
+
+// seedAgents is the agent list fixture: the same names as the selection
+// dialogs, with the config fields a real adapter would report.
+func seedAgents() []AgentSummary {
+	return []AgentSummary{
+		{Name: "coding_assist", Model: "glm-5.3", Environ: "debian13", Tools: 8, SubAgents: 0,
+			Description: "writes and edits code in the project"},
+		{Name: "reviewer", Model: "gpt-5.2", Environ: "go127", Tools: 3, SubAgents: 1,
+			Description: "reads diffs and reports findings"},
+		{Name: "planner", Model: "claude-opus-4-5", Environ: "node24", Tools: 2, SubAgents: 1,
+			Description: "breaks work into steps"},
+		{Name: "researcher", Model: "gpt-5.2", Environ: "debian13", Tools: 4, SubAgents: 0,
+			Description: "searches docs and summarizes"},
+		{Name: "release_bot", Model: "glm-5.3", Environ: "node24", Tools: 5, SubAgents: 1,
+			Description: "cuts versions and writes notes"},
+		{Name: "doc_writer", Model: "claude-opus-4-5", Environ: "go127", Tools: 3, SubAgents: 0,
+			Description: "keeps markdown in sync with code"},
+		{Name: "tester", Model: "gpt-5.2", Environ: "debian13", Tools: 6, SubAgents: 0,
+			Description: "writes and runs tests"},
+		{Name: "triager", Model: "glm-5.3", Environ: "go127", Tools: 2, SubAgents: 0,
+			Description: "sorts issues into buckets"},
+		{Name: "migrator", Model: "claude-opus-4-5", Environ: "node24", Tools: 4, SubAgents: 0,
+			Description: "applies mechanical code migrations"},
+		{Name: "reviewer_senior", Model: "gpt-5.2", Environ: "go127", Tools: 3, SubAgents: 2,
+			Description: "second-pass review for risky changes"},
+	}
+}
+
 func (s *MockStore) GetSession(id SessionID) (SessionSnapshot, error) {
 	sess, ok := s.sessions[id]
 	if !ok {
