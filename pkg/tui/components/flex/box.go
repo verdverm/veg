@@ -38,17 +38,103 @@ type Box struct {
 	Justify   Justify
 	Align     Align
 
+	// Width and Height are the box size. Auto means the dimension comes from
+	// the children; any non-negative value, including zero, is explicit.
 	Width  int
 	Height int
 	Flex   int
+
+	// autoW and autoH remember an Auto dimension after a parent's arrange
+	// writes the arranged size back into Width and Height, so the next
+	// arrange re-derives it from the children instead of reusing that size.
+	autoW, autoH bool
 }
 
+// Auto asks a Box to size a dimension from its children.
+const Auto = -1
+
 func New(dir Direction, children ...any) *Box {
-	return &Box{Direction: dir, Children: children}
+	return &Box{
+		Direction: dir,
+		Children:  children,
+		Width:     Auto,
+		Height:    Auto,
+		autoW:     true,
+		autoH:     true,
+	}
 }
 
 func (b *Box) SetSize(width, height int) {
 	b.Width, b.Height = max(0, width), max(0, height)
+	b.autoW, b.autoH = false, false
+}
+
+// setArranged records the size a parent's arrange gave this box. Width and
+// Height become the arranged size for View; the auto flags stay, so the next
+// arrange measures the children again.
+func (b *Box) setArranged(width, height int) {
+	b.Width, b.Height = max(0, width), max(0, height)
+}
+
+// size reports the extent to measure along one axis: the children's extent
+// while the dimension is Auto, otherwise the recorded size.
+func (b *Box) size(horizontal bool) int {
+	if b == nil {
+		return 0
+	}
+	if horizontal {
+		if b.autoW {
+			w, _ := b.contentSize()
+			return w
+		}
+		return b.Width
+	}
+	if b.autoH {
+		_, h := b.contentSize()
+		return h
+	}
+	return b.Height
+}
+
+// extent resolves Auto for rendering: the recorded size, or the children's
+// extent for a dimension that was never arranged.
+func (b *Box) extent() (int, int) {
+	w, h := b.Width, b.Height
+	if w < 0 || h < 0 {
+		aw, ah := b.contentSize()
+		if w < 0 {
+			w = aw
+		}
+		if h < 0 {
+			h = ah
+		}
+	}
+	return w, h
+}
+
+// contentSize sums the children along the main axis and takes the largest
+// cross size, which is what an auto dimension resolves to.
+func (b *Box) contentSize() (width, height int) {
+	gap := max(0, b.Gap)
+	row := b.Direction == DirRow
+	var main, cross int
+	for i, child := range b.Children {
+		if i > 0 {
+			main += gap
+		}
+		w, h := measure(child, true), measure(child, false)
+		if row {
+			main += w
+			cross = max(cross, h)
+		} else {
+			main += h
+			cross = max(cross, w)
+		}
+	}
+	if row {
+		return main, cross
+	}
+	return cross, main
 }
 
 // what...? why would update return nil? What about screen resize?
@@ -59,30 +145,22 @@ func (b *Box) Layers() []*lipgloss.Layer {
 	if b == nil {
 		return nil
 	}
-	width, height := b.Width, b.Height
-	if width <= 0 || height <= 0 {
-		for _, child := range b.Children {
-			if b.Direction == DirRow {
-				width += measure(child, true)
-				height = max(height, measure(child, false))
-			} else {
-				width = max(width, measure(child, true))
-				height += measure(child, false)
-			}
-		}
-	}
-	return arrange(b, width, height)
+	return arrange(b, b.size(true), b.size(false))
 }
 
-// View composes onto a fixed canvas. Unlike Compositor.Render, the canvas does
-// not expand to overflowing children: the requested box dimensions are real
-// clipping boundaries, and no border or background is added by the Box itself.
+// View renders the whole tree onto one canvas. Boxes never render themselves:
+// arrange returns nested layers, and composing them is the root's job. Nested
+// box IDs and Z survive because nothing is flattened until here.
 func (b *Box) View() string {
-	if b == nil || b.Width <= 0 || b.Height <= 0 || len(b.Children) == 0 {
+	if b == nil || len(b.Children) == 0 {
 		return ""
 	}
-	canvas := lipgloss.NewCanvas(b.Width, b.Height)
-	canvas.Compose(lipgloss.NewCompositor(arrange(b, b.Width, b.Height)...))
+	w, h := b.extent()
+	if w <= 0 || h <= 0 {
+		return ""
+	}
+	canvas := lipgloss.NewCanvas(w, h)
+	canvas.Compose(lipgloss.NewCompositor(arrange(b, w, h)...))
 	return canvas.Render()
 }
 
@@ -113,10 +191,10 @@ func arrange(b *Box, w, h int) []*lipgloss.Layer {
 		box, isBox := child.(*Box)
 		if isBox && box != nil && box.Flex > 0 {
 			flexTotal += box.Flex
-			continue
+		} else {
+			sizes[i] = measure(child, horizontal)
+			used += sizes[i]
 		}
-		sizes[i] = measure(child, horizontal)
-		used += sizes[i]
 		crossSizes[i] = measure(child, !horizontal)
 		if b.Align == AlignStretch {
 			crossSizes[i] = cross
@@ -152,12 +230,15 @@ func arrange(b *Box, w, h int) []*lipgloss.Layer {
 		if !horizontal {
 			width, height = crossSizes[i], sizes[i]
 		}
-		offset := crossOffset(measure(child, !horizontal), cross, b.Align)
+		offset := crossOffset(crossSizes[i], cross, b.Align)
 		switch c := child.(type) {
 		case *Box:
 			if c != nil {
-				c.SetSize(width, height)
-				layer := lipgloss.NewLayer(c.View())
+				c.setArranged(width, height)
+				// Nested layers stay layers: the child's tree hangs under one
+				// parent layer at this child's relative position, so the single
+				// compositor at the root computes absolute coordinates.
+				layer := lipgloss.NewLayer("", arrange(c, width, height)...)
 				if horizontal {
 					layer.X(pos).Y(offset)
 				} else {
@@ -186,10 +267,7 @@ func measure(child any, horizontal bool) int {
 		if c == nil {
 			return 0
 		}
-		if horizontal {
-			return c.Width
-		}
-		return c.Height
+		return c.size(horizontal)
 	case *lipgloss.Layer:
 		if c == nil {
 			return 0

@@ -35,18 +35,18 @@ func TestArrangeRowWithFixedWidthSidebar(t *testing.T) {
 }
 
 func TestFlexChildrenShareRemainingMainAxis(t *testing.T) {
-	root := New(DirRow,
-		&Box{Children: []any{cell("a", 1, 3)}, Flex: 1},
-		&Box{Children: []any{cell("b", 1, 3)}, Flex: 2},
-	)
-	Arrange(root, 12, 3)
-	if got := lipglossWidth(layerOf(root.Children[0])); got != 4 {
+	left := &Box{Children: []any{cell("a", 1, 3)}, Flex: 1}
+	right := &Box{Children: []any{cell("b", 1, 3)}, Flex: 2}
+	root := New(DirRow, left, right)
+	root.SetSize(12, 3)
+	layers := root.Layers()
+	if got := left.Width; got != 4 {
 		t.Errorf("flex 1 child width = %d, want 4", got)
 	}
-	if got := lipglossWidth(layerOf(root.Children[1])); got != 8 {
+	if got := right.Width; got != 8 {
 		t.Errorf("flex 2 child width = %d, want 8", got)
 	}
-	if got := layerOf(root.Children[1]).GetX(); got != 4 {
+	if got := layers[1].GetX(); got != 4 {
 		t.Errorf("second child x = %d, want 4", got)
 	}
 }

@@ -27,11 +27,14 @@ func TestLayersReturnsArrangedChildrenWithMetadata(t *testing.T) {
 	for i, tc := range []struct {
 		x, w int
 	}{{0, 4}, {4, 8}} {
-		if got := lipglossWidth(layers[i]); got != tc.w {
-			t.Errorf("child %d width = %d, want %d", i, got, tc.w)
-		}
 		if got := layers[i].GetX(); got != tc.x {
 			t.Errorf("child %d x = %d, want %d", i, got, tc.x)
+		}
+		if got := root.Children[0].(*Box).Width; i == 0 && got != tc.w {
+			t.Errorf("flex 1 box width = %d, want %d", got, tc.w)
+		}
+		if got := second.Width; i == 1 && got != tc.w {
+			t.Errorf("flex 2 box width = %d, want %d", got, tc.w)
 		}
 	}
 }
@@ -45,8 +48,11 @@ func TestLayersInfersUnspecifiedBoxSize(t *testing.T) {
 	if got := layerOf(root.Children[1]).GetX(); got != 4 {
 		t.Errorf("second child x = %d, want 4", got)
 	}
-	if got := lipglossHeight(layerOf(root.Children[0])); got != 5 {
-		t.Errorf("stretched child height = %d, want inferred height 5", got)
+	// Layers are placed as-is and never resized: stretch affects only the
+	// cross-axis offset, so the shorter child keeps its content height even
+	// though the root inferred height 5 from the taller sibling.
+	if got := lipglossHeight(layerOf(root.Children[0])); got != 3 {
+		t.Errorf("stretched child height = %d, want content height 3", got)
 	}
 	var nilBox *Box
 	if got := nilBox.Layers(); got != nil {
@@ -55,31 +61,30 @@ func TestLayersInfersUnspecifiedBoxSize(t *testing.T) {
 }
 
 func TestRepeatedArrangeIsStableAcrossResize(t *testing.T) {
-	root := New(DirRow,
-		&Box{Children: []any{cell("left", 2, 3)}, Flex: 1},
-		&Box{Children: []any{cell("right", 2, 3)}, Flex: 1},
-	)
+	left := &Box{Children: []any{cell("left", 2, 3)}, Flex: 1}
+	right := &Box{Children: []any{cell("right", 2, 3)}, Flex: 1}
+	root := New(DirRow, left, right)
 	for _, width := range []int{11, 20, 7, 11} {
 		Arrange(root, width, 3)
 		wantFirst := width / 2
-		if got := lipglossWidth(layerOf(root.Children[0])); got != wantFirst {
+		if got := left.Width; got != wantFirst {
 			t.Errorf("width %d: first child = %d, want %d", width, got, wantFirst)
 		}
-		if got := lipglossWidth(layerOf(root.Children[1])); got != width-wantFirst {
+		if got := right.Width; got != width-wantFirst {
 			t.Errorf("width %d: second child = %d, want %d", width, got, width-wantFirst)
 		}
 	}
 }
 
 func TestFlexRemainderGoesToLastFlexibleChild(t *testing.T) {
-	root := New(DirRow,
-		&Box{Children: []any{cell("a", 1, 3)}, Flex: 1},
-		&Box{Children: []any{cell("b", 1, 3)}, Flex: 1},
-		&Box{Children: []any{cell("c", 1, 3)}, Flex: 1},
-	)
+	a := &Box{Children: []any{cell("a", 1, 3)}, Flex: 1}
+	b := &Box{Children: []any{cell("b", 1, 3)}, Flex: 1}
+	c := &Box{Children: []any{cell("c", 1, 3)}, Flex: 1}
+	root := New(DirRow, a, b, c)
 	Arrange(root, 8, 3)
 	for i, want := range []int{2, 2, 4} {
-		if got := lipglossWidth(layerOf(root.Children[i])); got != want {
+		box := []*Box{a, b, c}[i]
+		if got := box.Width; got != want {
 			t.Errorf("child %d width = %d, want %d", i, got, want)
 		}
 	}
