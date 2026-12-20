@@ -1,8 +1,7 @@
 # Code review: `pkg/tui/components/flex/box.go` (review 1, glmf)
 
 Scope: commits `5215020`, `ecad3ed`, `bba7dbb` (the box simplification work) against the
-reference implementation at `c42ca4d` ("restore flex layout and bordered tests") and the
-upstream analogue `.extern/charm/x/pony/box.go`.
+reference implementation at `c42ca4d` ("restore flex layout and bordered tests").
 
 ## Test status
 
@@ -220,14 +219,6 @@ today for the same §3.1 reason.
   page via `SetSize`/`relayout`); the in-source comment questioning it ("what...? why
   would update return nil? What about screen resize?") reads like an unreviewed TODO and
   should be deleted or reworded.
-
-## Interface review vs. upstream
-
-`.extern/charm/x/pony/box.go` keeps margin/padding/border and child-Layout recursion out
-of the parent, and — critically — always computes the *cross* size for the child. The veg
-`Box` has no border/padding/margin at all (composition handles it), which is a cleaner
-split and I would keep it that way; but the cross-size lesson from pony applies directly
-to §3.1.
 
 ## Recommended order of work
 
