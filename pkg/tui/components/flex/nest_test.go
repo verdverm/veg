@@ -1,77 +1,52 @@
 package flex
 
-import (
-	"testing"
-)
+import "testing"
 
-// The chat page composition from the TUI sketch: chat history flexes, activity
-// and error rows are present only when set, the input is measured, and session
-// info has a fixed height.
-func TestNestedLayoutChatPageColumn(t *testing.T) {
-	root := Column(
-		Text("chat history").WithFlex(1),
-		Text("activity").Fixed(0, 1),
-		Text("error").Fixed(0, 1),
-		Text("input").Fixed(0, 2),
-		Text("session info").Fixed(0, 1),
+func TestNestedChatPageColumn(t *testing.T) {
+	root := New(DirColumn,
+		cell("chat history", 40, 5),
+		cell("activity", 40, 1),
+		cell("error", 40, 1),
+		cell("input", 40, 3),
+		cell("session info", 40, 3),
 	)
-	l := Arrange(root, 40, 12)
+	Arrange(root, 40, 13)
 
-	// chat history takes what is left: 12 - 1 - 1 - 2 - 1 = 7
-	if got, want := l.Rects[0].Rect, (Rect{X: 0, Y: 0, W: 40, H: 7}); got != want {
-		t.Errorf("chat history = %+v, want %+v", got, want)
-	}
-	if got, want := l.Rects[3].Rect, (Rect{X: 0, Y: 9, W: 40, H: 2}); got != want {
-		t.Errorf("input = %+v, want %+v", got, want)
-	}
-	if got, want := l.Rects[4].Rect, (Rect{X: 0, Y: 11, W: 40, H: 1}); got != want {
-		t.Errorf("session info = %+v, want %+v", got, want)
+	for i, want := range []int{0, 5, 6, 7, 10} {
+		if got := root.Children[i].GetY(); got != want {
+			t.Errorf("child %d y = %d, want %d", i, got, want)
+		}
 	}
 }
 
-func TestRowInsideColumnNests(t *testing.T) {
-	// explorer: a fixed tree column beside a flexible content column, both
-	// inside the flexible body of a runtime column.
-	root := Column(
-		Text("header").Fixed(0, 1),
-		Row(
-			Text("tree").Fixed(10, 0),
-			Column(
-				Text("title").Fixed(0, 1),
-				Text("content").WithFlex(1),
-			).WithFlex(1),
-		).WithFlex(1),
-		Text("status").Fixed(0, 1),
-	)
-	l := Arrange(root, 30, 10)
+func TestRowViewNestsInsideColumn(t *testing.T) {
+	row := New(DirRow, cell("tree", 10, 5), cell("content", 20, 5))
+	row.SetSize(30, 5)
+	nested := cell(row.View(), 32, 7)
 
-	row := l.Rects[1]
-	if got, want := row.Rect, (Rect{X: 0, Y: 1, W: 30, H: 8}); got != want {
-		t.Fatalf("row = %+v, want %+v", got, want)
+	root := New(DirColumn, cell("header", 32, 3), nested, cell("status", 32, 3))
+	Arrange(root, 32, 13)
+
+	if got := nested.GetY(); got != 3 {
+		t.Errorf("nested row y = %d, want 3", got)
 	}
-	if got, want := row.Rects[0].Rect, (Rect{X: 0, Y: 1, W: 10, H: 8}); got != want {
-		t.Errorf("tree = %+v, want %+v", got, want)
-	}
-	content := row.Rects[1]
-	if got, want := content.Rect, (Rect{X: 10, Y: 1, W: 20, H: 8}); got != want {
-		t.Fatalf("content = %+v, want %+v", got, want)
-	}
-	if got, want := content.Rects[1].Rect, (Rect{X: 10, Y: 2, W: 20, H: 7}); got != want {
-		t.Errorf("nested flex child = %+v, want %+v", got, want)
+	if got := root.Children[2].GetY(); got != 10 {
+		t.Errorf("status y = %d, want 10", got)
 	}
 }
 
-// Nested rectangles are absolute: a child's X/Y already includes its parent's
-// origin, which is what lets a page hand a rect straight to a hit test.
-func TestNestedChildrenAreAbsolute(t *testing.T) {
-	root := Column(
-		Text("a").Fixed(0, 2),
-		Row(Text("b").Fixed(3, 0), Text("c").WithFlex(1)).WithFlex(1),
-	)
-	l := Arrange(root, 10, 6)
+func TestNestedLayersArePositionedFromAbsoluteParentCoordinates(t *testing.T) {
+	inner := New(DirRow, cell("b", 3, 3), cell("c", 7, 3))
+	inner.SetSize(10, 3)
+	nested := cell(inner.View(), 12, 5)
 
-	c := l.Rects[1].Rects[1]
-	if got, want := c.Rect, (Rect{X: 3, Y: 2, W: 7, H: 4}); got != want {
-		t.Errorf("grandchild = %+v, want %+v", got, want)
+	root := New(DirColumn, cell("a", 12, 3), nested)
+	Arrange(root, 12, 8)
+
+	if got := nested.GetY(); got != 3 {
+		t.Errorf("nested layer y = %d, want 3", got)
+	}
+	if got := inner.Children[1].GetX(); got != 3 {
+		t.Errorf("inner child x = %d, want 3 within its composed view", got)
 	}
 }

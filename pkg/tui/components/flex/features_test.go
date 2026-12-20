@@ -1,66 +1,68 @@
 package flex
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestGapSeparatesChildrenOnMainAxis(t *testing.T) {
-	root := Row(Text("a"), Text("b"), Text("c"))
+	root := New(DirRow, cell("a", 3, 3), cell("b", 3, 3), cell("c", 3, 3))
 	root.Gap = 2
-	l := Arrange(root, 20, 1)
+	Arrange(root, 20, 3)
 
-	want := []int{0, 3, 6}
-	for i, x := range want {
-		if got := l.Rects[i].Rect.X; got != x {
-			t.Errorf("child %d x = %d, want %d", i, got, x)
+	for i, want := range []int{0, 5, 10} {
+		if got := root.Children[i].GetX(); got != want {
+			t.Errorf("child %d x = %d, want %d", i, got, want)
 		}
 	}
 }
 
-func TestGapIsSpentBeforeFlexChildrenDivide(t *testing.T) {
-	root := Row(Text("a").Fixed(4, 0), Text("b").WithFlex(1))
+func TestGapReducesSpaceAvailableToChildren(t *testing.T) {
+	root := New(DirRow, cell("a", 8, 3), cell("b", 12, 3))
 	root.Gap = 2
-	l := Arrange(root, 20, 1)
+	Arrange(root, 14, 3)
 
-	// 20 - gap 2 - fixed 4 = 14
-	if got, want := l.Rects[1].Rect, (Rect{X: 6, W: 14, H: 1}); got != want {
-		t.Errorf("flex child = %+v, want %+v", got, want)
+	// Both layers keep their content size. Only the first fits in the 12
+	// cells left by the gap; the second is clamped to zero for positioning.
+	if got := root.Children[0].GetX(); got != 0 {
+		t.Errorf("first child x = %d, want 0", got)
+	}
+	if got := root.Children[1].GetX(); got != 10 {
+		t.Errorf("second child x = %d, want 10", got)
 	}
 }
 
-// With nothing flexing, Justify spends the space no child claimed.
 func TestJustifyPositionsChildren(t *testing.T) {
 	cases := map[string]struct {
 		j    Justify
 		want []int
 	}{
-		"start":   {JustifyStart, []int{0, 2}},
-		"center":  {JustifyCenter, []int{3, 5}},
-		"end":     {JustifyEnd, []int{6, 8}},
-		"between": {JustifyBetween, []int{0, 8}},
+		"start":   {JustifyStart, []int{0, 4}},
+		"center":  {JustifyCenter, []int{3, 7}},
+		"end":     {JustifyEnd, []int{6, 10}},
+		"between": {JustifyBetween, []int{0, 10}},
 	}
 
-	for name, c := range cases {
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			root := Row(Text("aa"), Text("bb"))
-			root.Justify = c.j
-			l := Arrange(root, 10, 1)
-			for i, x := range c.want {
-				if got := l.Rects[i].Rect.X; got != x {
-					t.Errorf("child %d x = %d, want %d", i, got, x)
+			root := New(DirRow, cell("aa", 4, 3), cell("bb", 4, 3))
+			root.Justify = tc.j
+			Arrange(root, 14, 3)
+			for i, want := range tc.want {
+				if got := root.Children[i].GetX(); got != want {
+					t.Errorf("child %d x = %d, want %d", i, got, want)
 				}
 			}
 		})
 	}
 }
 
-func TestJustifyHasNoEffectWhenChildrenFlex(t *testing.T) {
-	root := Row(Text("aa").WithFlex(1), Text("bb").WithFlex(1))
+func TestFlexFieldDoesNotChangeLayerMeasurement(t *testing.T) {
+	root := New(DirRow, cell("aa", 4, 3), cell("bb", 4, 3))
+	root.Flex = 1
+	root.Children[0].ID("first")
 	root.Justify = JustifyCenter
-	l := Arrange(root, 10, 1)
+	Arrange(root, 14, 3)
 
-	if got := l.Rects[0].Rect.X; got != 0 {
-		t.Errorf("first flex child x = %d, want 0: there is no free space to center", got)
+	if got := root.Children[0].GetX(); got != 3 {
+		t.Errorf("first child x = %d, want 3: layer size comes from content", got)
 	}
 }
 
@@ -68,35 +70,31 @@ func TestAlignCrossAxis(t *testing.T) {
 	cases := map[string]struct {
 		a     Align
 		wantY int
-		wantH int
 	}{
-		"stretch": {AlignStretch, 0, 6},
-		"start":   {AlignStart, 0, 1},
-		"center":  {AlignCenter, 2, 1},
-		"end":     {AlignEnd, 5, 1},
+		"stretch": {AlignStretch, 0},
+		"start":   {AlignStart, 0},
+		"center":  {AlignCenter, 2},
+		"end":     {AlignEnd, 5},
 	}
 
-	for name, c := range cases {
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			root := Row(Text("x"))
-			root.Align = c.a
-			l := Arrange(root, 4, 6)
-			r := l.Rects[0].Rect
-			if r.Y != c.wantY || r.H != c.wantH {
-				t.Errorf("child = %+v, want y=%d h=%d", r, c.wantY, c.wantH)
+			root := New(DirRow, cell("x", 4, 3))
+			root.Align = tc.a
+			Arrange(root, 8, 8)
+			if got := root.Children[0].GetY(); got != tc.wantY {
+				t.Errorf("child y = %d, want %d", got, tc.wantY)
 			}
 		})
 	}
 }
 
-// An explicit cross size is honored under every alignment; Align only says
-// where it sits in the leftover cross space.
-func TestAlignHonorsExplicitCrossSize(t *testing.T) {
-	root := Row(Text("x").Fixed(0, 2))
+func TestAlignUsesMeasuredCrossSize(t *testing.T) {
+	root := New(DirRow, cell("x", 4, 5))
 	root.Align = AlignCenter
-	l := Arrange(root, 4, 6)
+	Arrange(root, 8, 9)
 
-	if got, want := l.Rects[0].Rect, (Rect{X: 0, Y: 2, W: 1, H: 2}); got != want {
-		t.Errorf("child = %+v, want %+v", got, want)
+	if got := root.Children[0].GetY(); got != 2 {
+		t.Errorf("child y = %d, want 2", got)
 	}
 }

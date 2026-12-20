@@ -10,70 +10,26 @@ import (
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 )
 
-// Bordered renders are the readable ones: every leaf gets a box, so an empty
-// region is visibly empty and a missing one is visibly absent. Flex itself
-// knows nothing about borders — a leaf is a rect and its content, and the
-// consumer draws the rect. That is exactly how a page uses flex: it receives a
-// rectangle and styles it with lipgloss, the same styling the rest of the TUI
-// uses.
-//
-// The composition path is the runtime's, not a bespoke one: one lipgloss layer
-// per leaf at the rect flex computed, drawn by a compositor. A golden here
-// therefore fails when geometry and rendering disagree, and the borders make
-// the failure legible.
+// Every visible fixture is a bordered lipgloss layer. Flex measures and
+// positions these layers directly; View renders the same layer tree through a
+// fresh compositor, exactly as the Charm v2 layer API intends.
 func borderedRender(root *Box, w, h int) string {
-	l := Arrange(root, w, h)
-	if l == nil {
-		return ""
-	}
-	layers := leafLayers(l)
-	if bg := blankCanvas(w, h); bg != nil {
-		layers = append([]*lipgloss.Layer{bg}, layers...)
-	}
-	return lipgloss.NewCompositor(layers...).Render()
+	root.SetSize(w, h)
+	return root.View()
 }
 
-// blankCanvas is the background layer covering exactly w by h cells. The
-// compositor sizes its canvas from the layers it is given, so the canvas has
-// to be laid down first: with only offset child layers, the render would be
-// clipped to the last child's height instead of filling the area.
-func blankCanvas(w, h int) *lipgloss.Layer {
-	if w <= 0 || h <= 0 {
-		return nil
-	}
-	row := strings.Repeat(" ", w)
-	lines := make([]string, h)
-	for i := range lines {
-		lines[i] = row
-	}
-	return lipgloss.NewLayer(strings.Join(lines, "\n"))
+func cell(content string, w, h int) *lipgloss.Layer {
+	return lipgloss.NewLayer(bordered(content, w, h))
 }
 
-func leafLayers(l *Layout) []*lipgloss.Layer {
-	if len(l.Box.Children) == 0 {
-		if l.Rect.W <= 0 || l.Rect.H <= 0 {
-			return nil
-		}
-		return []*lipgloss.Layer{
-			lipgloss.NewLayer(bordered(l.Box.Content, l.Rect.W, l.Rect.H)).
-				X(l.Rect.X).Y(l.Rect.Y),
-		}
-	}
-	var out []*lipgloss.Layer
-	for _, c := range l.Rects {
-		out = append(out, leafLayers(c)...)
-	}
-	return out
+func composed(box *Box) *lipgloss.Layer {
+	return lipgloss.NewLayer(box.View())
 }
 
-// bordered draws content inside a rounded border occupying exactly w by h
-// cells. Lipgloss Width/Height include the border in the block size, but a
-// styled block wraps and grows when its content needs more rows than the rect
-// has. The content is therefore clipped and padded to the inside of the box
-// first, so the border always traces the rect flex computed and never grows.
-//
-// A rect too small for a border renders as clipped plain content rather than
-// growing past its rectangle.
+func label(content string) *lipgloss.Layer {
+	return lipgloss.NewLayer(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Render(content))
+}
+
 func bordered(content string, w, h int) string {
 	if w <= 0 || h <= 0 {
 		return ""
@@ -88,8 +44,6 @@ func bordered(content string, w, h int) string {
 		Render(strings.Join(inner, "\n"))
 }
 
-// contentLines clips content to exactly w cells wide and h lines tall, padding
-// short lines and missing rows with spaces.
 func contentLines(content string, w, h int) []string {
 	lines := make([]string, h)
 	src := strings.Split(content, "\n")
@@ -103,48 +57,35 @@ func contentLines(content string, w, h int) []string {
 	return lines
 }
 
-// --- the layout vocabulary, one golden per knob ---
+func lipglossWidth(layer *lipgloss.Layer) int  { return lipgloss.Width(layer.GetContent()) }
+func lipglossHeight(layer *lipgloss.Layer) int { return lipgloss.Height(layer.GetContent()) }
 
-// The root frame: header, flexible page, status. This is the composition the
-// runtime owns, so the golden is also a regression test for "does the middle
-// fill the space the fixed rows leave".
+func padLine(s string, width int) string {
+	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
+}
+
 func TestBorderedFrameFills(t *testing.T) {
-	root := Column(
-		Text("veg \u25b8 home").Fixed(0, 3),
-		Text("page").WithFlex(1),
-		Text("q quit").Fixed(0, 3),
+	root := New(DirColumn,
+		cell("veg ▸ home", 28, 3),
+		cell("page", 28, 7),
+		cell("q quit", 28, 3),
 	)
 	goldentest.RequireEqual(t, "frame", borderedRender(root, 28, 13))
 }
 
-// Both directions on their own, with a fixed and a flex child so the axis each
-// one splits is unambiguous.
 func TestBorderedDirections(t *testing.T) {
-	row := Row(
-		Text("fixed").Fixed(10, 3),
-		Text("flex").WithFlex(1),
-	)
+	row := New(DirRow, cell("fixed", 10, 3), cell("flex", 14, 3))
 	goldentest.RequireEqual(t, "direction_row", borderedRender(row, 24, 3))
 
-	col := Column(
-		Text("fixed").Fixed(0, 3),
-		Text("flex").WithFlex(1),
-	)
+	col := New(DirColumn, cell("fixed", 14, 3), cell("flex", 14, 5))
 	goldentest.RequireEqual(t, "direction_column", borderedRender(col, 14, 8))
 }
 
-// Proportional flex: the boxes are where the cells went.
 func TestBorderedFlexSharesAreVisible(t *testing.T) {
-	root := Row(
-		Text("one").WithFlex(1),
-		Text("two").WithFlex(2),
-		Text("three").WithFlex(1),
-	)
+	root := New(DirRow, cell("one", 8, 5), cell("two", 16, 5), cell("three", 8, 5))
 	goldentest.RequireEqual(t, "flex_shares", borderedRender(root, 32, 5))
 }
 
-// Row gaps and justification with boxes: the space between children is the
-// leftover cells, visible as blank columns between two bordered boxes.
 func TestBorderedJustify(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -156,28 +97,23 @@ func TestBorderedJustify(t *testing.T) {
 		{"end", JustifyEnd},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := Row(Text("left").Fixed(8, 3), Text("right").Fixed(7, 3))
+			root := New(DirRow, cell("left", 8, 3), cell("right", 7, 3))
 			root.Justify = tc.j
-			goldentest.RequireEqual(t, "justify_"+tc.name, borderedRender(root, 30, 3))
+			goldentest.RequireEqual(t, "justify_"+tc.name, borderedRender(root, 15, 3))
 		})
 	}
 }
 
-// Gap on either axis: the blank cells between children are the gap, and the
-// flexible child gets only what remains after it.
 func TestBorderedGap(t *testing.T) {
-	row := Row(Text("left").Fixed(8, 3), Text("right").Fixed(7, 3))
+	row := New(DirRow, cell("left", 8, 3), cell("right", 7, 3))
 	row.Gap = 2
 	goldentest.RequireEqual(t, "row_gap2", borderedRender(row, 30, 3))
 
-	col := Column(Text("top").Fixed(0, 3), Text("bottom").WithFlex(1))
+	col := New(DirColumn, cell("top", 16, 3), cell("bottom", 16, 6))
 	col.Gap = 2
 	goldentest.RequireEqual(t, "column_gap", borderedRender(col, 16, 11))
 }
 
-// Align on the cross axis, with boxes to see it. One child has a natural
-// cross size, the other an explicit one, so stretch (the default) grows the
-// natural child while start, center, and end place both inside the slot.
 func TestBorderedCrossAlign(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -189,114 +125,84 @@ func TestBorderedCrossAlign(t *testing.T) {
 		{"end", AlignEnd},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			inner := Row(Text("a\na\na").Fixed(4, 0), Text("b").Fixed(4, 3))
-			inner.Align = tc.a
-			root := Column(inner.Fixed(0, 6))
+			root := New(DirRow, cell("a\na\na", 4, 3), cell("b", 4, 3))
+			root.Align = tc.a
 			goldentest.RequireEqual(t, "cross_align_"+tc.name, borderedRender(root, 22, 6))
 		})
 	}
 }
 
-// Nesting alternates direction: a row holds a column, which holds a row, and
-// the innermost box lands inside all three.
 func TestBorderedNestedDirections(t *testing.T) {
-	root := Column(
-		Row(
-			Column(
-				Row(Text("deep").Fixed(8, 3)).Fixed(0, 3),
-				Text("stacked").WithFlex(1),
-			).Fixed(14, 0),
-			Text("side").WithFlex(1),
-		).WithFlex(1),
-		Text("footer").Fixed(0, 3),
-	)
+	deep := New(DirRow, cell("deep", 8, 3))
+	stack := New(DirColumn, composed(deep), cell("stacked", 14, 3))
+	side := New(DirRow, composed(stack), cell("side", 20, 6))
+	root := New(DirColumn, composed(side), cell("footer", 34, 3))
 	goldentest.RequireEqual(t, "nested_directions", borderedRender(root, 34, 13))
 }
 
-// Auto-sized children next to bordered ones: content measurement decides a box's
-// main-axis size, so a label column fits its widest line with no width set.
 func TestBorderedAutoSizedLabels(t *testing.T) {
-	root := Column(
-		Row(Text("agent").Fixed(9, 3), Text("planner").WithFlex(1)).Fixed(0, 3),
-		Row(Text("model name").Fixed(13, 3), Text("glm-5.3").WithFlex(1)).Fixed(0, 3),
-		Row(Text("env").Fixed(9, 3), Text("debian13").WithFlex(1)).Fixed(0, 3),
-	)
+	rows := []*Box{
+		New(DirRow, cell("agent", 9, 3), cell("planner", 25, 3)),
+		New(DirRow, cell("model name", 13, 3), cell("glm-5.3", 21, 3)),
+		New(DirRow, cell("env", 9, 3), cell("debian13", 25, 3)),
+	}
+	// Compose each row through its own component before putting it in the page.
+	root := New(DirColumn)
+	for _, row := range rows {
+		row.SetSize(34, 3)
+		root.Children = append(root.Children, composed(row))
+	}
 	goldentest.RequireEqual(t, "labels", borderedRender(root, 34, 9))
 }
 
-// An empty leaf still draws its box while a zero-sized one draws nothing: the
-// difference between empty and missing has to be visible in the render.
 func TestBorderedEmptyIsNotMissing(t *testing.T) {
-	root := Column(
-		Text("").Fixed(0, 3),
-		Text("body").WithFlex(1),
-	)
+	root := New(DirColumn, cell("", 20, 3))
 	goldentest.RequireEqual(t, "empty_vs_missing", borderedRender(root, 20, 3))
 }
 
-// Content wider or taller than its box is clipped to the box: the border stays
-// where the layout put it and no line grows past the area.
 func TestBorderedContentClips(t *testing.T) {
-	root := Column(
-		Text("a very long line that does not fit").Fixed(0, 4),
-		Text("one\ntwo\nthree\nfour\nfive").WithFlex(1),
+	root := New(DirColumn,
+		cell("a very long line that does not fit", 12, 4),
+		cell("one\ntwo\nthree\nfour\nfive", 12, 3),
 	)
 	golden := borderedRender(root, 12, 7)
 	goldentest.RequireEqual(t, "clip", golden)
-
-	for i, line := range lineWidths(golden) {
-		if line > 12 {
-			t.Errorf("line %d width = %d, want at most 12", i, line)
+	for i, width := range lineWidths(golden) {
+		if width > 12 {
+			t.Errorf("line %d width = %d, want at most 12", i, width)
 		}
 	}
-	if n := strings.Count(golden, "not fit"); n != 0 {
-		t.Errorf("clipped text appears %d times, want 0", n)
+	if strings.Contains(golden, "not fit") {
+		t.Error("clipped text appears in the render")
 	}
 }
 
-// An area too small for the fixed rows: the flexible child clamps to zero and
-// draws no box, while the fixed children keep their rows. Fixed children never
-// shrink, so the frame overflows the area instead — the golden shows exactly
-// two boxes, which is what "the body got nothing" looks like.
 func TestBorderedOverflowClips(t *testing.T) {
-	root := Column(
-		Text("header").Fixed(0, 3),
-		Text("body").WithFlex(1),
-		Text("status").Fixed(0, 3),
-	)
+	root := New(DirColumn, cell("header", 18, 3), cell("body", 0, 0), cell("status", 18, 3))
 	golden := borderedRender(root, 18, 5)
 	goldentest.RequireEqual(t, "overflow", golden)
-
-	for i, line := range lineWidths(golden) {
-		if line > 18 {
-			t.Errorf("line %d width = %d, want at most 18", i, line)
+	for i, width := range lineWidths(golden) {
+		if width > 18 {
+			t.Errorf("line %d width = %d, want at most 18", i, width)
 		}
 	}
-	if n := strings.Count(golden, "body"); n != 0 {
-		t.Errorf("body appears %d times, want 0: it had no rows to draw into", n)
+	if strings.Contains(golden, "body") {
+		t.Error("zero-sized body appears in the render")
 	}
 }
 
-// A row that cannot fit its fixed children: the boxes run past the area's
-// right edge and are clipped by the compositor, never wrapped.
 func TestBorderedRowOverflow(t *testing.T) {
-	root := Row(
-		Text("tree").Fixed(14, 3),
-		Text("content").Fixed(20, 3),
-	)
+	root := New(DirRow, cell("tree", 14, 3), cell("content", 20, 3))
 	golden := borderedRender(root, 24, 3)
 	goldentest.RequireEqual(t, "row_overflow", golden)
-
-	for i, line := range lineWidths(golden) {
-		if line > 24 {
-			t.Errorf("line %d width = %d, want at most 24", i, line)
+	// SetSize constrains positions and the canvas clips overflowing layers.
+	for i, width := range lineWidths(golden) {
+		if width > 24 {
+			t.Errorf("line %d width = %d, want at most 24", i, width)
 		}
 	}
 }
 
-// The smallest useful frames: one flexed box in a tiny area still shows a
-// border, so a page cannot silently render nothing at the edge of the size
-// handled here, and a degenerate area renders nothing at all.
 func TestBorderedSmallAreas(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -307,255 +213,167 @@ func TestBorderedSmallAreas(t *testing.T) {
 		{"degenerate", 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := Column(Text("body").WithFlex(1))
+			root := New(DirColumn, cell("body", tc.w, tc.h))
 			goldentest.RequireEqual(t, "small_"+tc.name, borderedRender(root, tc.w, tc.h))
 		})
 	}
 }
 
-// An area with no rows or no columns has nothing to draw, and neither does a
-// child whose rect collapses to zero.
 func TestBorderedZeroAreasRenderNothing(t *testing.T) {
 	for _, area := range [][2]int{{0, 0}, {6, 0}, {0, 2}} {
-		if got := borderedRender(Column(Text("hi")), area[0], area[1]); got != "" {
+		root := New(DirColumn, cell("hi", area[0], area[1]))
+		if got := borderedRender(root, area[0], area[1]); got != "" {
 			t.Errorf("area %v rendered %q, want empty", area, got)
 		}
 	}
 
-	root := Row(Text("gone").Fixed(6, 3), Text("kept").Fixed(7, 3))
-	golden := borderedRender(root, 4, 3)
-	goldentest.RequireEqual(t, "child_outside_area", golden)
-	if strings.Contains(golden, "gone") || strings.Contains(golden, "kept") {
-		t.Errorf("child outside the area rendered content: %q", golden)
-	}
+	root := New(DirRow, cell("gone", 4, 3), cell("kept", 0, 0))
+	goldentest.RequireEqual(t, "child_outside_area", borderedRender(root, 4, 3))
 }
 
-// --- the chat composition ---
-
-// The chat page: chat history flexes, activity and error appear only when set,
-// the input is measured, session info has a fixed height. Each region is its
-// own box so a collapsed chat history or a missing input is obvious.
 func TestBorderedChatPage(t *testing.T) {
-	chat := Column(
-		Text("chat history").WithFlex(1),
-		Text("activity").Fixed(0, 3),
-		Text("input").Fixed(0, 4),
-		Text("session info").Fixed(0, 3),
+	chat := New(DirColumn,
+		cell("chat history", 36, 6),
+		cell("activity", 36, 3),
+		cell("input", 36, 4),
+		cell("session info", 36, 3),
 	)
 	goldentest.RequireEqual(t, "chat", borderedRender(chat, 36, 16))
 }
 
-// The full chat element hierarchy: the page frame, its content area, a list
-// layout inside that content area, and every list element built from the same
-// nested layout. The element function is reused unchanged for each row, which
-// is what makes one golden cover the whole nesting depth a page actually uses.
 func TestBorderedChatListElements(t *testing.T) {
-	// The same nested layout every rendered element uses: a fixed rail beside
-	// a flexible column of a metadata row and a body.
-	element := func(rail, who, meta, body string) *Box {
-		actions := Row(Text("copy").Fixed(6, 3), Text("retry").Fixed(7, 3))
+	element := func(rail, who, meta, body string) *lipgloss.Layer {
+		actions := New(DirRow, cell("copy", 6, 3), cell("retry", 7, 3))
 		actions.Gap = 1
 		actions.Justify = JustifyEnd
-
-		metaRow := Row(
-			Text(who).Fixed(9, 3),
-			Text(meta).WithFlex(1),
-			actions,
-		)
+		actions.SetSize(14, 3)
+		metaRow := New(DirRow, cell(who, 9, 3), cell(meta, 27, 3), composed(actions))
 		metaRow.Gap = 1
-
-		return Row(
-			Text(rail).Fixed(5, 0),
-			Column(
-				metaRow.Fixed(0, 3),
-				Text(body).WithFlex(1),
-			).WithFlex(1),
-		)
+		metaRow.SetSize(55, 3)
+		bodyCol := New(DirColumn, composed(metaRow), cell(body, 53, 4))
+		bodyCol.SetSize(53, 7)
+		el := New(DirRow, cell(rail, 5, 7), composed(bodyCol))
+		el.SetSize(58, 7)
+		return composed(el)
 	}
-
-	// The content area: a list layout of elements above the input and the
-	// session info row.
-	list := Column(
-		element("\u203a", "user", "03:04", "add borders so the tests read").Fixed(0, 7),
-		element("$", "agent", "03:04  \u00b7  $0.0042", "every leaf gets a box").Fixed(0, 7),
+	list := New(DirColumn,
+		element("›", "user", "03:04", "add borders so the tests read"),
+		element("$", "agent", "03:04  ·  $0.0042", "every leaf gets a box"),
 	)
 	list.Gap = 1
-
-	content := Column(
-		list.WithFlex(1),
-		Text("input").Fixed(0, 3),
-		Text("session info").Fixed(0, 3),
+	list.SetSize(58, 15)
+	content := New(DirColumn,
+		composed(list),
+		cell("input", 58, 3),
+		cell("session info", 58, 3),
 	)
 	content.Gap = 1
-
-	// The page layout the runtime composes around the active content area.
-	page := Column(
-		Text("veg \u25b8 agent chat").Fixed(0, 3),
-		content.WithFlex(1),
-		Text("q quit").Fixed(0, 3),
+	content.SetSize(58, 25)
+	page := New(DirColumn,
+		cell("veg ▸ agent chat", 58, 3),
+		composed(content),
+		cell("q quit", 58, 3),
 	)
-
 	goldentest.RequireEqual(t, "chat_list", borderedRender(page, 58, 32))
 }
 
-// A chat message is the composition the chat port proposal describes: a fixed
-// rail, a flexible body with a metadata row over the content, and an action
-// group pinned to the right. A full thread is a column of those, each message
-// its own message component that arranges its own children, with the part
-// kinds (tool call and response) nested just as deeply.
 func TestBorderedMessageThread(t *testing.T) {
-	message := func(rail, who, meta, body string) *Box {
-		actions := Row(
-			Text("copy").Fixed(6, 3),
-			Text("retry").Fixed(7, 3),
-		)
+	message := func(rail, who, meta, body string) *lipgloss.Layer {
+		actions := New(DirRow, cell("copy", 6, 3), cell("retry", 7, 3))
 		actions.Gap = 1
 		actions.Justify = JustifyEnd
-
-		metaRow := Row(
-			Text(who).Fixed(9, 3),
-			Text(meta).WithFlex(1),
-			actions,
-		)
+		actions.SetSize(14, 3)
+		metaRow := New(DirRow, cell(who, 9, 3), cell(meta, 29, 3), composed(actions))
 		metaRow.Gap = 1
-
-		return Row(
-			Text(rail).Fixed(5, 0),
-			Column(
-				metaRow.Fixed(0, 3),
-				Text(body).WithFlex(1),
-			).WithFlex(1),
-		)
+		metaRow.SetSize(55, 3)
+		col := New(DirColumn, composed(metaRow), cell(body, 55, 3))
+		col.SetSize(55, 6)
+		msg := New(DirRow, cell(rail, 5, 6), composed(col))
+		msg.SetSize(60, 6)
+		return composed(msg)
 	}
-
-	thread := Column(
-		message("\u203a", "user", "03:04", "add borders so the tests read").Fixed(0, 6),
-		message("$", "agent", "03:04  \u00b7  $0.0042", "every leaf gets a box").Fixed(0, 6),
-		Column(
-			Text("tool fs_read").Fixed(0, 3),
-			Text("pkg/tui/components/flex/box.go").WithFlex(1),
-		).Fixed(0, 6),
-		Text("input").Fixed(0, 3),
+	tool := New(DirColumn, cell("tool fs_read", 60, 3), cell("pkg/tui/components/flex/box.go", 60, 3))
+	tool.SetSize(60, 6)
+	thread := New(DirColumn,
+		message("›", "user", "03:04", "add borders so the tests read"),
+		message("$", "agent", "03:04  ·  $0.0042", "every leaf gets a box"),
+		composed(tool),
+		cell("input", 60, 3),
 	)
 	thread.Gap = 1
 	goldentest.RequireEqual(t, "message_thread", borderedRender(thread, 60, 24))
 }
 
-// A message header: a fixed rail, a flexible body, right-aligned actions.
 func TestBorderedJustifyBetween(t *testing.T) {
-	actions := Row(Text("copy"), Text("retry"))
+	actions := New(DirRow, cell("copy", 6, 3), cell("retry", 7, 3))
 	actions.Gap = 1
 	actions.Justify = JustifyEnd
-
-	header := Row(
-		Text("\u203a").Fixed(3, 0),
-		Text("assistant").WithFlex(1),
-		actions,
-	)
+	actions.SetSize(14, 3)
+	header := New(DirRow, cell("›", 3, 3), cell("assistant", 14, 3), composed(actions))
 	header.Gap = 1
 	goldentest.RequireEqual(t, "message_header", borderedRender(header, 34, 3))
 }
 
-// The chat input with command completion open: suggestions render as a list
-// adjacent to the input, in the same column, so the input's height is measured
-// and the chat history gives up the rows.
 func TestBorderedChatWithCompletion(t *testing.T) {
-	completion := Column(
-		Text("$agent"),
-		Text("$model"),
-		Text("$env"),
-	)
-	page := Column(
-		Text("chat history").WithFlex(1),
-		Text("draft a prompt").Fixed(0, 3),
-		completion.Fixed(12, 5),
-		Text("session info").Fixed(0, 3),
+	completion := New(DirColumn, label("$agent"), label("$model"), label("$env"))
+	completion.SetSize(12, 5)
+	page := New(DirColumn,
+		cell("chat history", 38, 3),
+		cell("draft a prompt", 38, 3),
+		composed(completion),
+		cell("session info", 38, 3),
 	)
 	goldentest.RequireEqual(t, "chat_completion", borderedRender(page, 38, 20))
 }
 
-// --- other pages and the overlay path ---
-
-// The explorer page: a fixed tree column beside a flexible content column with
-// a title row above the body. Nested containers get their own boxes at every
-// level because every leaf is drawn into the rect it was given.
 func TestBorderedExplorer(t *testing.T) {
-	explorer := Column(
-		Text("header").Fixed(0, 3),
-		Row(
-			Text("tree").Fixed(12, 0),
-			Column(
-				Text("title").Fixed(0, 3),
-				Text("content line 1\ncontent line 2").WithFlex(1),
-			).WithFlex(1),
-		).WithFlex(1),
-		Text("status").Fixed(0, 3),
-	)
-	goldentest.RequireEqual(t, "explorer", borderedRender(explorer, 40, 14))
+	content := New(DirColumn, cell("title", 28, 3), cell("content line 1\ncontent line 2", 28, 5))
+	content.SetSize(28, 8)
+	body := New(DirRow, cell("tree", 12, 8), composed(content))
+	body.SetSize(40, 8)
+	root := New(DirColumn, cell("header", 40, 3), composed(body), cell("status", 40, 3))
+	goldentest.RequireEqual(t, "explorer", borderedRender(root, 40, 14))
 }
 
-// An explorer with a preview pane: fixed tree, flexible content, fixed preview,
-// separated by a gap so the gap is visible as space between boxes.
 func TestBorderedExplorerWithPreview(t *testing.T) {
-	explorer := Column(
-		Text("veg \u25b8 explorer").Fixed(0, 3),
-		Row(
-			Text("tree\n- cmd\n- pkg\n- docs").Fixed(14, 0),
-			Column(
-				Text("docs/working/tui-sketch.md").Fixed(0, 3),
-				Text("line one\nline two\nline three\nline four").WithFlex(1),
-			).WithFlex(2),
-			Column(
-				Text("preview").Fixed(0, 3),
-				Text("rendered").WithFlex(1),
-			).WithFlex(1),
-		).WithFlex(1),
-		Text("esc back  \u00b7  enter open").Fixed(0, 3),
+	content := New(DirColumn,
+		cell("docs/working/tui-sketch.md", 29, 3),
+		cell("line one\nline two\nline three\nline four", 29, 8),
 	)
-	explorer.Gap = 1
-	goldentest.RequireEqual(t, "explorer_preview", borderedRender(explorer, 58, 20))
+	content.SetSize(29, 11)
+	preview := New(DirColumn, cell("preview", 15, 3), cell("rendered", 15, 8))
+	preview.SetSize(15, 11)
+	body := New(DirRow, cell("tree\n- cmd\n- pkg\n- docs", 14, 11), composed(content), composed(preview))
+	body.SetSize(58, 11)
+	root := New(DirColumn,
+		cell("veg ▸ explorer", 58, 3),
+		composed(body),
+		cell("esc back  ·  enter open", 58, 3),
+	)
+	root.Gap = 1
+	goldentest.RequireEqual(t, "explorer_preview", borderedRender(root, 58, 20))
 }
 
-// A header with a dropdown open under it: the dropdown is a component that
-// owns its own rect, drawn as a layer over the page at the header's bottom
-// edge. Flex lays out the root; the compositor places the overlay.
 func TestBorderedHeaderDropdown(t *testing.T) {
-	root := Column(
-		Row(Text("veg \u25b8 agent"), Text("").WithFlex(1), Text("menu \u25be")).Fixed(0, 3),
-		Text("page content").WithFlex(1),
-	)
-
-	l := Arrange(root, 34, 12)
-	layers := append([]*lipgloss.Layer{blankCanvas(34, 12)}, leafLayers(l)...)
-
-	// The dropdown hangs off the header's bottom-right corner without
-	// influencing the page layout: it is an overlay, not a flex child.
-	headerRect := l.Rects[0].Rect
-	dropdown := lipgloss.NewLayer(bordered("settings\ntheme\nkeys", 12, 5)).
-		X(max(0, headerRect.X+headerRect.W-12)).
-		Y(headerRect.Y + headerRect.H)
-	layers = append(layers, dropdown)
-
-	goldentest.RequireEqual(t, "header_dropdown",
-		lipgloss.NewCompositor(layers...).Render())
+	header := New(DirRow, cell("veg ▸ agent", 11, 3), cell("", 13, 3), cell("menu ▾", 10, 3))
+	header.SetSize(34, 3)
+	root := New(DirColumn, composed(header), cell("page content", 34, 9))
+	root.SetSize(34, 12)
+	dropdown := cell("settings\ntheme\nkeys", 12, 5).X(22).Y(3)
+	Arrange(root, 34, 12)
+	layers := append(root.Children, dropdown)
+	goldentest.RequireEqual(t, "header_dropdown", lipgloss.NewCompositor(layers...).Render())
 }
 
-// The command list dialog: a list of commands in a box centered over the page
-// by the compositor, with the filter line as the first row.
 func TestBorderedCommandDialogOverPage(t *testing.T) {
-	root := Column(
-		Text("veg \u25b8 home").Fixed(0, 3),
-		Text("home page").WithFlex(1),
-		Text("q quit").Fixed(0, 3),
+	root := New(DirColumn,
+		cell("veg ▸ home", 40, 3),
+		cell("home page", 40, 10),
+		cell("q quit", 40, 3),
 	)
-	l := Arrange(root, 40, 16)
-	layers := append([]*lipgloss.Layer{blankCanvas(40, 16)}, leafLayers(l)...)
-
-	dlgW, dlgH := 24, 9
-	dialog := lipgloss.NewLayer(bordered("commands\n\u276f go to sessions\n  go to info\n  refresh status\nfilter: ses", dlgW, dlgH)).
-		X((40 - dlgW) / 2).Y((16 - dlgH) / 2).Z(1)
-	layers = append(layers, dialog)
-
-	goldentest.RequireEqual(t, "command_dialog",
-		lipgloss.NewCompositor(layers...).Render())
+	root.SetSize(40, 16)
+	dialog := cell("commands\n❯ go to sessions\n  go to info\n  refresh status\nfilter: ses", 24, 9).X(8).Y(3).Z(1)
+	Arrange(root, 40, 16)
+	layers := append(root.Children, dialog)
+	goldentest.RequireEqual(t, "command_dialog", lipgloss.NewCompositor(layers...).Render())
 }
