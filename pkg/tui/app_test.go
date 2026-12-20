@@ -6,6 +6,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/modules/agent"
 )
 
 // TestSmoke drives the whole composition headlessly: every registered route,
@@ -13,7 +14,7 @@ import (
 // first-navigation panic in the router made `veg tui` unusable and nothing in
 // the tree caught it.
 func TestSmoke(t *testing.T) {
-	app, err := newApp("")
+	app, err := newApp("", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,9 +37,9 @@ func TestSmoke(t *testing.T) {
 
 	for _, path := range []string{
 		"home", "info", "search/history", "search/mock",
-		"agent/sessions", "agent/list", "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat", "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/info",
+		"agent/list", "agent/list/chat",
 	} {
-		send(core.NavigateMsg{Path: path})
+		send(core.NavigateMsg{Path: path, Args: agent.PathChat(agent.SeedSessionIDs[0]).Args})
 		if got := app.ActivePage().Route(); got != path {
 			t.Errorf("path %q resolved to page %q", path, got)
 		}

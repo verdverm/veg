@@ -35,9 +35,9 @@ func keyOf(tb testing.TB, want string, k tea.Key) tea.KeyPressMsg {
 // openAt resolves the route, sizes the runtime, and runs Init plus its chain, so
 // the sessions table is loaded and the page is laid out. A picker over an
 // unloaded page would not be the state a user is in.
-func openAt(tb testing.TB, route string) *appTester {
+func openAt(tb testing.TB, route string, args map[string]string) *appTester {
 	tb.Helper()
-	app, err := newApp(route)
+	app, err := newApp(route, args)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			a := openAt(t, agent.RouteSessions)
+			a := openAt(t, agent.RouteList, nil)
 
 			// The table has to be loaded first: over an empty page the picker
 			// would be the only thing in frame and a stuck flow would look fine.
@@ -129,7 +129,7 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 			// The page gets its keys back: a stuck modal would still swallow them.
 			before := a.app.ActivePath()
 			a.send(t, keyOf(t, "i", tea.Key{Code: 'i', Text: "i"}))
-			if got := a.app.ActivePath(); got == before && got == agent.RouteSessions {
+			if got := a.app.ActivePath(); got == before && got == agent.RouteList {
 				t.Errorf("the page stopped responding after the picker closed (route %q)", got)
 			}
 		})
@@ -150,7 +150,7 @@ func dialogIDFor(name string) string {
 // Escalating: a dismissed picker must apply nothing, and reopening one has to
 // show the current list rather than a stale snapshot.
 func TestDismissedPickerAppliesNothing(t *testing.T) {
-	a := openAt(t, agent.RouteSessions)
+	a := openAt(t, agent.RouteList, nil)
 
 	a.send(t, keyOf(t, "a", tea.Key{Code: 'a', Text: "a"}))
 	if a.app.DialogID() != agent.DialogAgents {

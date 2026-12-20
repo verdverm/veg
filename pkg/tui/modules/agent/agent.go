@@ -1,10 +1,10 @@
-// Package agent is the mock agent module: a sessions table, a chat history, and
-// detail tabs, all behind a narrow Service interface that the tracer bullet
-// fills with fixtures and a later phase fills with a real adapter.
+// Package agent is the mock agent module: a sessions list and a chat history,
+// behind a narrow Service interface that the tracer bullet fills with fixtures
+// and a later phase fills with a real adapter.
 //
-// It owns the `agent` path prefix. Everything below the prefix — sessions, a
-// session id, and a view — is this module's own business; the runtime never
-// sees those segments.
+// It owns the `agent` path prefix. Everything below the prefix — the sessions
+// list and the chat page configured by destination args — is this module's own
+// business; the runtime never sees those segments.
 //
 // It is also the reference for what a module contributes: a path handler,
 // dialogs, commands, and help — registered once at composition time, with no
@@ -28,9 +28,18 @@ const Prefix = "agent"
 // RouteList is the session list path this module serves.
 const RouteList = Prefix + "/list"
 
-// PathChat and PathInfo build the concrete paths for one session.
-func PathChat(sid SessionID) string { return RouteList + "/" + string(sid) + "/chat" }
-func PathInfo(sid SessionID) string { return RouteList + "/" + string(sid) + "/info" }
+// ArgsSid is the destination argument naming a session. It is an argument, not
+// a path segment: chat is a concrete path, and the session it renders is
+// configuration the caller supplies.
+const ArgsSid = "sid"
+
+// ArgChat is the concrete chat path.
+const ArgChat = RouteList + "/chat"
+
+// PathChat builds the destination for one session's chat.
+func PathChat(sid SessionID) core.Destination {
+	return core.Destination{Path: ArgChat, Args: map[string]string{ArgsSid: string(sid)}}
+}
 
 // Dialog IDs contributed by this module.
 const (
@@ -66,8 +75,8 @@ func Module(svc Service) core.Module {
 	st := NewState(svc)
 
 	m := core.NewModule("agent", Prefix)
-	m.SetRoute(func(ctx core.PageCtx, rest []string, _ map[string]string) core.Page {
-		return handle(ctx, st, rest)
+	m.SetRoute(func(ctx core.PageCtx, rest []string, args map[string]string) core.Page {
+		return handle(ctx, st, rest, args)
 	})
 
 	// The picker handlers below are the Select callbacks of their dialogs, and
@@ -109,28 +118,24 @@ func Module(svc Service) core.Module {
 }
 
 // handle resolves the path below the `agent` prefix. The rest is the module's
-// own vocabulary: ["list"], or ["list", sid, "chat"|"info"]. Anything else is
-// not served, and the runtime shows the not-found page.
-func handle(ctx core.PageCtx, st *State, rest []string) core.Page {
+// own vocabulary: ["list"] is the sessions table and ["list", "chat"] is the
+// chat page, with the session it renders arriving as the ArgsSid destination
+// argument. Anything else is not served, and the runtime shows the not-found
+// page.
+func handle(ctx core.PageCtx, st *State, rest []string, args map[string]string) core.Page {
 	if len(rest) == 0 || rest[0] != "list" {
 		return nil
 	}
-	switch len(rest) {
-	case 1:
-		// return newListPage(ctx, st)
-	case 3:
-		sid := SessionID(rest[1])
-		switch rest[2] {
-		case "chat":
-			return newChatPage(ctx, st, sid)
-		case "info":
-			return newInfoPage(ctx, st, sid)
-		}
+	switch {
+	case len(rest) == 1:
+		return newListPage(ctx, st)
+	case len(rest) == 2 && rest[1] == "chat":
+		return newChatPage(ctx, st, SessionID(args[ArgsSid]))
 	}
 	return nil
 }
 
-// renderChatHistory is shared by the chat and info pages.
+// renderChatHistory is shared by the chat page.
 func renderChatHistory(t core.Theme, width int, msgs []Message) string {
 	lines := make([]string, 0, len(msgs)*2)
 	for _, msg := range msgs {

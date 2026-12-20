@@ -60,7 +60,7 @@ func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
 	}
 }
 
-func (p *chatPage) Route() string { return PathChat(p.sid) }
+func (p *chatPage) Route() string { return ArgChat }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 
@@ -86,7 +86,7 @@ type chatLoadedMsg struct {
 }
 
 func (p *chatPage) KeyBindings() []key.Binding {
-	return []key.Binding{keyBack, keyInfo, keyAgents, keyModels, keyEnvs, keySendDraft}
+	return []key.Binding{keyBack, keyAgents, keyModels, keyEnvs, keySendDraft}
 }
 
 // HasFocusedEditor makes the textarea the owner of the keyboard: the runtime will
@@ -125,16 +125,13 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return p, nil
 
 	case tea.KeyPressMsg:
-		// While the draft owns the keyboard, a plain letter is text. keyInfo is
-		// "i", so matching it first made typing the letter i navigate to the info
-		// page — the draft lost that character and everything typed after it.
-		// esc and alt+enter are not characters the editor consumes, so they
-		// stay commands in both states.
+		// While the draft owns the keyboard, a plain letter is text: an earlier
+		// version matched the letter keys before the textarea, and the draft lost
+		// that character and everything typed after it. esc and alt+enter are not
+		// characters the editor consumes, so they stay commands in both states.
 		switch {
 		case key.Matches(msg, keyBack):
-			// return p, core.GoTo(RouteSessions, nil)
-		case key.Matches(msg, keyInfo) && !p.textarea.Focused():
-			return p, core.GoTo(PathInfo(p.sid), nil)
+			return p, core.GoToDest(core.Destination{Path: RouteList})
 		case key.Matches(msg, keySendDraft):
 			if p.draft == "" {
 				p.notice = "draft is empty (submit is a mock)"
@@ -201,7 +198,7 @@ func (p *chatPage) Layers() []*lipgloss.Layer {
 }
 
 func (p *chatPage) renderInput() string {
-	hint := "alt+enter submit (mock) · esc back · i info"
+	hint := "alt+enter submit (mock) · esc back"
 	if p.notice != "" {
 		hint = p.notice
 	}

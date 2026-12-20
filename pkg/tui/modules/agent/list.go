@@ -1,0 +1,206 @@
+package agent
+
+import (
+	"fmt"
+	"strconv"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/verdverm/veg/pkg/tui/components/flex"
+	"github.com/verdverm/veg/pkg/tui/components/table"
+	"github.com/verdverm/veg/pkg/tui/core"
+)
+
+// Layer IDs for the list page.
+const (
+	layerListTable = "page.agent.list.table"
+	layerListHint  = "page.agent.list.hint"
+)
+
+// listColumns mirrors the sessions list in pkg/agent/cmd/tui/views/list.go.
+var listColumns = []table.Column{
+	{Title: "Pos"},
+	{Title: "Title"},
+	{Title: "Turns:Events"},
+	{Title: "Last Update"},
+	{Title: "ID"},
+}
+
+// listPage is the session list, rendered with the generic table component. The
+// page is the view; there is no separate sessions page.
+type listPage struct {
+	theme core.Theme
+	state *State
+
+	table   *table.Model
+	loadErr error
+	notice  string
+
+	width, height int
+
+	// rects come from the page's flex column: the table flexes, the hint is one
+	// row. The table component is sized from them.
+	tableRect, hintRect flex.Rect
+}
+
+func newListPage(ctx core.PageCtx, st *State) core.Page {
+	return &listPage{
+		theme: ctx.Theme,
+		state: st,
+		table: table.New(listColumns, nil, ctx.Theme),
+	}
+}
+
+func (p *listPage) Route() string { return RouteList }
+func (p *listPage) Title() string { return "sessions" }
+func (p *listPage) Init() tea.Cmd { return p.load() }
+
+// SetTheme implements core.ThemeReceiver. The table rebuilds its snapshot from
+// the theme, the hint is derived in View.
+func (p *listPage) SetTheme(t core.Theme) {
+	p.theme = t
+	p.table.SetTheme(t)
+	p.relayout()
+}
+
+// load fetches the mock session rows as a command, never in the factory.
+func (p *listPage) load() tea.Cmd {
+	return func() tea.Msg {
+		sessions, err := p.state.Service().ListSessions()
+		return listLoadedMsg{sessions: sessions, err: err}
+	}
+}
+
+type listLoadedMsg struct {
+	sessions []SessionSummary
+	err      error
+}
+
+type listDeletedMsg struct{ deleted SessionID }
+
+type listErrMsg struct{ err error }
+
+func (p *listPage) KeyBindings() []key.Binding {
+	return append(p.table.KeyBindings(), keyEnter, keyRefresh, keyDelete)
+}
+
+func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		p.width = msg.Width
+		p.height = msg.Height
+		p.relayout()
+		return p, nil
+
+	case listLoadedMsg:
+		p.loadErr = msg.err
+		if msg.err == nil {
+			p.table.SetRows(sessionRows(msg.sessions))
+		}
+		p.relayout()
+		return p, nil
+
+	case listDeletedMsg:
+		p.notice = "deleted " + string(msg.deleted)
+		return p, p.load()
+
+	case listErrMsg:
+		p.loadErr = msg.err
+		p.relayout()
+		return p, nil
+
+	case tea.KeyPressMsg:
+		p.table.Update(msg)
+		switch {
+		case key.Matches(msg, keyEnter):
+			return p, p.openChat()
+		case key.Matches(msg, keyRefresh):
+			return p, p.load()
+		case key.Matches(msg, keyDelete):
+			return p, p.deleteCurrent()
+		}
+		return p, nil
+	}
+	return p, nil
+}
+
+// sessionRows builds the table's string cells, mirroring the old TUI's list:
+// zero-based position, turns:events, and the session id last.
+func sessionRows(sessions []SessionSummary) [][]string {
+	rows := make([][]string, 0, len(sessions))
+	for i, s := range sessions {
+		rows = append(rows, []string{
+			strconv.Itoa(i), s.Title,
+			fmt.Sprintf("%d:%d", s.Turns, s.Events),
+			s.UpdatedAt, string(s.ID),
+		})
+	}
+	return rows
+}
+
+// selectedID is the id of the row under the cursor, read from the same row the
+// table rendered, so the pointer mapping and the keyboard agree.
+func (p *listPage) selectedID() (SessionID, bool) {
+	row, ok := p.table.Selected()
+	if !ok || len(row) == 0 {
+		return "", false
+	}
+	return SessionID(row[len(row)-1]), true
+}
+
+func (p *listPage) openChat() tea.Cmd {
+	sid, ok := p.selectedID()
+	if !ok {
+		p.notice = "no session selected"
+		p.relayout()
+		return nil
+	}
+	return core.GoToDest(PathChat(sid))
+}
+
+func (p *listPage) deleteCurrent() tea.Cmd {
+	sid, ok := p.selectedID()
+	if !ok {
+		p.notice = "no session selected"
+		p.relayout()
+		return nil
+	}
+	return func() tea.Msg {
+		if err := p.state.Service().DeleteSession(sid); err != nil {
+			return listErrMsg{err: err}
+		}
+		return listDeletedMsg{deleted: sid}
+	}
+}
+
+func (p *listPage) relayout() {
+	l := flex.Arrange(flex.Column(
+		flex.Text("table").WithFlex(1),
+		flex.Text("hint").Fixed(0, 1),
+	), p.width, p.height)
+	p.tableRect, p.hintRect = l.Rects[0].Rect, l.Rects[1].Rect
+
+	p.table.SetSize(p.tableRect.W, p.tableRect.H)
+}
+
+func (p *listPage) Layers() []*lipgloss.Layer {
+	return []*lipgloss.Layer{
+		lipgloss.NewLayer(p.table.View()).ID(layerListTable).
+			X(p.tableRect.X).Y(p.tableRect.Y),
+	}
+}
+
+func (p *listPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
+	if id != layerListTable {
+		return nil
+	}
+	return p.table.HandleMouse(msg, relX, relY)
+}
+
+// View is side-effect free: relayout belongs to Update, and the runtime renders
+// this page through Layers().
+func (p *listPage) View() tea.View {
+	return tea.NewView(p.table.View())
+}

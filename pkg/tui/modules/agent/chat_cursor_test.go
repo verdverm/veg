@@ -8,9 +8,9 @@ package agent
 //     asserted: an accidental SetVirtualCursor(false) would produce a hardware
 //     cursor at an offset that ignores renderInput's border and padding.
 //
-//  2. Editor ownership of keys. keyInfo is "i", and matching it before the
-//     textarea meant typing the letter i navigated to the info page: the draft
-//     lost that character and everything typed after it.
+//  2. Editor ownership of keys. "i" was matched as a page key before the
+//     textarea, so typing the letter i left the draft: it lost that character
+//     and everything typed after it.
 
 import (
 	"strings"
@@ -50,7 +50,7 @@ func typeIntoFocused(tb testing.TB, p *chatPage, s string) {
 func TestFocusedDraftKeepsEveryCharacter(t *testing.T) {
 	for _, want := range []string{
 		"hi there",
-		"fix the i in info",
+		"fix the i key leak",
 		"escape a model then e",
 	} {
 		p := chatAt(t)
@@ -99,16 +99,14 @@ func TestAltEnterCapturesTheFocusedDraft(t *testing.T) {
 	}
 }
 
-// With no draft focused, i is a page key again.
-func TestInfoKeyStillNavigatesWithNoDraft(t *testing.T) {
+// With no draft focused, page letter keys are live again: the chat page claims
+// only esc and alt+enter, and the pickers a, m, e open through the module.
+func TestPageKeysRecoverWithNoDraft(t *testing.T) {
 	p := chatAt(t)
 
-	_, cmd := p.Update(tea.KeyPressMsg{Code: 'i', Text: "i"})
-	if cmd == nil {
-		t.Fatal("i did nothing with the draft blurred")
-	}
-	if _, ok := cmd().(core.NavigateMsg); !ok {
-		t.Errorf("i produced %T, want core.NavigateMsg", cmd())
+	_, cmd := p.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
+	if cmd != nil {
+		t.Errorf("a produced %v; the module dialog keys are not page bindings", cmd)
 	}
 }
 

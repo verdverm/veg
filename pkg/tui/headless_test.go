@@ -22,6 +22,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/core"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
+	"github.com/verdverm/veg/pkg/tui/modules/agent"
 	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
@@ -113,10 +114,10 @@ func runProgram(tb testing.TB, app *runtime.Runtime, msgs ...tea.Msg) (*runtime.
 	}
 }
 
-// A param route is spelled out in full both by the CLI and by the sessions
-// page, so this uses the same path shape they produce.
+// A concrete route plus destination args, the same shape the CLI and the list
+// page produce.
 func TestHeadlessNavigationWorkflow(t *testing.T) {
-	app, err := newApp("home")
+	app, err := newApp("home", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,35 +127,35 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 	// this page always renders: asserting on it proves the navigation reached a
 	// real page rather than the not-found fallback.
 	final, out := runProgram(t, app,
-		core.NavigateMsg{Path: "agent/sessions"},
-		core.NavigateMsg{Path: "agent/sessions/mock-1/chat"},
+		core.NavigateMsg{Path: agent.RouteList},
+		core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-1").Args},
 	)
 
-	if got := final.ActivePath(); got != "agent/sessions/mock-1/chat" {
-		t.Errorf("path = %q, want agent/sessions/mock-1/chat", got)
+	if got := final.ActivePath(); got != agent.ArgChat {
+		t.Errorf("path = %q, want %q", got, agent.ArgChat)
 	}
 	if !strings.Contains(goldentest.Normalize(out), "alt+enter submit") {
 		t.Error("chat input absent from the rendered frame")
 	}
 }
 
-// Retention across a real sequence of navigations: each destination resolves and
-// the two params of the same pattern must not share a page.
+// Retention across a real sequence of navigations: each destination resolves
+// and two different sessions must not share a page instance.
 func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
-	app, err := newApp("home")
+	app, err := newApp("home", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	one, _ := runProgram(t, app, core.NavigateMsg{Path: "agent/sessions/mock-1/chat"})
-	if got := one.ActivePath(); got != "agent/sessions/mock-1/chat" {
-		t.Fatalf("path = %q, want agent/sessions/mock-1/chat", got)
+	one, _ := runProgram(t, app, core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-1").Args})
+	if got := one.ActivePath(); got != agent.ArgChat {
+		t.Fatalf("path = %q, want %q", got, agent.ArgChat)
 	}
 	first := one.ActivePage()
 
-	two, _ := runProgram(t, one, core.NavigateMsg{Path: "agent/sessions/mock-2/chat"})
-	if got := two.ActivePath(); got != "agent/sessions/mock-2/chat" {
-		t.Fatalf("path = %q, want agent/sessions/mock-2/chat", got)
+	two, _ := runProgram(t, one, core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-2").Args})
+	if got := two.ActivePath(); got != agent.ArgChat {
+		t.Fatalf("path = %q, want %q", got, agent.ArgChat)
 	}
 	if first == two.ActivePage() {
 		t.Error("two session ids share one page instance: drafts would leak between them")
@@ -164,7 +165,7 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 // The command list opens and filters through the loop, and esc leaves the runtime
 // clean with the page still reachable.
 func TestHeadlessDialogWorkflow(t *testing.T) {
-	app, err := newApp("home")
+	app, err := newApp("home", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,13 +208,13 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 		minBody  int // first layer is the viewport, sized from the page area
 		maxTotal int // ceiling: the window height
 	}{
-		{path: "agent/sessions", minBody: 5, maxTotal: windowH},
-		{path: "agent/sessions/mock-1/chat", minBody: 5, maxTotal: windowH},
+		{path: "agent/list", minBody: 5, maxTotal: windowH},
+		{path: "agent/list/chat", minBody: 5, maxTotal: windowH},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.path, func(t *testing.T) {
-			app, err := newApp(tc.path)
+			app, err := newApp(tc.path, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

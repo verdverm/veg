@@ -24,10 +24,15 @@ func (m NavigateMsg) Destination() Destination {
 	return Destination{Path: m.Path, Args: m.Args}
 }
 
-// GoTo wraps a NavigateMsg in a command so a page or dialog can navigate by
-// returning a Cmd from Update.
+// GoTo is the path-only form of GoToDest: no arguments.
 func GoTo(path string, args map[string]string) tea.Cmd {
-	return func() tea.Msg { return NavigateMsg{Path: path, Args: args} }
+	return GoToDest(Destination{Path: path, Args: args})
+}
+
+// GoToDest wraps a Destination in a command so a page or dialog can navigate by
+// returning a Cmd from Update.
+func GoToDest(dest Destination) tea.Cmd {
+	return func() tea.Msg { return NavigateMsg{Path: dest.Path, Args: dest.Args} }
 }
 
 // NotFoundPrefix is the prefix of the page shown for a path nothing serves.

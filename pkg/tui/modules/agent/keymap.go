@@ -53,20 +53,8 @@ var (
 		key.WithKeys("e"),
 		key.WithHelp("e", "environ"),
 	)
-	keyInfo = key.NewBinding(
-		key.WithKeys("i"),
-		key.WithHelp("i", "info"),
-	)
 	keyBack = key.NewBinding(
 		key.WithKeys("esc"),
 		key.WithHelp("esc", "back"),
-	)
-	keyNextTab = key.NewBinding(
-		key.WithKeys("right", "l"),
-		key.WithHelp("→/l", "next tab"),
-	)
-	keyPrevTab = key.NewBinding(
-		key.WithKeys("left", "h"),
-		key.WithHelp("←/h", "previous tab"),
 	)
 )

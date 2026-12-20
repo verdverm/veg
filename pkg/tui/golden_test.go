@@ -9,7 +9,7 @@ package tui
 // and goldentest.Normalize strips styling and trailing whitespace.
 //
 // Each path is passed as the initial route, which is the same resolution a CLI
-// argument takes: `veg tui agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat`.
+// argument takes; a page configured by args is opened through destination args.
 //
 // Update with: go test ./pkg/tui -run TestPageGoldens -update
 
@@ -22,10 +22,12 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/internal/cmdtest"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
+	"github.com/verdverm/veg/pkg/tui/modules/agent"
 	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
-// goldenRoutes covers one entry per registered pattern, params included.
+// goldenRoutes covers one entry per registered path, args not included: args
+// configure a page and are not part of its identity.
 var goldenRoutes = []struct {
 	name string
 	path string
@@ -34,10 +36,8 @@ var goldenRoutes = []struct {
 	{name: "info", path: "info"},
 	{name: "search_history", path: "search/history"},
 	{name: "search_query", path: "search/mock"},
-	{name: "agent_sessions", path: "agent/sessions"},
 	{name: "agent_list", path: "agent/list"},
-	{name: "agent_chat", path: "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat"},
-	{name: "agent_info", path: "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/info"},
+	{name: "agent_chat", path: "agent/list/chat"},
 	{name: "notfound", path: "bogus/route"},
 }
 
@@ -57,22 +57,20 @@ var goldenContains = map[string][]string{
 	"info":           {"tracer bullet"},
 	"search_history": {"recent routes"},
 	"search_query":   {"mock"},
-	"agent_sessions": {"7f3a1c92", "03:04"},
 	"agent_list":     {"7f3a1c92", "03:04"},
 	"agent_chat":     {"port the tracer bullet", "reading the tracer bullet plan"},
-	"agent_info":     {"7f3a1c92", "port the tracer bullet"},
 	"notfound":       {"no route matches", "bogus"},
 }
 
 // settle runs Init and drains the resulting command chain, so a golden captures
 // a page in the state a user actually sees. Pages load their data from Init as a
-// command — sessionsPage.Init returns the same reload command the refresh key
-// binds — so skipping it renders an empty table and freezes that as the
-// expected output. RequestBackgroundColor is a pure command: it returns a msg and
+// command — the list page's load command doubles as the refresh key's — so
+// skipping it renders an empty table and freezes that as the expected output.
+// RequestBackgroundColor is a pure command: it returns a msg and
 // performs no I/O, which is what keeps this a pure-model test.
 //
-// cmdtest is what makes this honest: Init returns a tea.Batch, and a BatchMsg
-// handed to Update matches nothing and is dropped.
+// cmdtest is what makes this deterministic: Init returns a tea.Batch, and a
+// BatchMsg handed to Update matches nothing and is dropped.
 func settle(tb testing.TB, app *runtime.Runtime) {
 	tb.Helper()
 	cmdtest.InitRun(tb, app)
@@ -83,7 +81,7 @@ func TestPageGoldens(t *testing.T) {
 		for _, size := range goldenSizes {
 			name := route.name + "_" + strconv.Itoa(size.w) + "x" + strconv.Itoa(size.h)
 			t.Run(name, func(t *testing.T) {
-				app, err := newApp(route.path)
+				app, err := newApp(route.path, agent.PathChat(agent.SeedSessionIDs[0]).Args)
 				if err != nil {
 					t.Fatal(err)
 				}

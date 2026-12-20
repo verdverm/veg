@@ -19,8 +19,8 @@ type Module interface {
 }
 
 // RouteFunc turns the path below a module's prefix into a page. rest is the
-// path with the prefix stripped, so "agent/sessions/mock-1/chat" arrives at the
-// agent module as ["sessions", "mock-1", "chat"]. args are the destination's
+// path with the prefix stripped, so "agent/list/chat" arrives at the
+// agent module as ["list", "chat"]. args are the destination's
 // arguments, copied before they are handed over. Returning nil means the module
 // does not serve that path, and the runtime shows the not-found page.
 type RouteFunc func(ctx PageCtx, rest []string, args map[string]string) Page

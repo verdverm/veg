@@ -7,9 +7,10 @@ import (
 	"github.com/verdverm/veg/pkg/tui/runtime"
 )
 
-func newApp(initialPath string) (*runtime.Runtime, error) {
+func newApp(initialPath string, initialArgs map[string]string) (*runtime.Runtime, error) {
 	return runtime.NewRuntime(runtime.Options{
 		InitialPath: initialPath,
+		InitialArgs: initialArgs,
 		Modules:     compose(),
 	})
 }

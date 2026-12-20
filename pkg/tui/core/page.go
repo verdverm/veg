@@ -12,7 +12,7 @@ import (
 // opt into rendering and input concerns instead of inheriting a fat interface.
 type Page interface {
 	tea.Model
-	Route() string // registered pattern, e.g. "agent/sessions/:sid/chat"
+	Route() string // concrete path, e.g. "agent/chat"
 	Title() string
 }
 
