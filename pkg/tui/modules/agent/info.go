@@ -96,7 +96,7 @@ func (p *infoPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		switch {
 		case key.Matches(msg, keyBack):
-			return p, core.GoTo(RouteSessions, nil)
+			// return p, core.GoTo(RouteSessions, nil)
 		case key.Matches(msg, keyNextTab):
 			p.tab = min(len(infoTabs)-1, p.tab+1)
 			p.relayout()

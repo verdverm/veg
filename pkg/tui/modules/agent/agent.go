@@ -117,7 +117,7 @@ func handle(ctx core.PageCtx, st *State, rest []string) core.Page {
 	}
 	switch len(rest) {
 	case 1:
-		return newListPage(ctx, st)
+		// return newListPage(ctx, st)
 	case 3:
 		sid := SessionID(rest[1])
 		switch rest[2] {

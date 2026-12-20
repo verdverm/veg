@@ -132,7 +132,7 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// stay commands in both states.
 		switch {
 		case key.Matches(msg, keyBack):
-			return p, core.GoTo(RouteSessions, nil)
+			// return p, core.GoTo(RouteSessions, nil)
 		case key.Matches(msg, keyInfo) && !p.textarea.Focused():
 			return p, core.GoTo(PathInfo(p.sid), nil)
 		case key.Matches(msg, keySendDraft):
