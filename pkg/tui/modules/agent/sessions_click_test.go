@@ -147,7 +147,7 @@ func TestHeaderRowsMatchTheRenderedTable(t *testing.T) {
 	if got := lines[0]; !strings.Contains(got, "┌") {
 		t.Errorf("first rendered row is %q, want the top border the mapping assumes", got)
 	}
-	if got := lines[headRows]; !strings.Contains(got, "mock-1") {
+	if got := lines[headRows]; !strings.Contains(got, string(SeedSessionIDs[0])[:8]) {
 		t.Errorf("row %d is %q, want the first data row the mapping assumes", headRows, got)
 	}
 }

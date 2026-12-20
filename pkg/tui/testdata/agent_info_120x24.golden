@@ -1,9 +1,9 @@
 summarymessagesstateusage
-  id mock-1
+  id 7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41
   title port the tracer bullet
-  agent coding_assist
-  model glm-5.3
-  environ debian13
+  agent coding
+  model ds4f
+  environ agent
   messages 6
   updated 03:04
   cost $0.0421

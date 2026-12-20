@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strconv"
 
 	"charm.land/bubbles/v2/key"
@@ -12,25 +13,22 @@ import (
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
-// Layer IDs for the agent list page.
+// Layer IDs for the list page.
 const (
-	layerAgentListTable = "page.agent.list.table"
-	layerAgentListHint  = "page.agent.list.hint"
+	layerListTable = "page.agent.list.table"
+	layerListHint  = "page.agent.list.hint"
 )
 
-// agentColumns is the agent list table's column set. Sub-agent counts are part
-// of an agent's composition rather than a list column, so they are left out: at
-// narrow widths the description earns the space more than a second count.
-var agentColumns = []table.Column{
-	{Title: "Agent"},
-	{Title: "Model"},
-	{Title: "Environ"},
-	{Title: "Tools"},
-	{Title: "Description"},
+// listColumns mirrors the sessions list in pkg/agent/cmd/tui/views/list.go.
+var listColumns = []table.Column{
+	{Title: "Pos"},
+	{Title: "Title"},
+	{Title: "Turns:Events"},
+	{Title: "Last Update"},
+	{Title: "ID"},
 }
 
-// listPage is the agent list: a generic table over the module's Service, with a
-// hint line under it. Loading happens in Init as a command, never in the factory.
+// listPage is the session list, rendered with the generic table component.
 type listPage struct {
 	theme core.Theme
 	state *State
@@ -46,43 +44,38 @@ type listPage struct {
 }
 
 func newListPage(ctx core.PageCtx, st *State) core.Page {
-	p := &listPage{
+	return &listPage{
 		theme: ctx.Theme,
 		state: st,
+		table: table.New(listColumns, nil, ctx.Theme),
 	}
-	p.table = table.New(agentColumns, nil, ctx.Theme)
-	return p
 }
 
 func (p *listPage) Route() string { return RouteList }
-func (p *listPage) Title() string { return "agents" }
-func (p *listPage) Init() tea.Cmd { return p.reload() }
+func (p *listPage) Title() string { return "sessions" }
+func (p *listPage) Init() tea.Cmd { return p.load() }
 
-// SetTheme implements core.ThemeReceiver. The table renders into a snapshot, so
-// the new theme has to be pushed into it rather than only stored here.
 func (p *listPage) SetTheme(t core.Theme) {
 	p.theme = t
 	p.table.SetTheme(t)
 	p.relayout()
 }
 
-// reload is a command, so the async load path is the one exercised.
-func (p *listPage) reload() tea.Cmd {
+// load fetches the mock session rows as a command, never in the factory.
+func (p *listPage) load() tea.Cmd {
 	return func() tea.Msg {
-		agents, err := p.state.Service().ListAgents()
-		return agentsLoadedMsg{agents: agents, err: err}
+		sessions, err := p.state.Service().ListSessions()
+		return listLoadedMsg{sessions: sessions, err: err}
 	}
 }
 
-type agentsLoadedMsg struct {
-	agents []AgentSummary
-	err    error
+type listLoadedMsg struct {
+	sessions []SessionSummary
+	err      error
 }
 
-// KeyBindings declares the table's navigation keys plus nothing else: the list
-// is read-only in this phase.
 func (p *listPage) KeyBindings() []key.Binding {
-	return append(p.table.KeyBindings(), keyRefresh)
+	return p.table.KeyBindings()
 }
 
 func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -93,31 +86,26 @@ func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.relayout()
 		return p, nil
 
-	case agentsLoadedMsg:
+	case listLoadedMsg:
 		p.loadErr = msg.err
 		if msg.err == nil {
-			p.table.SetRows(agentRows(msg.agents))
+			p.table.SetRows(sessionRows(msg.sessions))
 		}
 		p.relayout()
 		return p, nil
 
 	case tea.KeyPressMsg:
-		if key.Matches(msg, keyRefresh) {
-			return p, p.reload()
-		}
 		p.table.Update(msg)
 		return p, nil
 	}
 	return p, nil
 }
 
-// agentRows converts the service rows into the table's string cells.
-func agentRows(agents []AgentSummary) [][]string {
-	rows := make([][]string, 0, len(agents))
-	for _, a := range agents {
+func sessionRows(sessions []SessionSummary) [][]string {
+	rows := make([][]string, 0, len(sessions))
+	for i, s := range sessions {
 		rows = append(rows, []string{
-			a.Name, a.Model, a.Environ,
-			strconv.Itoa(a.Tools), a.Description,
+			strconv.Itoa(i), s.Title, fmt.Sprintf("%d:%d", s.Turns, s.Events), s.UpdatedAt, string(s.ID),
 		})
 	}
 	return rows
@@ -137,28 +125,20 @@ func (p *listPage) hintLine() string {
 	if p.loadErr != nil {
 		return p.theme.Err().Render(p.loadErr.Error())
 	}
-	if p.table.Rows() == 0 {
-		return p.theme.Dim().Render("no agents · r refreshes from the mock store")
-	}
-	return p.theme.Dim().Render("j/k move · g/G first/last · r refresh")
-}
-
-// HelpSections documents the table's keys alongside the module's own sections.
-func (p *listPage) HelpSections() []core.HelpSection {
-	return []core.HelpSection{core.BindingsSection("Agent list", p.KeyBindings()...)}
+	return p.theme.Dim().Render("j/k move · g/G first/last")
 }
 
 func (p *listPage) Layers() []*lipgloss.Layer {
 	return []*lipgloss.Layer{
-		lipgloss.NewLayer(p.table.View()).ID(layerAgentListTable).
+		lipgloss.NewLayer(p.table.View()).ID(layerListTable).
 			X(p.tableRect.X).Y(p.tableRect.Y),
-		lipgloss.NewLayer(p.hintLine()).ID(layerAgentListHint).
+		lipgloss.NewLayer(p.hintLine()).ID(layerListHint).
 			X(p.hintRect.X).Y(p.hintRect.Y),
 	}
 }
 
 func (p *listPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.Cmd {
-	if id != layerAgentListTable {
+	if id != layerListTable {
 		return nil
 	}
 	return p.table.HandleMouse(msg, relX, relY)

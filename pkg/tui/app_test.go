@@ -36,7 +36,7 @@ func TestSmoke(t *testing.T) {
 
 	for _, path := range []string{
 		"home", "info", "search/history", "search/mock",
-		"agent/sessions", "agent/list", "agent/sessions/mock-1/chat", "agent/sessions/mock-1/info",
+		"agent/sessions", "agent/list", "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat", "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/info",
 	} {
 		send(core.NavigateMsg{Path: path})
 		if got := app.ActivePage().Route(); got != path {

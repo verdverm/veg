@@ -1,17 +1,10 @@
-┌────────────────────┬────────────────────┬───────────────────┬───────────────────┬────────────────────────────────────┐
-│Agent               │Model               │Environ            │Tools              │Description                         │
-├────────────────────┼────────────────────┼───────────────────┼───────────────────┼────────────────────────────────────┤
-│coding_assist       │glm-5.3             │debian13           │8                  │writes and edits code in the project│
-│doc_writer          │claude-opus-4-5     │go127              │3                  │keeps markdown in sync with code    │
-│migrator            │claude-opus-4-5     │node24             │4                  │applies mechanical code migrations  │
-│planner             │claude-opus-4-5     │node24             │2                  │breaks work into steps              │
-│release_bot         │glm-5.3             │node24             │5                  │cuts versions and writes notes      │
-│researcher          │gpt-5.2             │debian13           │4                  │searches docs and summarizes        │
-│reviewer            │gpt-5.2             │go127              │3                  │reads diffs and reports findings    │
-│reviewer_senior     │gpt-5.2             │go127              │3                  │second-pass review for risky changes│
-│tester              │gpt-5.2             │debian13           │6                  │writes and runs tests               │
-│triager             │glm-5.3             │go127              │2                  │sorts issues into buckets           │
-└────────────────────┴────────────────────┴───────────────────┴───────────────────┴────────────────────────────────────┘
+┌───────────────────┬──────────────────────┬───────────────────┬──────────────────┬────────────────────────────────────┐
+│Pos                │Title                 │Turns:Events       │Last Update       │ID                                  │
+├───────────────────┼──────────────────────┼───────────────────┼──────────────────┼────────────────────────────────────┤
+│0                  │port the tracer bullet│2:41               │03:04             │7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41│
+│1                  │review stream merge   │1:22               │02:41             │c41d9e07-2a63-4f18-8b25-6d0e7c9a5b12│
+│2                  │plan the search module│1:9                │01:12             │1d8b6f45-9c30-4a72-b5e4-0f2a3c6d8e97│
+└───────────────────┴──────────────────────┴───────────────────┴──────────────────┴────────────────────────────────────┘
 
 
 
@@ -21,4 +14,11 @@
 
 
 
-j/k move · g/G first/last · r refresh
+
+
+
+
+
+
+
+j/k move · g/G first/last

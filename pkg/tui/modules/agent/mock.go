@@ -2,6 +2,14 @@ package agent
 
 import "sort"
 
+// SeedSessionIDs are the fixture session ids in the order the store returns
+// them, so tests can build routes without hardcoding a uuid.
+var SeedSessionIDs = []SessionID{
+	"7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41",
+	"c41d9e07-2a63-4f18-8b25-6d0e7c9a5b12",
+	"1d8b6f45-9c30-4a72-b5e4-0f2a3c6d8e97",
+}
+
 // MockStore is the tracer bullet's Service implementation: a fixed fixture set
 // behind a mutable-in-memory map, so delete and refresh are real state changes
 // with no database.
@@ -14,7 +22,8 @@ type MockStore struct {
 	environs []string
 }
 
-// NewMockStore builds the fixture set.
+// The names below are the ones this repo configures: agents, models, and
+// environs from .veg/*.cue, so the pickers and the list look like the real TUI.
 func NewMockStore() *MockStore {
 	s := &MockStore{sessions: make(map[SessionID]SessionSnapshot)}
 
@@ -23,9 +32,9 @@ func NewMockStore() *MockStore {
 		s.sessions[seed.Summary.ID] = seed
 	}
 
-	s.agents = []string{"coding_assist", "reviewer", "planner"}
-	s.models = []string{"glm-5.3", "gpt-5.2", "claude-opus-4-5"}
-	s.environs = []string{"debian13", "go127", "node24"}
+	s.agents = []string{"coding", "veggie", "rawdog", "fetch", "hack"}
+	s.models = []string{"ds4f", "qwen", "glm", "glm-5.3-flash", "kimi", "primary"}
+	s.environs = []string{"agent"}
 	return s
 }
 
@@ -37,40 +46,6 @@ func (s *MockStore) ListSessions() ([]SessionSummary, error) {
 		}
 	}
 	return out, nil
-}
-
-// ListAgents returns the mock agent fixture rows.
-func (s *MockStore) ListAgents() ([]AgentSummary, error) {
-	rows := seedAgents()
-	sort.Slice(rows, func(i, j int) bool { return rows[i].Name < rows[j].Name })
-	return rows, nil
-}
-
-// seedAgents is the agent list fixture: the same names as the selection
-// dialogs, with the config fields a real adapter would report.
-func seedAgents() []AgentSummary {
-	return []AgentSummary{
-		{Name: "coding_assist", Model: "glm-5.3", Environ: "debian13", Tools: 8, SubAgents: 0,
-			Description: "writes and edits code in the project"},
-		{Name: "reviewer", Model: "gpt-5.2", Environ: "go127", Tools: 3, SubAgents: 1,
-			Description: "reads diffs and reports findings"},
-		{Name: "planner", Model: "claude-opus-4-5", Environ: "node24", Tools: 2, SubAgents: 1,
-			Description: "breaks work into steps"},
-		{Name: "researcher", Model: "gpt-5.2", Environ: "debian13", Tools: 4, SubAgents: 0,
-			Description: "searches docs and summarizes"},
-		{Name: "release_bot", Model: "glm-5.3", Environ: "node24", Tools: 5, SubAgents: 1,
-			Description: "cuts versions and writes notes"},
-		{Name: "doc_writer", Model: "claude-opus-4-5", Environ: "go127", Tools: 3, SubAgents: 0,
-			Description: "keeps markdown in sync with code"},
-		{Name: "tester", Model: "gpt-5.2", Environ: "debian13", Tools: 6, SubAgents: 0,
-			Description: "writes and runs tests"},
-		{Name: "triager", Model: "glm-5.3", Environ: "go127", Tools: 2, SubAgents: 0,
-			Description: "sorts issues into buckets"},
-		{Name: "migrator", Model: "claude-opus-4-5", Environ: "node24", Tools: 4, SubAgents: 0,
-			Description: "applies mechanical code migrations"},
-		{Name: "reviewer_senior", Model: "gpt-5.2", Environ: "go127", Tools: 3, SubAgents: 2,
-			Description: "second-pass review for risky changes"},
-	}
 }
 
 func (s *MockStore) GetSession(id SessionID) (SessionSnapshot, error) {
@@ -110,16 +85,18 @@ func sortedCopy(in []string) []string {
 	return out
 }
 
-// seedSessions is the lorem fixture set. Timestamps are strings on purpose: the
-// store hands out render-ready text, so no test can catch a golden drifting on
-// wall-clock formatting.
+// seedSessions is the fixture set. Session ids are the uuid strings the real
+// session service hands out. Timestamps are strings on purpose: the store hands
+// out render-ready text, so no test can catch a golden drifting on wall-clock
+// formatting. State keys mirror the ones SessionCreate writes: agent, model,
+// envName, title, srcUri, systemPrompt.
 func seedSessions() []SessionSnapshot {
 	return []SessionSnapshot{
 		{
 			Summary: SessionSummary{
-				ID: "mock-1", Title: "port the tracer bullet", Agent: "coding_assist",
-				Model: "glm-5.3", EnvName: "debian13", Messages: 6, CostUSD: 0.0421,
-				UpdatedAt: "03:04",
+				ID: SeedSessionIDs[0], Title: "port the tracer bullet", Agent: "coding",
+				Model: "ds4f", EnvName: "agent", Messages: 6, Turns: 2, Events: 41,
+				CostUSD: 0.0421, UpdatedAt: "03:04",
 			},
 			Messages: []Message{
 				{Role: "user", Text: "start from the plan and land step 1", At: "03:04"},
@@ -131,36 +108,42 @@ func seedSessions() []SessionSnapshot {
 				{Role: "user", Text: "keep the header measured, never hardcoded", At: "03:07"},
 			},
 			State: map[string]string{
-				"agent": "coding_assist", "model": "glm-5.3", "envName": "debian13",
-				"srcUri": "file:///work",
+				"agent": "coding", "model": "ds4f", "envName": "agent",
+				"title": "port the tracer bullet", "srcUri": "file:///work",
 			},
 			Usage: Usage{PromptTokens: 18240, OutputTokens: 921, CachedTokens: 12288, CostUSD: 0.0421},
 		},
 		{
 			Summary: SessionSummary{
-				ID: "mock-2", Title: "review stream merge", Agent: "reviewer",
-				Model: "gpt-5.2", EnvName: "go127", Messages: 3, CostUSD: 0.0102,
-				UpdatedAt: "02:41",
+				ID: SeedSessionIDs[1], Title: "review stream merge", Agent: "veggie",
+				Model: "glm", EnvName: "agent", Messages: 3, Turns: 1, Events: 22,
+				CostUSD: 0.0102, UpdatedAt: "02:41",
 			},
 			Messages: []Message{
 				{Role: "user", Text: "walk me through the partial-event merge", At: "02:40"},
 				{Role: "assistant", Text: "persisted events first, then partials keyed by ID", At: "02:41"},
 				{Role: "assistant", Text: "finalization drops the partial once the author matches", At: "02:41"},
 			},
-			State: map[string]string{"agent": "reviewer", "model": "gpt-5.2", "envName": "go127"},
+			State: map[string]string{
+				"agent": "veggie", "model": "glm", "envName": "agent",
+				"title": "review stream merge",
+			},
 			Usage: Usage{PromptTokens: 5120, OutputTokens: 310, CachedTokens: 4096, CostUSD: 0.0102},
 		},
 		{
 			Summary: SessionSummary{
-				ID: "mock-3", Title: "plan the search module", Agent: "planner",
-				Model: "claude-opus-4-5", EnvName: "node24", Messages: 2, CostUSD: 0.0,
-				UpdatedAt: "01:12",
+				ID: SeedSessionIDs[2], Title: "plan the search module", Agent: "rawdog",
+				Model: "kimi", EnvName: "agent", Messages: 2, Turns: 1, Events: 9,
+				CostUSD: 0.0, UpdatedAt: "01:12",
 			},
 			Messages: []Message{
 				{Role: "user", Text: "what would a real search need?", At: "01:11"},
 				{Role: "assistant", Text: "an index behind a narrow interface, and a route per result type", At: "01:12"},
 			},
-			State: map[string]string{"agent": "planner", "model": "claude-opus-4-5", "envName": "node24"},
+			State: map[string]string{
+				"agent": "rawdog", "model": "kimi", "envName": "agent",
+				"title": "plan the search module",
+			},
 			Usage: Usage{},
 		},
 	}

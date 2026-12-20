@@ -1,16 +1,16 @@
-┌──────┬───────────────────┬────────┬───────┬──────┬─┬─────┐
-│ID    │Title              │Agent   │Model  │Env   │…│Upda…│
-├──────┼───────────────────┼────────┼───────┼──────┼─┼─────┤
-│mock-1│port the tracer    │coding_a│glm-5.3│debian│6│03:04│
-│      │bullet             │ssist   │       │13    │ │     │
-│mock-2│review stream merge│reviewer│gpt-5.2│go127 │3│02:41│
-│mock-3│plan the search    │planner │claude-│node24│2│01:12│
-│      │module             │        │opus-4-│      │ │     │
-│      │                   │        │5      │      │ │     │
-└──────┴───────────────────┴────────┴───────┴──────┴─┴─────┘
-
-
-
+┌───────────────┬────────────────┬──────┬────┬─────┬─┬─────┐
+│ID             │Title           │Agent │Mod…│Env  │…│Upda…│
+├───────────────┼────────────────┼──────┼────┼─────┼─┼─────┤
+│7f3a1c92-4b8e- │port the tracer │coding│ds4f│agent│6│03:04│
+│4d61-9a0c-     │bullet          │      │    │     │ │     │
+│2e5f8b1d3a41   │                │      │    │     │ │     │
+│c41d9e07-2a63- │review stream   │veggie│glm │agent│3│02:41│
+│4f18-8b25-     │merge           │      │    │     │ │     │
+│6d0e7c9a5b12   │                │      │    │     │ │     │
+│1d8b6f45-9c30- │plan the search │rawdog│kimi│agent│2│01:12│
+│4a72-b5e4-     │module          │      │    │     │ │     │
+│0f2a3c6d8e97   │                │      │    │     │ │     │
+└───────────────┴────────────────┴──────┴────┴─────┴─┴─────┘
 
 
 

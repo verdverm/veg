@@ -78,21 +78,21 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 	}{{
 		name: "agents",
 		open: keyOf(t, "a", tea.Key{Code: 'a', Text: "a"}),
-		// sorted by the store: coding_assist, planner, reviewer
+		// sorted by the store: coding, fetch, hack, rawdog, veggie
 		down:     2,
-		wantItem: "reviewer",
+		wantItem: "hack",
 	}, {
 		name: "models",
 		open: keyOf(t, "m", tea.Key{Code: 'm', Text: "m"}),
-		// sorted by the store: claude-opus-4-5, glm-5.3, gpt-5.2
+		// sorted by the store: ds4f, glm, glm-5.3-flash, kimi, primary, qwen
 		down:     1,
-		wantItem: "glm-5.3",
+		wantItem: "glm",
 	}, {
 		name: "environs",
 		open: keyOf(t, "e", tea.Key{Code: 'e', Text: "e"}),
-		// sorted by the store: debian13, go127, node24
+		// sorted by the store: agent
 		down:     0,
-		wantItem: "debian13",
+		wantItem: "agent",
 	}}
 
 	for _, tc := range tests {
@@ -101,7 +101,7 @@ func TestPickerSelectionAppliesAndCloses(t *testing.T) {
 
 			// The table has to be loaded first: over an empty page the picker
 			// would be the only thing in frame and a stuck flow would look fine.
-			if got := a.content(t); !strings.Contains(got, "mock-1") {
+			if got := a.content(t); !strings.Contains(got, "7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41") {
 				t.Fatalf("sessions never loaded:\n%s", got)
 			}
 
@@ -172,7 +172,7 @@ func TestDismissedPickerAppliesNothing(t *testing.T) {
 	if a.app.DialogID() != agent.DialogAgents {
 		t.Fatalf("reopen produced %q, want %q", a.app.DialogID(), agent.DialogAgents)
 	}
-	if got := a.content(t); !strings.Contains(got, "coding_assist") {
+	if got := a.content(t); !strings.Contains(got, "coding") {
 		t.Errorf("reopened picker lost its items:\n%s", got)
 	}
 }

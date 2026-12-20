@@ -9,7 +9,7 @@ package tui
 // and goldentest.Normalize strips styling and trailing whitespace.
 //
 // Each path is passed as the initial route, which is the same resolution a CLI
-// argument takes: `veg tui agent/sessions/mock-1/chat`.
+// argument takes: `veg tui agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat`.
 //
 // Update with: go test ./pkg/tui -run TestPageGoldens -update
 
@@ -36,8 +36,8 @@ var goldenRoutes = []struct {
 	{name: "search_query", path: "search/mock"},
 	{name: "agent_sessions", path: "agent/sessions"},
 	{name: "agent_list", path: "agent/list"},
-	{name: "agent_chat", path: "agent/sessions/mock-1/chat"},
-	{name: "agent_info", path: "agent/sessions/mock-1/info"},
+	{name: "agent_chat", path: "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat"},
+	{name: "agent_info", path: "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/info"},
 	{name: "notfound", path: "bogus/route"},
 }
 
@@ -57,10 +57,10 @@ var goldenContains = map[string][]string{
 	"info":           {"tracer bullet"},
 	"search_history": {"recent routes"},
 	"search_query":   {"mock"},
-	"agent_sessions": {"mock-1", "review stream merge", "03:04"},
-	"agent_list":     {"coding_assist", "reviewer", "gpt-5.2"},
+	"agent_sessions": {"7f3a1c92", "03:04"},
+	"agent_list":     {"7f3a1c92", "03:04"},
 	"agent_chat":     {"port the tracer bullet", "reading the tracer bullet plan"},
-	"agent_info":     {"mock-1", "port the tracer bullet"},
+	"agent_info":     {"7f3a1c92", "port the tracer bullet"},
 	"notfound":       {"no route matches", "bogus"},
 }
 

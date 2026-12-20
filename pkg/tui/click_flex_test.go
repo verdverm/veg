@@ -39,7 +39,7 @@ func clickAt(tb testing.TB, app *runtime.Runtime, x, y int) {
 // The chat input is the flex column's fixed-height bottom child, so a click on
 // it only focuses the draft when the layer's Y matches the arranged rect.
 func TestClickOnChatInputFocusesTheDraft(t *testing.T) {
-	a := openAt(t, "agent/sessions/mock-1/chat")
+	a := openAt(t, "agent/sessions/7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41/chat")
 	if !strings.Contains(a.content(t), "alt+enter submit") {
 		t.Fatalf("chat input hint is not on screen:\n%s", a.content(t))
 	}
@@ -64,7 +64,7 @@ func TestClickOnChatInputFocusesTheDraft(t *testing.T) {
 // the click that selects has to account for them.
 func TestClickOnSessionsTableSelectsARow(t *testing.T) {
 	a := openAt(t, "agent/sessions")
-	if !strings.Contains(a.content(t), "mock-1") {
+	if !strings.Contains(a.content(t), "7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41") {
 		t.Fatalf("sessions fixture never loaded:\n%s", a.content(t))
 	}
 
