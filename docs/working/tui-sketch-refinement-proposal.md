@@ -60,7 +60,10 @@ components remain Tea-shaped models below it.
 
 ## 2. Reusable flex layout, owned locally [~]
 
-> `pkg/tui/components/flex` is complete as a package: `Box`/`Layout`/`Arrange` with nesting, fixed and flex sizing, gap, justify, align, measured content, plus a full golden directory and examples. Nothing imports it: the runtime renders the active page's layers at the origin with no arrangement of its own, and no page (chat, explorer, sessions) composes its children with flex. `components/drawer` and `components/dropdown` do not exist yet.
+> The slimmed `flex.Box` and the runtime's layer contract agree: `Box` is layout
+> only (`Layers()` plus `Arrange`, no `View`, no `Update`) and hands its layer
+> tree up; the runtime's `View` owns the single compositor and is the only place
+> layers become a string. Components never render themselves.
 
 `pkg/tui/components/flex` owns reusable row and column arithmetic. Header and
 status rendering are ordinary components used by the runtime; they do not own

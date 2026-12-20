@@ -99,23 +99,23 @@ func TestZeroAndSmallAreasKeepValidCoordinates(t *testing.T) {
 	}
 }
 
-func TestViewUsesSetSizeAndKeepsStyledBorders(t *testing.T) {
+func TestRenderUsesSetSizeAndKeepsStyledBorders(t *testing.T) {
 	root := New(DirColumn, cell("one", 5, 3), cell("two", 5, 3))
 	root.SetSize(5, 6)
-	got := root.View()
+	got := render(root)
 	if h := strings.Count(got, "\n") + 1; h != 6 {
-		t.Errorf("view has %d lines, want 6", h)
+		t.Errorf("render has %d lines, want 6", h)
 	}
 	if !strings.Contains(ansi.Strip(got), "╭───╮") {
-		t.Errorf("view does not contain child borders: %q", got)
+		t.Errorf("render does not contain child borders: %q", got)
 	}
 }
 
-func TestEmptyViewHasNoLayersToRender(t *testing.T) {
+func TestEmptyBoxHasNoLayersToRender(t *testing.T) {
 	root := New(DirRow)
 	root.SetSize(5, 3)
-	if got := root.View(); got != "" {
-		t.Errorf("empty view = %q, want empty", got)
+	if got := render(root); got != "" {
+		t.Errorf("empty render = %q, want empty", got)
 	}
 }
 

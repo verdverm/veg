@@ -8,13 +8,19 @@ import (
 	"github.com/verdverm/veg/pkg/tui/components/flex"
 )
 
-func ExampleBox_View() {
+// compose renders a Box's layer tree the way a root view does: one compositor,
+// owned by the root and never by the box.
+func compose(box *flex.Box) string {
+	return lipgloss.NewCompositor(box.Layers()...).Render()
+}
+
+func ExampleBox_Layers() {
 	box := flex.New(flex.DirColumn,
 		lipgloss.NewLayer(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(12).Render("veg home")),
 		lipgloss.NewLayer(lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Width(12).Render("q quit")),
 	)
 	box.SetSize(12, 6)
-	fmt.Println(box.View())
+	fmt.Println(compose(box))
 	// Output:
 	// ╭──────────╮
 	// │veg home  │
@@ -32,7 +38,7 @@ func ExampleArrange() {
 	box.SetSize(16, 3)
 	fmt.Println(left.GetX(), left.GetY())
 	fmt.Println(right.GetX(), right.GetY())
-	fmt.Println(box.View())
+	fmt.Println(compose(box))
 	// Output:
 	// 0 0
 	// 6 0
@@ -47,7 +53,7 @@ func ExampleBox_alignCenter() {
 	)
 	box.Align = flex.AlignCenter
 	box.SetSize(4, 3)
-	fmt.Println(box.View())
+	fmt.Println(compose(box))
 	// Output:
 	// ╭──╮
 	// │ok│
@@ -59,7 +65,7 @@ func ExampleBox_styledContent() {
 	content := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).Render(red.Render("hello"))
 	box := flex.New(flex.DirRow, lipgloss.NewLayer(content))
 	box.SetSize(lipgloss.Size(content))
-	fmt.Println(box.View() == content)
+	fmt.Println(compose(box) == content)
 	// Output:
 	// true
 }

@@ -19,8 +19,9 @@ forwards relevant messages to children and folds their commands
   full-screen models. Retention gives state survival across navigation for
   free: the runtime keeps constructed pages in a map and just swaps which one is
   rendered.
-- Keep child rendering as strings when children are plain sub-views; return
-  full `tea.View` composition only at the root.
+- Keep child rendering as strings when children are plain sub-views. When a
+  parent needs per-region identity (hit testing, cursor offsets), children
+  should hand up layers instead — see §2.
 
 ## 2. The root `View` is the composition point
 
@@ -34,6 +35,21 @@ One frame = one compositor. The root `View()` should:
    component (`View.Cursor` offset via `comp.GetLayer(id)` — remember
    `GetX/GetY` are parent-relative; `Hit` bounds are absolute).
 3. Render with `comp.Render()`.
+
+**Handing layers up is not a second contract.** `tea.Model` constrains only
+what `View()` returns; `tea.View` is flat (`Content`, `Cursor`, `OnMouse`,
+`AltScreen`, `MouseMode`, colors) and carries no child tree. A container that
+exposes `Layers() []*lipgloss.Layer` is doing exactly what the upstream
+`examples/clickable` does with `dialog.view() *lipgloss.Layer` — returning a
+layer with `ID`, `X/Y`, `Z`, and nested children for the root to compose.
+Upstream's own `tea.go` comment still says `View` "can be a string or a
+[Layer]"; that is a stale comment, not an API.
+
+The two shapes only conflict if a component *also* renders itself. A component
+that flattens its tree to a string has thrown away IDs, Z, and positions that
+the parent needed, so pick per component: either it returns a layer tree, or it
+returns a string — never both. Do not give a container a `View() string` that
+composes its own canvas; one compositor, at the root, is the whole point.
 
 Per-view layer IDs are semantic constants (`"chat.input"`, `"list.table"`).
 Layers stack by measured height (`lipgloss.Height`), never hardcoded rows —

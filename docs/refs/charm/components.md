@@ -83,7 +83,12 @@ A component is just a `tea.Model`-shaped value with:
    returns itself plus commands.
 4. A `View() string` (component-level) or `View() tea.View` (page-level).
    Components embedded in larger views usually render strings that the parent
-   composes or places in a layer.
+   composes or places in a layer. A container that must give its parent
+   per-region identity (hit testing, cursor offsets) exposes
+   `Layers() []*lipgloss.Layer` instead — the same shape the upstream
+   `examples/clickable` uses — and leaves the single compositor to the root.
+   Pick one; a component that renders its own compositor flattens its tree to a
+   string and the parent's geometry is gone.
 5. `DefaultStyles(isDark)` + `SetStyles` for theming without constructors.
 
 Keep components free of application imports; they should be fed data and emit

@@ -4,15 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 )
-
-func TestUpdateIsANoOp(t *testing.T) {
-	if cmd := New(DirRow).Update(tea.WindowSizeMsg{Width: 10, Height: 5}); cmd != nil {
-		t.Fatal("Update returned a command for a pure layout component")
-	}
-}
 
 func TestLayersReturnsArrangedChildrenWithMetadata(t *testing.T) {
 	first := &Box{Children: []any{cell("one", 4, 3).ID("one")}, Flex: 1}
@@ -58,6 +51,9 @@ func TestLayersInfersUnspecifiedBoxSize(t *testing.T) {
 	if got := nilBox.Layers(); got != nil {
 		t.Errorf("nil Box Layers = %v, want nil", got)
 	}
+	if got := render(nilBox); got != "" {
+		t.Errorf("nil Box render = %q, want empty", got)
+	}
 }
 
 func TestRepeatedArrangeIsStableAcrossResize(t *testing.T) {
@@ -92,14 +88,10 @@ func TestFlexRemainderGoesToLastFlexibleChild(t *testing.T) {
 
 func TestNilBoxAndChildrenAreSafe(t *testing.T) {
 	Arrange(nil, 10, 10)
-	var nilBox *Box
-	if got := nilBox.View(); got != "" {
-		t.Errorf("nil Box View = %q, want empty", got)
-	}
 	root := New(DirRow, nil, cell("ok", 4, 3), nil)
 	root.SetSize(4, 3)
-	if got := ansi.Strip(root.View()); !strings.Contains(got, "ok") {
-		t.Errorf("view with nil siblings = %q, want visible content", got)
+	if got := ansi.Strip(render(root)); !strings.Contains(got, "ok") {
+		t.Errorf("render with nil siblings = %q, want visible content", got)
 	}
 }
 

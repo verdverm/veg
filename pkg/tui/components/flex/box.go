@@ -1,7 +1,6 @@
 package flex
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -96,22 +95,6 @@ func (b *Box) size(horizontal bool) int {
 	return b.Height
 }
 
-// extent resolves Auto for rendering: the recorded size, or the children's
-// extent for a dimension that was never arranged.
-func (b *Box) extent() (int, int) {
-	w, h := b.Width, b.Height
-	if w < 0 || h < 0 {
-		aw, ah := b.contentSize()
-		if w < 0 {
-			w = aw
-		}
-		if h < 0 {
-			h = ah
-		}
-	}
-	return w, h
-}
-
 // contentSize sums the children along the main axis and takes the largest
 // cross size, which is what an auto dimension resolves to.
 func (b *Box) contentSize() (width, height int) {
@@ -137,31 +120,14 @@ func (b *Box) contentSize() (width, height int) {
 	return cross, main
 }
 
-// what...? why would update return nil? What about screen resize?
-func (b *Box) Update(tea.Msg) tea.Cmd { return nil }
-
-// Layers arranges the children and returns them for composition.
+// Layers arranges the children and returns them for composition. A Box is not
+// a tea.Model and never renders itself: it hands its layer tree up and the
+// root view owns the single compositor, as the Charm clickable example does.
 func (b *Box) Layers() []*lipgloss.Layer {
 	if b == nil {
 		return nil
 	}
 	return arrange(b, b.size(true), b.size(false))
-}
-
-// View renders the whole tree onto one canvas. Boxes never render themselves:
-// arrange returns nested layers, and composing them is the root's job. Nested
-// box IDs and Z survive because nothing is flattened until here.
-func (b *Box) View() string {
-	if b == nil || len(b.Children) == 0 {
-		return ""
-	}
-	w, h := b.extent()
-	if w <= 0 || h <= 0 {
-		return ""
-	}
-	canvas := lipgloss.NewCanvas(w, h)
-	canvas.Compose(lipgloss.NewCompositor(arrange(b, w, h)...))
-	return canvas.Render()
 }
 
 // Arrange measures, distributes, sizes, and positions children. Only Box

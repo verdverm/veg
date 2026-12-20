@@ -11,11 +11,11 @@ import (
 )
 
 // Every visible fixture is a bordered lipgloss layer. Flex measures and
-// positions these layers directly; View renders the same layer tree through a
-// fresh compositor, exactly as the Charm v2 layer API intends.
+// positions these layers directly. A Box hands its layer tree up; the root owns
+// the single compositor that renders it, which is what render stands in for.
 func borderedRender(root *Box, w, h int) string {
 	root.SetSize(w, h)
-	return bordered(root.View(), w+2, h+2)
+	return bordered(render(root), w+2, h+2)
 }
 
 func cell(content string, w, h int) *lipgloss.Layer {
@@ -23,7 +23,23 @@ func cell(content string, w, h int) *lipgloss.Layer {
 }
 
 func composed(box *Box) *lipgloss.Layer {
-	return lipgloss.NewLayer(box.View())
+	return lipgloss.NewLayer(render(box))
+}
+
+// render composes a Box's layer tree the way a root view does: one compositor
+// over the whole frame, clipped to the box's own extent. The box itself owns no
+// canvas and no compositor; this helper stands in for the root that does.
+func render(box *Box) string {
+	if box == nil || len(box.Children) == 0 {
+		return ""
+	}
+	w, h := box.size(true), box.size(false)
+	if w <= 0 || h <= 0 {
+		return ""
+	}
+	canvas := lipgloss.NewCanvas(w, h)
+	canvas.Compose(lipgloss.NewCompositor(box.Layers()...))
+	return canvas.Render()
 }
 
 func label(content string) *lipgloss.Layer {
@@ -167,7 +183,7 @@ func TestBorderedAutoSizedLabels(t *testing.T) {
 		New(DirRow, cell("model name", 13, 3), cell("glm-5.3", 21, 3)),
 		New(DirRow, cell("env", 9, 3), cell("debian13", 25, 3)),
 	}
-	// Compose each row through its own component before putting it in the page.
+	// Compose each row before putting it in the page.
 	root := New(DirColumn)
 	for _, row := range rows {
 		row.SetSize(34, 3)

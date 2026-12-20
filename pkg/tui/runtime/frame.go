@@ -77,7 +77,8 @@ func (r *Runtime) View() tea.View {
 
 // pageLayers returns the active page's layers plus their absolute offsets. A
 // plain string page is wrapped in one layer so the runtime still has a hittable
-// region for it.
+// region for it. LayerContributor is the only source of geometry here: the page
+// hands up layers, this View is the one place they become a string.
 func (r *Runtime) pageLayers() ([]*lipgloss.Layer, map[string]image.Point) {
 	page := r.ActivePage()
 	if page == nil {

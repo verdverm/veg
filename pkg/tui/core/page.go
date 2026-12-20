@@ -25,8 +25,12 @@ type PageCtx struct {
 // --- optional page capabilities, discovered by the runtime ---
 
 // LayerContributor pages provide their own layer tree, which is what makes
-// per-region hit testing possible. Pages that only render a string are wrapped
-// in a single full-area layer by the runtime.
+// per-region hit testing possible. Exposing layers this way is an ordinary
+// method, not a rival view contract: tea.Model constrains only what View
+// returns, and Charm's own v2 clickable example hands layers from component to
+// root the same way. The runtime owns the single compositor and flattens the
+// whole tree once, at the top; a page never renders itself. Pages that only
+// render a string are wrapped in a single full-area layer by the runtime.
 type LayerContributor interface {
 	Layers() []*lipgloss.Layer
 }
