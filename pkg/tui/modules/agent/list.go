@@ -184,26 +184,29 @@ func (p *listPage) relayout() {
 		return
 	}
 	if p.layout == nil {
-		p.layout = flex.New(flex.DirColumn,
-			lipgloss.NewLayer(p.table.View()).ID(layerListTable),
-			lipgloss.NewLayer(p.hintView()).ID(layerListHint),
-		)
+		p.layout = flex.New(flex.DirColumn)
 	}
-	p.table.SetSize(p.width, max(0, p.height-1))
-	p.layout.Children[0] = lipgloss.NewLayer(p.table.View()).ID(layerListTable)
-	p.layout.Children[1] = lipgloss.NewLayer(p.hintView()).ID(layerListHint)
 	p.layout.SetSize(p.width, p.height)
+	p.table.SetSize(p.width, max(0, p.height-1))
+	// The table renders shorter than the space it was given; size it to what it
+	// actually renders so the hint sits directly under it.
+	p.table.SetSize(p.width, lipgloss.Height(p.table.View()))
+	p.setLayoutChildren()
 	flex.Arrange(p.layout, p.width, p.height)
-	p.table.SetSize(p.width, lipgloss.Height(p.layout.Children[0].GetContent()))
-	p.layout.Children[0] = lipgloss.NewLayer(p.table.View()).ID(layerListTable).
-		X(p.layout.Children[0].GetX()).Y(p.layout.Children[0].GetY())
+}
+
+func (p *listPage) setLayoutChildren() {
+	p.layout.Children = []any{
+		lipgloss.NewLayer(p.table.View()).ID(layerListTable),
+		lipgloss.NewLayer(p.hintView()).ID(layerListHint),
+	}
 }
 
 func (p *listPage) Layers() []*lipgloss.Layer {
 	if p.layout == nil {
 		return nil
 	}
-	return p.layout.Children
+	return p.layout.Layers()
 }
 
 func (p *listPage) hintView() string {

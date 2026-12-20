@@ -192,11 +192,13 @@ func (p *chatPage) Layers() []*lipgloss.Layer {
 	if p.layout == nil {
 		return nil
 	}
-	p.layout.Children[0] = lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory).
-		X(p.layout.Children[0].GetX()).Y(p.layout.Children[0].GetY())
-	p.layout.Children[1] = lipgloss.NewLayer(p.renderInput()).ID(layerChatInput).
-		X(p.layout.Children[1].GetX()).Y(p.layout.Children[1].GetY())
-	return p.layout.Children
+	// Content is rebuilt per frame; the positions come from re-arranging the
+	// layout at the size relayout recorded.
+	p.layout.Children = []any{
+		lipgloss.NewLayer(p.viewport.View()).ID(layerChatHistory),
+		lipgloss.NewLayer(p.renderInput()).ID(layerChatInput),
+	}
+	return p.layout.Layers()
 }
 
 func (p *chatPage) renderInput() string {
