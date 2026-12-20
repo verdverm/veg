@@ -8,7 +8,7 @@ func TestGapSeparatesChildrenOnMainAxis(t *testing.T) {
 	Arrange(root, 20, 3)
 
 	for i, want := range []int{0, 5, 10} {
-		if got := root.Children[i].GetX(); got != want {
+		if got := layerOf(root.Children[i]).GetX(); got != want {
 			t.Errorf("child %d x = %d, want %d", i, got, want)
 		}
 	}
@@ -21,10 +21,10 @@ func TestGapReducesSpaceAvailableToChildren(t *testing.T) {
 
 	// Both layers keep their content size. Only the first fits in the 12
 	// cells left by the gap; the second is clamped to zero for positioning.
-	if got := root.Children[0].GetX(); got != 0 {
+	if got := layerOf(root.Children[0]).GetX(); got != 0 {
 		t.Errorf("first child x = %d, want 0", got)
 	}
-	if got := root.Children[1].GetX(); got != 10 {
+	if got := layerOf(root.Children[1]).GetX(); got != 10 {
 		t.Errorf("second child x = %d, want 10", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestJustifyPositionsChildren(t *testing.T) {
 			root.Justify = tc.j
 			Arrange(root, 14, 3)
 			for i, want := range tc.want {
-				if got := root.Children[i].GetX(); got != want {
+				if got := layerOf(root.Children[i]).GetX(); got != want {
 					t.Errorf("child %d x = %d, want %d", i, got, want)
 				}
 			}
@@ -57,11 +57,11 @@ func TestJustifyPositionsChildren(t *testing.T) {
 func TestFlexFieldDoesNotChangeLayerMeasurement(t *testing.T) {
 	root := New(DirRow, cell("aa", 4, 3), cell("bb", 4, 3))
 	root.Flex = 1
-	root.Children[0].ID("first")
+	layerOf(root.Children[0]).ID("first")
 	root.Justify = JustifyCenter
 	Arrange(root, 14, 3)
 
-	if got := root.Children[0].GetX(); got != 3 {
+	if got := layerOf(root.Children[0]).GetX(); got != 3 {
 		t.Errorf("first child x = %d, want 3: layer size comes from content", got)
 	}
 }
@@ -82,7 +82,7 @@ func TestAlignCrossAxis(t *testing.T) {
 			root := New(DirRow, cell("x", 4, 3))
 			root.Align = tc.a
 			Arrange(root, 8, 8)
-			if got := root.Children[0].GetY(); got != tc.wantY {
+			if got := layerOf(root.Children[0]).GetY(); got != tc.wantY {
 				t.Errorf("child y = %d, want %d", got, tc.wantY)
 			}
 		})
@@ -94,7 +94,7 @@ func TestAlignUsesMeasuredCrossSize(t *testing.T) {
 	root.Align = AlignCenter
 	Arrange(root, 8, 9)
 
-	if got := root.Children[0].GetY(); got != 2 {
+	if got := layerOf(root.Children[0]).GetY(); got != 2 {
 		t.Errorf("child y = %d, want 2", got)
 	}
 }

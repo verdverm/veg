@@ -16,7 +16,7 @@ func TestArrangeColumnUsesContentHeights(t *testing.T) {
 	Arrange(root, 20, 13)
 
 	for i, want := range []int{0, 3, 8} {
-		if got := root.Children[i].GetY(); got != want {
+		if got := layerOf(root.Children[i]).GetY(); got != want {
 			t.Errorf("child %d y = %d, want %d", i, got, want)
 		}
 	}
@@ -26,27 +26,27 @@ func TestArrangeRowWithFixedWidthSidebar(t *testing.T) {
 	root := New(DirRow, cell("tree", 6, 5), cell("content", 14, 5))
 	Arrange(root, 20, 5)
 
-	if got := root.Children[0].GetX(); got != 0 {
+	if got := layerOf(root.Children[0]).GetX(); got != 0 {
 		t.Errorf("sidebar x = %d, want 0", got)
 	}
-	if got := root.Children[1].GetX(); got != 6 {
+	if got := layerOf(root.Children[1]).GetX(); got != 6 {
 		t.Errorf("content x = %d, want 6", got)
 	}
 }
 
 func TestFlexChildrenShareRemainingMainAxis(t *testing.T) {
 	root := New(DirRow,
-		writeSpec(cell("a", 1, 3), layerSpec{flex: 1}),
-		writeSpec(cell("b", 1, 3), layerSpec{flex: 2}),
+		&Box{Children: []any{cell("a", 1, 3)}, Flex: 1},
+		&Box{Children: []any{cell("b", 1, 3)}, Flex: 2},
 	)
 	Arrange(root, 12, 3)
-	if got := lipglossWidth(root.Children[0]); got != 4 {
+	if got := lipglossWidth(layerOf(root.Children[0])); got != 4 {
 		t.Errorf("flex 1 child width = %d, want 4", got)
 	}
-	if got := lipglossWidth(root.Children[1]); got != 8 {
+	if got := lipglossWidth(layerOf(root.Children[1])); got != 8 {
 		t.Errorf("flex 2 child width = %d, want 8", got)
 	}
-	if got := root.Children[1].GetX(); got != 4 {
+	if got := layerOf(root.Children[1]).GetX(); got != 4 {
 		t.Errorf("second child x = %d, want 4", got)
 	}
 }
@@ -55,10 +55,10 @@ func TestEachLayerKeepsItsMeasuredWidth(t *testing.T) {
 	root := New(DirRow, cell("a", 3, 3), cell("b", 7, 3))
 	Arrange(root, 20, 3)
 
-	if got := lipglossWidth(root.Children[0]); got != 3 {
+	if got := lipglossWidth(layerOf(root.Children[0])); got != 3 {
 		t.Errorf("first child width = %d, want 3", got)
 	}
-	if got := lipglossWidth(root.Children[1]); got != 7 {
+	if got := lipglossWidth(layerOf(root.Children[1])); got != 7 {
 		t.Errorf("second child width = %d, want 7", got)
 	}
 }
@@ -67,10 +67,10 @@ func TestAutoSizeMeasuresBorderedContent(t *testing.T) {
 	root := New(DirRow, label("name:"), label("value"))
 	Arrange(root, 30, 3)
 
-	if got := lipglossWidth(root.Children[0]); got != 7 {
+	if got := lipglossWidth(layerOf(root.Children[0])); got != 7 {
 		t.Errorf("measured child width = %d, want 7 including borders", got)
 	}
-	if got := root.Children[1].GetX(); got != 7 {
+	if got := layerOf(root.Children[1]).GetX(); got != 7 {
 		t.Errorf("second child x = %d, want 7", got)
 	}
 }
@@ -80,7 +80,7 @@ func TestCrossAxisDoesNotResizeLayerContent(t *testing.T) {
 	Arrange(root, 10, 7)
 
 	for i, want := range []int{3, 5} {
-		if got := lipglossHeight(root.Children[i]); got != want {
+		if got := lipglossHeight(layerOf(root.Children[i])); got != want {
 			t.Errorf("child %d height = %d, want %d", i, got, want)
 		}
 	}
@@ -91,8 +91,9 @@ func TestZeroAndSmallAreasKeepValidCoordinates(t *testing.T) {
 	for _, area := range [][2]int{{0, 0}, {10, 0}, {0, 10}, {10, 1}, {-5, 4}} {
 		Arrange(root, area[0], area[1])
 		for i, child := range root.Children {
-			if child.GetX() < 0 || child.GetY() < 0 {
-				t.Errorf("area %v child %d position = (%d,%d)", area, i, child.GetX(), child.GetY())
+			l := layerOf(child)
+			if l.GetX() < 0 || l.GetY() < 0 {
+				t.Errorf("area %v child %d position = (%d,%d)", area, i, l.GetX(), l.GetY())
 			}
 		}
 	}

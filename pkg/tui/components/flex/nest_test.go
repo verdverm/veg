@@ -13,7 +13,7 @@ func TestNestedChatPageColumn(t *testing.T) {
 	Arrange(root, 40, 13)
 
 	for i, want := range []int{0, 5, 6, 7, 10} {
-		if got := root.Children[i].GetY(); got != want {
+		if got := layerOf(root.Children[i]).GetY(); got != want {
 			t.Errorf("child %d y = %d, want %d", i, got, want)
 		}
 	}
@@ -30,7 +30,7 @@ func TestRowViewNestsInsideColumn(t *testing.T) {
 	if got := nested.GetY(); got != 3 {
 		t.Errorf("nested row y = %d, want 3", got)
 	}
-	if got := root.Children[2].GetY(); got != 10 {
+	if got := layerOf(root.Children[2]).GetY(); got != 10 {
 		t.Errorf("status y = %d, want 10", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestNestedLayersArePositionedFromAbsoluteParentCoordinates(t *testing.T) {
 	if got := nested.GetY(); got != 3 {
 		t.Errorf("nested layer y = %d, want 3", got)
 	}
-	if got := inner.Children[1].GetX(); got != 3 {
+	if got := layerOf(inner.Children[1]).GetX(); got != 3 {
 		t.Errorf("inner child x = %d, want 3 within its composed view", got)
 	}
 }

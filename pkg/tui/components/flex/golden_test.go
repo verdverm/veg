@@ -57,6 +57,27 @@ func contentLines(content string, w, h int) []string {
 	return lines
 }
 
+func layerOf(child any) *lipgloss.Layer {
+	if layer, ok := child.(*lipgloss.Layer); ok {
+		return layer
+	}
+	return lipgloss.NewLayer("")
+}
+
+func layersOf(children ...any) []*lipgloss.Layer {
+	layers := make([]*lipgloss.Layer, 0, len(children))
+	for _, child := range children {
+		if layer := layerOf(child); layer != nil {
+			layers = append(layers, layer)
+		}
+	}
+	return layers
+}
+
+func flexChild(child *lipgloss.Layer, flex int) *Box {
+	return &Box{Children: []any{child}, Flex: flex}
+}
+
 func lipglossWidth(layer *lipgloss.Layer) int  { return lipgloss.Width(layer.GetContent()) }
 func lipglossHeight(layer *lipgloss.Layer) int { return lipgloss.Height(layer.GetContent()) }
 
@@ -361,7 +382,7 @@ func TestBorderedHeaderDropdown(t *testing.T) {
 	root.SetSize(34, 12)
 	dropdown := cell("settings\ntheme\nkeys", 12, 5).X(22).Y(3)
 	Arrange(root, 34, 12)
-	layers := append(root.Children, dropdown)
+	layers := append(layersOf(root.Children...), dropdown)
 	goldentest.RequireEqual(t, "header_dropdown", bordered(lipgloss.NewCompositor(layers...).Render(), 36, 14))
 }
 
@@ -374,6 +395,6 @@ func TestBorderedCommandDialogOverPage(t *testing.T) {
 	root.SetSize(40, 16)
 	dialog := cell("commands\n❯ go to sessions\n  go to info\n  refresh status\nfilter: ses", 24, 9).X(8).Y(3).Z(1)
 	Arrange(root, 40, 16)
-	layers := append(root.Children, dialog)
+	layers := append(layersOf(root.Children...), dialog)
 	goldentest.RequireEqual(t, "command_dialog", bordered(lipgloss.NewCompositor(layers...).Render(), 42, 18))
 }
