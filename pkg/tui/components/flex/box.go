@@ -47,8 +47,10 @@ type Box struct {
 	Flex   int
 }
 
+// Slop; modifying IDs with a prefix
 const metadataPrefix = "\x00veg:flex:"
 
+// This struct MUST go, no other structs or types are allow for Box beside Box
 type layerSpec struct {
 	id     string
 	width  int
@@ -64,6 +66,7 @@ func (b *Box) SetSize(width, height int) {
 	b.Width, b.Height = max(0, width), max(0, height)
 }
 
+// what...? why would update return nil? What about screen resize?
 func (b *Box) Update(tea.Msg) tea.Cmd { return nil }
 
 // Layers returns transparent child layers sized by the last arrangement.
@@ -76,13 +79,13 @@ func (b *Box) Layers() []*lipgloss.Layer {
 	width, height := b.Width, b.Height
 	if width <= 0 || height <= 0 {
 		for _, child := range b.Children {
-		if b.Direction == DirRow {
-			width += measure(child, true)
-			height = max(height, measure(child, false))
-		} else {
-			width = max(width, measure(child, true))
-			height += measure(child, false)
-		}
+			if b.Direction == DirRow {
+				width += measure(child, true)
+				height = max(height, measure(child, false))
+			} else {
+				width = max(width, measure(child, true))
+				height += measure(child, false)
+			}
 		}
 	}
 	Arrange(b, width, height)
@@ -117,13 +120,14 @@ func (b *Box) View() string {
 	return canvas.Render()
 }
 
-// what even is this? why would we have global vars like this?
+// Global vars are unacceptable
+// we should not have to store these things
 var arrangedSizes = map[*lipgloss.Layer][2]int{}
 var originalSizes = map[*lipgloss.Layer][2]int{}
-var layerSpecs =  map[*lipgloss.Layer]layerSpec{}
-
+var layerSpecs = map[*lipgloss.Layer]layerSpec{}
 
 func arrangedSize(b *Box, index int) (int, int) {
+	// why do we not just compute this...? Why have we made global vars for this...?
 	size := arrangedSizes[b.Children[index]]
 	return size[0], size[1]
 }
@@ -148,7 +152,10 @@ func Arrange(b *Box, w, h int) {
 	sizes := make([]int, len(b.Children))
 	crossSizes := make([]int, len(b.Children))
 	flexTotal, used := 0, 0
+	// we should use a type assertation on children
 	for i, child := range b.Children {
+		// this should only happen if the child is a Box
+		// other components do NOT have flex attributes
 		spec := readSpec(child)
 		if spec.flex > 0 {
 			flexTotal += spec.flex
@@ -202,6 +209,7 @@ func Arrange(b *Box, w, h int) {
 		offset := crossOffset(crossSizes[i], cross, b.Align)
 		content := fit(child.GetContent(), width, height)
 		original := readSpec(child)
+
 		layer := lipgloss.NewLayer(content)
 		layer = writeSpec(layer, original)
 		layer.ID(original.id)
@@ -211,7 +219,8 @@ func Arrange(b *Box, w, h int) {
 		} else {
 			layer.X(offset).Y(pos)
 		}
-		// Arrange mutates the supplied layer in place, preserving its identity.
+
+		// This is a hack
 		*child = *layer
 		layerSpecs[child] = original
 		originalSizes[child] = [2]int{original.width, original.height}
@@ -227,6 +236,8 @@ func dimension(width, height int, horizontal bool) int {
 	return height
 }
 
+// this is likely overengineered slop, seriously suspicious slop
+// JUST USE A FUCKING TYPE ASSERTATION... It's either a Box or it is not
 func readSpec(layer *lipgloss.Layer) layerSpec {
 	if layer == nil {
 		return layerSpec{}
@@ -243,9 +254,12 @@ func readSpec(layer *lipgloss.Layer) layerSpec {
 		}
 		return spec
 	}
+
+	// what? are we encoding size into an ID?
 	parts := strings.Split(strings.TrimPrefix(spec.id, metadataPrefix), ":")
 	if len(parts) == 4 {
 		spec.id = parts[0]
+		// what??? why do we need Atoi to calculate size?
 		spec.width, _ = strconv.Atoi(parts[1])
 		spec.height, _ = strconv.Atoi(parts[2])
 		spec.flex, _ = strconv.Atoi(parts[3])
@@ -253,6 +267,7 @@ func readSpec(layer *lipgloss.Layer) layerSpec {
 	return spec
 }
 
+// This must go, we cannot be using hacky strings, changing ids, or storing this in a global var
 func writeSpec(layer *lipgloss.Layer, spec layerSpec) *lipgloss.Layer {
 	id := metadataPrefix + strings.Join([]string{
 		spec.id, strconv.Itoa(spec.width), strconv.Itoa(spec.height), strconv.Itoa(spec.flex),
