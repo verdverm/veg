@@ -1,6 +1,10 @@
-package agent
+// Package chat is the agent module's chat page. It depends on the session data
+// model and the route vocabulary, never on the module that wires it up.
+package chat
 
 import (
+	"strings"
+
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/viewport"
@@ -9,6 +13,8 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/components/flex"
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/modules/agent/routes"
+	"github.com/verdverm/veg/pkg/tui/modules/agent/session"
 )
 
 // Layer IDs for the chat page. The input layer ID is what the runtime's cursor
@@ -18,23 +24,18 @@ const (
 	layerChatInput   = "page.agent.chat.input"
 )
 
-var keySendDraft = key.NewBinding(
-	key.WithKeys("alt+enter"),
-	key.WithHelp("alt+enter", "submit draft (mock)"),
-)
-
 // chatPage is a chat history plus a draft textarea. There is no prompt submission
 // in this phase: alt+enter only records what the draft would be, which is the
 // seam a real submit will occupy.
 type chatPage struct {
 	theme core.Theme
-	state *State
-	sid   SessionID
+	svc   session.Service
+	sid   session.SessionID
 
 	viewport viewport.Model
 	textarea textarea.Model
 
-	snapshot SessionSnapshot
+	snapshot session.SessionSnapshot
 	draft    string
 	loadErr  error
 	notice   string
@@ -46,20 +47,21 @@ type chatPage struct {
 	layout *flex.Box
 }
 
-func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
+// New builds the chat page for one session over a session service.
+func New(ctx core.PageCtx, svc session.Service, sid session.SessionID) core.Page {
 	ta := textarea.New()
 	ta.Placeholder = "draft a prompt (submit is not wired in this build)"
 
 	return &chatPage{
 		theme:    ctx.Theme,
-		state:    st,
+		svc:      svc,
 		sid:      sid,
 		viewport: viewport.New(),
 		textarea: ta,
 	}
 }
 
-func (p *chatPage) Route() string { return RouteChat }
+func (p *chatPage) Route() string { return routes.Chat }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 
@@ -73,19 +75,19 @@ func (p *chatPage) SetTheme(t core.Theme) {
 func (p *chatPage) load() tea.Cmd {
 	sid := p.sid
 	return func() tea.Msg {
-		snap, err := p.state.Service().GetSession(sid)
+		snap, err := p.svc.GetSession(sid)
 		return chatLoadedMsg{sid: sid, snapshot: snap, err: err}
 	}
 }
 
 type chatLoadedMsg struct {
-	sid      SessionID
-	snapshot SessionSnapshot
+	sid      session.SessionID
+	snapshot session.SessionSnapshot
 	err      error
 }
 
 func (p *chatPage) KeyBindings() []key.Binding {
-	return []key.Binding{keyBack, keyAgents, keyModels, keyEnvs, keySendDraft}
+	return []key.Binding{keyBack, keySendDraft}
 }
 
 // HasFocusedEditor makes the textarea the owner of the keyboard: the runtime will
@@ -132,7 +134,7 @@ func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// characters the editor consumes, so they stay commands in both states.
 		switch {
 		case key.Matches(msg, keyBack):
-			return p, core.GoToDest(core.Destination{Path: RouteList})
+			return p, core.GoToDest(core.Destination{Path: routes.List})
 		case key.Matches(msg, keySendDraft):
 			if p.draft == "" {
 				p.notice = "draft is empty (submit is a mock)"
@@ -258,4 +260,39 @@ func (p *chatPage) HandleMouse(id string, msg tea.MouseMsg, relX, relY int) tea.
 // here would mean View mutated state on every frame.
 func (p *chatPage) View() tea.View {
 	return tea.NewView("")
+}
+
+// renderChatHistory renders the message list as styled lines.
+func renderChatHistory(t core.Theme, width int, msgs []session.Message) string {
+	lines := make([]string, 0, len(msgs)*2)
+	for _, msg := range msgs {
+		head := roleStyle(t, msg.Role).Render(msg.At + " " + msg.Role)
+		if msg.Tool != "" {
+			head = roleStyle(t, "tool").Render(msg.At + " tool " + msg.Tool)
+		}
+		lines = append(lines, head)
+		for _, line := range strings.Split(msg.Text, "\n") {
+			detail := t.Text()
+			if msg.Thinking != "" {
+				detail = t.Dim()
+			}
+			lines = append(lines, "  "+detail.Render(line))
+		}
+	}
+	joined := lipgloss.JoinVertical(lipgloss.Left, lines...)
+	if width > 0 {
+		joined = lipgloss.NewStyle().Width(width).MaxWidth(width).Render(joined)
+	}
+	return joined
+}
+
+func roleStyle(t core.Theme, role string) lipgloss.Style {
+	switch role {
+	case "user":
+		return t.Ok()
+	case "tool":
+		return t.Warn()
+	default:
+		return t.Accent()
+	}
 }

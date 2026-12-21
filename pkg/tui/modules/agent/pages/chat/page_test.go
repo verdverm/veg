@@ -1,4 +1,4 @@
-package agent
+package chat
 
 // Two contracts for the chat draft, both of which were broken:
 //
@@ -20,12 +20,13 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/core"
 	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
+	"github.com/verdverm/veg/pkg/tui/modules/agent/session"
 )
 
 func chatAt(tb testing.TB) *chatPage {
 	tb.Helper()
-	store := NewMockStore()
-	p := newChatPage(core.PageCtx{Theme: core.DefaultTheme()}, NewState(store), "7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41").(*chatPage)
+	store := session.NewMockStore()
+	p := New(core.PageCtx{Theme: core.DefaultTheme()}, store, "7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41").(*chatPage)
 	p.SetSize(80, 24)
 
 	snap, err := store.GetSession("7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41")

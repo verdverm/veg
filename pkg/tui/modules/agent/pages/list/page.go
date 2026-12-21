@@ -1,4 +1,7 @@
-package agent
+// Package list is the agent module's sessions list page. It depends on the
+// session data model and the route vocabulary, never on the module that wires
+// it up.
+package list
 
 import (
 	"fmt"
@@ -11,6 +14,8 @@ import (
 	"github.com/verdverm/veg/pkg/tui/components/flex"
 	"github.com/verdverm/veg/pkg/tui/components/table"
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/modules/agent/routes"
+	"github.com/verdverm/veg/pkg/tui/modules/agent/session"
 )
 
 // Layer IDs for the list page.
@@ -32,7 +37,7 @@ var listColumns = []table.Column{
 // page is the view; there is no separate sessions page.
 type listPage struct {
 	theme core.Theme
-	state *State
+	svc   session.Service
 
 	table   *table.Model
 	loadErr error
@@ -45,15 +50,16 @@ type listPage struct {
 	layout *flex.Box
 }
 
-func newListPage(ctx core.PageCtx, st *State) core.Page {
+// New builds the sessions list page over a session service.
+func New(ctx core.PageCtx, svc session.Service) core.Page {
 	return &listPage{
 		theme: ctx.Theme,
-		state: st,
+		svc:   svc,
 		table: table.New(listColumns, nil, ctx.Theme),
 	}
 }
 
-func (p *listPage) Route() string { return RouteList }
+func (p *listPage) Route() string { return routes.List }
 func (p *listPage) Title() string { return "sessions" }
 func (p *listPage) Init() tea.Cmd { return p.load() }
 
@@ -68,17 +74,17 @@ func (p *listPage) SetTheme(t core.Theme) {
 // load fetches the mock session rows as a command, never in the factory.
 func (p *listPage) load() tea.Cmd {
 	return func() tea.Msg {
-		sessions, err := p.state.Service().ListSessions()
+		sessions, err := p.svc.ListSessions()
 		return listLoadedMsg{sessions: sessions, err: err}
 	}
 }
 
 type listLoadedMsg struct {
-	sessions []SessionSummary
+	sessions []session.SessionSummary
 	err      error
 }
 
-type listDeletedMsg struct{ deleted SessionID }
+type listDeletedMsg struct{ deleted session.SessionID }
 
 type listErrMsg struct{ err error }
 
@@ -134,7 +140,7 @@ func (p *listPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // sessionRows builds the table's string cells, mirroring the old TUI's list:
 // zero-based position, turns:events, and the session id last.
-func sessionRows(sessions []SessionSummary) [][]string {
+func sessionRows(sessions []session.SessionSummary) [][]string {
 	rows := make([][]string, 0, len(sessions))
 	for i, s := range sessions {
 		rows = append(rows, []string{
@@ -148,12 +154,12 @@ func sessionRows(sessions []SessionSummary) [][]string {
 
 // selectedID is the id of the row under the cursor, read from the same row the
 // table rendered, so the pointer mapping and the keyboard agree.
-func (p *listPage) selectedID() (SessionID, bool) {
+func (p *listPage) selectedID() (session.SessionID, bool) {
 	row, ok := p.table.Selected()
 	if !ok || len(row) == 0 {
 		return "", false
 	}
-	return SessionID(row[len(row)-1]), true
+	return session.SessionID(row[len(row)-1]), true
 }
 
 func (p *listPage) openChat() tea.Cmd {
@@ -163,7 +169,7 @@ func (p *listPage) openChat() tea.Cmd {
 		p.relayout()
 		return nil
 	}
-	return core.GoToDest(PathChat(sid))
+	return core.GoToDest(routes.PathChat(sid))
 }
 
 func (p *listPage) deleteCurrent() tea.Cmd {
@@ -174,7 +180,7 @@ func (p *listPage) deleteCurrent() tea.Cmd {
 		return nil
 	}
 	return func() tea.Msg {
-		if err := p.state.Service().DeleteSession(sid); err != nil {
+		if err := p.svc.DeleteSession(sid); err != nil {
 			return listErrMsg{err: err}
 		}
 		return listDeletedMsg{deleted: sid}

@@ -1,50 +1,10 @@
 package agent
 
-import (
-	"charm.land/bubbles/v2/key"
-)
+import "charm.land/bubbles/v2/key"
 
-// navBindings are the keys the sessions table owns. Declaring them is what keeps
-// `j`/`k`/`enter` out of the runtime's way.
-var navBindings = []key.Binding{
-	keyDown,
-	keyUp,
-	keyEnter,
-	keyRefresh,
-	keyDelete,
-}
-
-var selectionBindings = []key.Binding{
-	keyAgents,
-	keyModels,
-	keyEnvs,
-}
-
+// The picker dialog keys. Each dialog's binding is what opens it, so the module
+// declares them once and hands them to the dialog registrations.
 var (
-	keyDown = key.NewBinding(
-		key.WithKeys("down", "j"),
-		key.WithHelp("↓/j", "next session"),
-	)
-	keyUp = key.NewBinding(
-		key.WithKeys("up", "k"),
-		key.WithHelp("↑/k", "previous session"),
-	)
-	keyEnter = key.NewBinding(
-		key.WithKeys("enter", "c"),
-		key.WithHelp("enter", "open chat"),
-	)
-	keyRefresh = key.NewBinding(
-		key.WithKeys("r"),
-		key.WithHelp("r", "refresh"),
-	)
-	keyDelete = key.NewBinding(
-		key.WithKeys("D"),
-		key.WithHelp("D", "delete session"),
-	)
-	keyInfo = key.NewBinding(
-		key.WithKeys("i"),
-		key.WithHelp("i", "info"),
-	)
 	keyAgents = key.NewBinding(
 		key.WithKeys("a"),
 		key.WithHelp("a", "agents"),
@@ -57,8 +17,6 @@ var (
 		key.WithKeys("e"),
 		key.WithHelp("e", "environ"),
 	)
-	keyBack = key.NewBinding(
-		key.WithKeys("esc"),
-		key.WithHelp("esc", "back"),
-	)
 )
+
+var selectionBindings = []key.Binding{keyAgents, keyModels, keyEnvs}
