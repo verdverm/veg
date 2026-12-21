@@ -2,9 +2,9 @@
 
 This report describes the error and refusal messages the agent policy system
 produces today: what each message says, which code path produces it, when it
-fires, what the language model and the user actually see, and which of those
-messages have test coverage. It is a description of the current code, not a
-plan. No recommendations are made here.
+fires, what the language model and the terminal user actually see (§6.1), and
+which of those messages have test coverage. It is a description of the current
+code, not a plan. No recommendations are made here.
 
 All paths are relative to the repository root.
 
@@ -22,10 +22,23 @@ Code references:
 - Configuration and schema: `.veg/policy.cue`, `schemas/agentic/policy.cue`
 - Host framework: `.extern/adk/internal/llminternal/base_flow.go`,
   `.extern/adk/internal/toolinternal/tool.go`
+- Tool registration and terminal rendering: `pkg/agent/agents/cue.go:266-296`
+  (`buildTools`), `pkg/agent/cmd/tui/components/messages/`
 
 ---
 
 ## 1. The pieces involved
+
+Every message traced here is text handed to the *model*: a tool result map, a
+model-role content part, or a function-response `error` string. Vocabulary is
+the agent loop's own — an *invocation* is one user prompt, a *step* is one model
+round trip, a *function response* is the result of one tool call — and
+`TurnComplete: true` is the framework flag that ends the turn. How those
+strings reach the operator is covered in §6.1; beyond that, the TUI has
+display-only text of its own (`tool_fs_read.go:20-21` appends ` truncated` when
+a result carries `truncated: true`, `tool_layout.go:189-190` prints
+`... output truncated; ctrl+o for full output`) that the policy system does not
+produce.
 
 An agent runs under one compiled, immutable policy containing four groups:
 **limits** (session, turn, step, tools), **permissions** (filesystem paths and
@@ -44,7 +57,7 @@ A policy check does not raise an error. It returns a *verdict* or a *decision*:
 | `policy.Decision` | allowed, filtered, or denied, plus the matched rule (`pkg/agent/policy/permissions.go:97-105`) | `Authorize`, `FilterPaths`, `planBatch`, `AuthorizeExecPaths` |
 
 A verdict carries both a `Detail` (the reason sentence) and a `Notice` (the
-finished string the model will read), set in `pkg/agent/policy/guidance.go:88-96` (`notice`) and
+finished string the model will read), set in `pkg/agent/policy/guidance.go:88-94` (`notice`) and
 `pkg/agent/policy/guidance.go:102-113` (`deny`). A permission
 decision is turned into text only by `DenialMessage`
 (`pkg/agent/policy/permissions.go:297-303`).
@@ -62,7 +75,7 @@ returned Go error into a `{"error": <text>}` function response (see §6).
 
 ### 2.1 Limit notices — `policy.notice`
 
-There is exactly one formatter for limit text, `pkg/agent/policy/guidance.go:88-96`:
+There is exactly one formatter for limit text, `pkg/agent/policy/guidance.go:88-94`:
 
 ```text
 limit exceeded (<limit>): <detail>. <configured guidance>
@@ -81,6 +94,18 @@ limit exceeded (<limit>): <detail>. <configured guidance>
   then the exact tool, with the most specific non-empty string winning.
   Session/turn `maxTurns` and `maxSteps` resolve from their dedicated fields;
   other session/turn/step limits resolve from the corresponding scope fields.
+- **Tool guidance is consulted for any non-empty tool name, regardless of
+  scope** (`pkg/agent/policy/guidance.go:14-23`). Two notices outside the tools
+  scope pass a tool name and therefore inherit tool guidance when their own
+  scope has none: `LimitText` uses scope `step`, tool `model`
+  (`pkg/agent/policy/limits.go:91-93`), and the turn-scope call denial in
+  `CheckToolLimits` uses scope `turn`, tool `<tool name>`
+  (`pkg/agent/policy/limits.go:247`). A policy that configures only
+  `guidance.tools.maxOutputTokens`, or a `*` selector rule for it, produces a
+  step notice ending in that tools sentence, and the same for a turn call
+  denial. The direct scope field for `step`/`turn` wins only when it is
+  non-empty, because the switch in `customGuidance` assigns over the tool result
+  only when `guidanceForLimit` returns something.
 
 The repository's own `.veg/policy.cue:35-57` configures guidance for every limit
 in the schema, so notices produced while working in this repo always end with an
@@ -207,11 +232,19 @@ limit exceeded (maxBatchSize): <tool> received <n> requests, max is <max>. <guid
 
 It is the same detail `CheckToolLimits` uses for the callback path
 (`pkg/agent/policy/limits.go:239`), but this one is an error string rather than a
-structured verdict result. It is called on every built-in tool handler entry:
-`pkg/agent/tools/filesys/filesys.go:263`, `:276`, `:326`, `:374`, `:428`, `:460`,
-`:560`, and `pkg/agent/tools/exec/exec.go:106`. On the normal path the BeforeTool
-callback has already refused an over-cap batch, so the handler check only fires
-when a handler is invoked without the callback having run.
+structured verdict result. It is called on entry to the seven agent-attached
+handler bodies: `pkg/agent/tools/filesys/filesys.go:263` (`fs_read`), `:276`
+(`fs_list`), `:326` (`fs_glob`), `:374` (`fs_grep`), `:428` (`fs_edit`), `:460`
+(`fs_write`), `:560` (`fs_del`), and `pkg/agent/tools/exec/exec.go:106`. Those
+seven are exactly the constructors `buildTools` dispatches
+(`pkg/agent/agents/cue.go:271-294`). `filesys.go` also defines `FilesysMkdir`
+(`:490`), `FilesysRename` (`:516`), and `FilesysCopy` (`:537`); none calls
+`CheckBatch`, and all three report errors through `filesysError`
+(`pkg/agent/tools/filesys/filesys.go:209-212`), which returns a per-call
+`FilesysResult` and also writes an unconditional `fmt.Println` to the process
+output. On the normal path the BeforeTool callback has already refused an
+over-cap batch, so the handler check only fires when a handler is invoked
+without the callback having run.
 
 ### 3.5 `CheckToolLimits` — per-call and batch limits (BeforeTool)
 
@@ -225,7 +258,11 @@ when a handler is invoked without the callback having run.
 
 `<n+1>` is shown because the current call has not completed and is absent from
 accounting. The reported `tool` is the tool being called, including in the turn
-case where the limit counts all tools in the turn.
+case where the limit counts all tools in the turn. The turn-scope row passes a
+tool name into `notice`, so its guidance suffix is resolved from
+`guidance.tools` and the tool's selectors before the `turn` fields (§2.1); a
+policy with tool guidance but no `turn.maxToolCalls` guidance puts a tool-scope
+sentence on a turn-scope denial.
 
 ### 3.6 `CheckToolResult` — output bounding (AfterTool)
 
@@ -256,7 +293,10 @@ the trim, nor which value the cap had.
 - `LimitText(ctx, text)` is the step-scope response-part bound: it passes tool
   `"model"` and `kind = "step"` (`pkg/agent/policy/limits.go:92`), producing
   `model step output kept <kept> of <original> tokens` and resolving guidance for
-  scope `step`, limit `maxOutputTokens`, tool `"model"`.
+  scope `step`, limit `maxOutputTokens`, tool `"model"`. Because the tool name
+  is non-empty, the tools-scope default and selector guidance are consulted
+  first (§2.1), so this step notice can end with a `guidance.tools.maxOutputTokens`
+  sentence.
 - Neither reports `remaining`, and neither consults the `trim` prefix.
 - `LimitText` is the formatter used by `trimResponseParts`
   (`pkg/agent/agents/outcomes.go:88`). `LimitItemOutput` has no production
@@ -276,7 +316,10 @@ verdict:
   (`pkg/agent/agents/outcomes.go:266-279`) computes
   `truncatedAtLine = startLine + keptLines - 1` and appends
   ` Resume with startLine <truncatedAtLine+1>.` to the note (`:277`). `startLine`
-  defaults to 1 when absent or unreadable (`:270-273`).
+  defaults to 1 when absent or unreadable (`:270-273`). The append is
+  conditional: it happens only when `item["note"]` is already a non-empty string
+  (`:275-278`), while `truncatedAtLine` is written unconditionally — an item can
+  carry `truncatedAtLine` with no resume sentence.
 - After the per-field pass, `boundItemAggregate`
   (`pkg/agent/agents/outcomes.go:224-260`) re-checks the joined fields as one
   string and may trim further fields; it overwrites `note` with that aggregate
@@ -288,6 +331,16 @@ verdict:
   `pkg/agent/agents/outcomes.go:305-321`).
 - A note is written even when no guidance is configured (the guidance clause is
   optional in `pkg/agent/policy/guidance.go:90-92`).
+
+**A second, non-policy writer of `truncated`/`truncatedAtLine`.** The read path
+populates both fields from the environment's own line-range result before any
+policy trimming runs (`readResultFromRange`,
+`pkg/agent/tools/filesys/filesys.go:58-72`): `truncated` copies
+`content.Truncated` and `truncatedAtLine` copies `content.EndLine` (`:65-70`).
+That truncation carries no `note`, no `limit exceeded` notice, no guidance, and
+no resume sentence; it is invisible to `CheckToolResult` and `trimToolResult`
+(both only see the already-cut text). Two independent producers write the same
+two fields on the same item — one with a notice, one with none.
 
 The injected project context uses the same trimming function
 (`pkg/agent/agents/context.go:84-86`); its extra note for files beyond the batch
@@ -315,9 +368,9 @@ sentence.
 
 `pkg/agent/agents/context.go:24-144` (`injectProjectContext`). Not a limit check.
 It selects instruction files touched by the latest tool result, caps them with
-`BatchSize("fs_read", n)` (`:61`), reads them through the normal filesystem read
-function (which applies `CheckBatch`), trims the response (`:84-86`), and appends
-a synthetic call/response pair tagged with `InjectedContextKey` so accounting
+`BatchSize("fs_read", n)` (`:61`), reads them through
+`filesys.ReadFilesForContext` (`context.go:72`), trims the response (`:84-86`),
+and appends a synthetic call/response pair tagged with `InjectedContextKey` so accounting
 excludes it (`:119`, `:131`).
 
 When files are dropped by the batch cap the response map gets (`:81-82`):
@@ -328,6 +381,17 @@ When files are dropped by the batch cap the response map gets (`:81-82`):
 This note is a plain sentence in the `note` field, not a `limit exceeded (...)`
 notice, and it carries no guidance sentence. It is the only place a
 `maxBatchSize` outcome is reported without the standard notice format.
+
+The injected path never runs `CheckBatch` either. `ReadFilesForContext` and
+`ReadFiles` are the same function (`filesys.ReadFilesForContext`,
+`pkg/agent/tools/filesys/filesys.go:230-238`, both delegating to `readFiles` at
+`:240`), and `readFiles` calls `CheckBatch` nowhere — every `CheckBatch` call
+site lives inside a tool handler closure (the seven listed in §3.4). The
+injection batch is bounded only by the `BatchSize` slice at
+`pkg/agent/agents/context.go:61-64`, and requests are handed to the read
+function already cut to `maxBatch`. A `maxBatchSize` violation on this path can
+therefore never surface as the `limit exceeded (maxBatchSize)` notice, per-item
+or otherwise; the `droppedCount`/`note` pair above is the only report.
 
 If the synthetic read's result is over an output cap, `trimToolResult` runs on
 the same map. Because the map carries a `results` array, trimming adds
@@ -502,6 +566,24 @@ yields `status: "error"`, `error: too many results, narrow your glob pattern`
 (`:345-347`). The 100 is hard-coded and not tied to any policy field, guidance, or
 notice format.
 
+**Handlers that receive no policy at all.** `FilesysMkdir`, `FilesysRename`, and
+`FilesysCopy` (`pkg/agent/tools/filesys/filesys.go:490`, `:516`, `:537`) take no
+`*policy.Policy` parameter: no `CheckBatch`, no `Authorize`, no
+`fs_write`/`fs_edit`/`fs_del` governance, no output trim from their own side.
+They do not have the three `currEnv` messages either — all three call
+`getAndCheckCurrEnv`, but they route every failure, that one included, through
+`filesysError` (`:209-212`) as an item-level `status: "error"`; `filesysError`
+also writes `Filesys.ERROR: <path> <err>` to process stdout — the one message in
+this subsystem that goes to the terminal rather than to the model. These three
+are **not** registered by `buildTools`, which wires only read, list, glob, grep,
+edit, write, del, and exec (`pkg/agent/agents/cue.go:271-294`); a tool name
+outside that switch gets no policy wiring either. Terminal renderers for
+`fs_mkdir`, `fs_rename`, and `fs_copy` do exist
+(`pkg/agent/cmd/tui/components/messages/tool_component.go:37-39`), and none of
+the three is a member of the governed set `filesystemTools`
+(`pkg/agent/policy/permissions.go:16-20`), so the permission system has no
+selector under which it could restrict them if they were ever attached.
+
 **`exec` results and refusals.**
 
 - Over-batch error as above (`pkg/agent/tools/exec/exec.go:106`).
@@ -625,6 +707,27 @@ Trimmed text itself is placed in the field, so the retained prefix is what the
 model reads first and the notice (with guidance and, for file reads, the resume
 line) follows inside the `note` field.
 
+### 6.1 What the terminal user sees
+
+The terminal UI renders a tool result from the same map fields the model reads,
+so policy text reaches the operator unchanged.
+`pkg/agent/cmd/tui/components/messages/tool_layout.go:149-160`
+(`toolResultMarker`) picks the per-result ✓/✗ marker from `status` (anything
+other than empty/`ok`/`success`), a non-zero `exitCode`, or a non-empty `error`;
+it does not print the fields. The body text comes from each tool's
+`ToolStatus` call (`pkg/agent/cmd/tui/components/messages/tool_format.go:93-103`),
+which joins the non-empty `key` argument, `status`, and `error` strings into one
+space-separated line; `tool_fs_read.go:19-21` uses that line and appends
+` truncated` when `truncated` is true, and `tool_exec.go:21-23` appends `error`
+under its stdout/stderr block. A tool component that exists (`fs_read`, `exec`,
+etc.) renders its own subset, and any unknown tool falls back to `ToolJSON` of
+the whole response (`tool_fallback.go:18`). The limit and denial notices
+therefore appear in the transcript because they sit in `error`, without any
+separate presentation: nothing distinguishes a policy notice from a tool
+execution error in that view, and the `note` field on a trimmed item is not
+rendered by these components. The only policy text that is intentionally
+terminal-only is `filesysError`'s `Filesys.ERROR:` line (§4.5).
+
 ---
 
 ## 7. Current message-quality observations
@@ -693,7 +796,22 @@ Collected from the code above; listed for the record.
 - **The context-injection cap has its own wording.**
   `<n> matching files were not injected: the fs_read maxBatchSize limit is <max>`
   sits in `note` with `droppedCount` (`pkg/agent/agents/context.go:81-82`), outside
-  the `limit exceeded (...)` format and without guidance.
+  the `limit exceeded (...)` format and without guidance. `readFiles` is never
+  given a `CheckBatch` call (`pkg/agent/tools/filesys/filesys.go:240`), so this
+  hand-written sentence is the only report the path can produce; the notice form is
+  unreachable there, not merely unused.
+- **Two writers of `truncated`/`truncatedAtLine`, one of them silent.** The read
+  path fills both fields from the environment's line-range result with no `note`,
+  no notice, and no resume hint
+  (`pkg/agent/tools/filesys/filesys.go:65-70`), while the policy trim fills the
+  same two fields with a notice (§3.8). The resume sentence is additionally
+  conditional on `note` being non-empty
+  (`pkg/agent/agents/outcomes.go:275-278`), so `truncatedAtLine` can appear alone.
+- **Three filesystem handlers accept no policy at all.** `FilesysMkdir`,
+  `FilesysRename`, and `FilesysCopy` take no `*policy.Policy` and therefore have no
+  batch, permission, or output messages of their own; they are not registered by
+  `buildTools`, are absent from `filesystemTools`, and still have TUI renderers
+  (§4.5).
 - **`fs_glob`'s 100-result cap is a plain sentence** with no policy field, no
   notice prefix, and no configurable value
   (`pkg/agent/tools/filesys/filesys.go:344-347`).
@@ -712,6 +830,14 @@ Collected from the code above; listed for the record.
   `pkg/agent/policy/permissions.go:385-391`, `:467`); only
   `status`/`scope`/`permission` distinguish them, and those fields are absent on
   the handler-error path.
+- **Guidance can come from the wrong scope.** Because `customGuidance`
+  (`pkg/agent/policy/guidance.go:12-57`) consults the tools-scope defaults and
+  selectors whenever the tool argument is non-empty, a step-scope `LimitText`
+  notice (tool `model`, `pkg/agent/policy/limits.go:91-93`) and a turn-scope
+  call denial (tool name, `:247`) can end in `guidance.tools.maxOutputTokens` or
+  a tool selector's sentence when their own scope field is unset (§2.1). The
+  sentence describes tool result sizes while the notice describes a model
+  response part or a turn call cap.
 - **The configured effect string can print `deny`.** `Decision.apply` copies the
   raw configured effect (`pkg/agent/policy/permissions.go:87`), so a policy written
   with `["**", "deny"]` produces `matched deny rule "**"` while a synthetic rule
@@ -738,6 +864,11 @@ Tests that assert on message text or wording (exact and substring):
 | `pkg/agent/agents/trim_limits_test.go:32`, `:62`, `:75` | `truncatedAtLine` values and the `Resume with startLine` note suffix, including float `startLine` |
 | `pkg/agent/agents/outcomes_test.go:137` `TestVerdictResultStatusVocabulary` | `status`/`permission`/`limit` keys on `verdictResult` |
 | `pkg/agent/agents/outcomes_test.go:123` `TestApplyResultTrimShortensFlatResult` | `truncated`/`note` presence (note value is a fixture string) |
+| `pkg/agent/agents/outcomes_test.go:196` `TestAfterModelCallbackTrimsOversizedResponsePart` | the notice part after a shortened part contains `maxOutputTokens` |
+| `pkg/agent/agents/outcomes_test.go:148` `TestTrimResponseCallsKeepsOrderAndAddsNotice` | a non-call text part is added as the dropped-call notice |
+| `pkg/agent/agents/trim_limits_test.go:169` `TestTrimResponseCallsKeepsAndReports` | the dropped-call notice contains `2 dropped` |
+| `pkg/agent/agents/permissions_test.go:187` `TestAfterToolTrimSpecThroughCallback` | the trimmed item has `truncated: true` and a non-empty `note` |
+| `pkg/agent/agents/permissions_test.go:271` `TestTrimToolResultBoundsItemAggregate` | the bounded item's combined field text is under the cap and the item has `truncated`/`note` |
 | `pkg/agent/tools/exec/exec_test.go:98`, `:124`, `:167` | `not published` in error text, `status: denied`, `status: not_run`, and (at `:219`) `0 results` in the runner-error path |
 | `pkg/agent/policy/scope_test.go:36` `TestExecFeaturesOnlyStillChecksShellFeatures` | the rule pattern is `<invalid shell script>` |
 | `pkg/agent/policy/permissions_test.go:153`, `:181` | rule patterns `<malformed resource>` and `<unmatched>` |
@@ -755,15 +886,19 @@ message text are the remainder of `pkg/agent/policy/limits_test.go`,
 `pkg/agent/config/permissions_test.go`, and the `pkg/agent/agents` callback tests
 (`outcomes_test.go`, `permissions_test.go`, `cue_test.go`, `context_test.go`).
 
-Not covered by any assertion in the repository (verified by searching every
-`*_test.go` outside `.extern/`):
+Not covered by any assertion in the repository (searched across every `*_test.go`
+outside `.extern/`; the only full-string assertions that exist are the ones in
+the table above, all substrings):
 
 - the literal prefix `limit exceeded (` — no test file contains it;
 - the session and turn stop details (`session reached its ... step budget`,
   `session output exceeds ...`, `turn output exceeds ...`, `session reached its
   ... tool call/response pair budget`, `invocation reached ... steps`);
 - the tool-call limit details (`... exceeds the N per-tool limit`, `... exceeds
-  the N per-turn limit`);
+  the N per-turn limit`). The phrase `per-tool limit` does appear in
+  `pkg/agent/policy/limits_test.go:267`, but only in a `t.Fatalf` failure string
+  that fires when the check itself fails to deny — not an assertion on message
+  text;
 - the `CheckParallelCalls` verdict detail (the delivered notice differs from it,
   so it is effectively untested text);
 - the `<malformed arguments>` message body and its `requests[...]` resource
@@ -779,8 +914,9 @@ Not covered by any assertion in the repository (verified by searching every
   `offending paths:` list;
 - `permission filtered <n> entries` / `permission filtered <n> matches`;
 - the injected-context `note` and `droppedCount`;
-- the `LimitText` (`model step output kept ...`) notice, beyond locating a
-  configured step guidance string in it;
+- the `LimitText` detail text (`model step output kept ...`); tests reach that
+  notice only through a guidance substring (`TestStepGuidance`) or the
+  `maxOutputTokens` substring (`TestAfterModelCallbackTrimsOversizedResponsePart`);
 - full notice composition (any test that checks a complete `limit exceeded ...`
   string, with or without guidance and with the trailing period);
 - the repository's actual `.veg/policy.cue` guidance strings, which are applied
@@ -795,7 +931,9 @@ Not covered by any assertion in the repository (verified by searching every
   asserts them.
 
 There are no end-to-end or golden tests over policy messages, and no testscript
-coverage anywhere in this repository. The tests in `pkg/agent/agents` call the
+coverage anywhere outside `.extern/` (the repository tree does contain
+`.extern/cue/` testscript fixtures, none of which cover policy messages). The
+tests in `pkg/agent/agents` call the
 callback adapters directly with hand-built args and results,
 `pkg/agent/tools/exec/exec_test.go` drives tool handlers with a stub runner, and
 `pkg/agent/tools/filesys/filesys_test.go` contains a single test
