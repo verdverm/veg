@@ -116,7 +116,9 @@ func RootInit() {
 	RootCmd.AddCommand(CompletionCmd)
 
 	RootCmd.AddCommand(CreateCmd)
+	RootCmd.AddCommand(ActxCmd)
 	RootCmd.AddCommand(DatamodelCmd)
+	RootCmd.AddCommand(DoctorCmd)
 	RootCmd.AddCommand(GenCmd)
 	RootCmd.AddCommand(FlowCmd)
 	RootCmd.AddCommand(FmtCmd)
@@ -129,6 +131,8 @@ func RootInit() {
 	RootCmd.AddCommand(AgentCmd)
 	RootCmd.AddCommand(EnvCmd)
 	RootCmd.AddCommand(TuiCmd)
+	RootCmd.AddCommand(WebCmd)
+	RootCmd.AddCommand(WikiCmd)
 	RootCmd.AddCommand(FeedbackCmd)
 
 }
@@ -179,7 +183,9 @@ Usage:
 Main commands:
   agent                 build, chat with, and serve agentic systems
   create                starter kits or blueprints from any git repo
+  actx                  manage agent context
   datamodel             manage, diff, and migrate your data models
+  doctor                diagnose project configuration and dependencies
   def                   print consolidated CUE definitions
   env                   build, run, ship, and deploy environments (image, service, stack)
   eval                  evaluate and print CUE configuration
@@ -191,6 +197,8 @@ Main commands:
   mod                   CUE module dependency management
   tui                   a terminal interface to Veg and CUE
   vet                   validate data with CUE
+  web                   search, fetch, and crawl web content
+  wiki                  manage local knowledge sources and indexes
 
 Additional commands:
   help                  help about any command
