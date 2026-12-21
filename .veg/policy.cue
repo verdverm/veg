@@ -72,6 +72,7 @@ policy: agentic.#Policy & {
 				["^awk ", "deny"]
 				["^cat ", "deny"]
 				["^sed ", "deny"]
+				["^perl ", "deny"]
 				["^python3 .* -c [\"']", "deny"]
 				["^node .* (-e|--eval) [\"']", "deny"]
 

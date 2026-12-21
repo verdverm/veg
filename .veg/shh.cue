@@ -4,6 +4,8 @@ import (
 	"github.com/verdverm/veg/schemas/env"
 )
 
+// this file defines secrets, but never holds them
+
 secrets: {
 	dotssh: env.#HostDir & {
 		@env(shh-dotssh)
@@ -24,13 +26,7 @@ secrets: {
 	// raw content, no host reads (nothing secret here)
 	gitconfig: env.File & {
 		path: "/root/.gitconfig"
-		content: """
-			[user]
-				name = verdverm
-				email = veg@verdverm.ai
-			[core]
-				sshCommand = ssh -F /root/.ssh/config
-			"""
+		content: _gitconfigContent
 	}
 
 	sshconfig: env.File & {
@@ -47,3 +43,53 @@ secrets: {
 		permissions: 0o600
 	}
 }
+
+_gitconfigContent: """
+[user]
+	name = verdverm
+	email = veg@verdverm.ai
+
+[core]
+	sshCommand = ssh -F /root/.ssh/config
+
+[url "git@github.com:"]
+	insteadOf = https://github.com/verdverm/
+
+[alias]
+	a = add
+	b = branch
+	c = commit
+	d = diff
+	f = fetch
+	g = grep
+	l = log
+	m = merge
+	o = checkout
+	p = pull
+	r = remote
+	s = status
+	w = whatchanged
+
+	co = checkout
+
+	ds = diff --staged
+	dn = diff --name-stat
+	dw = diff --word-diff
+
+	lo = log --oneline
+
+	ca = commit --amend
+	can = commit --amend --no-edit
+
+	pf = pull --ff-only
+	pr = pull --rebase
+
+	rb = rebase
+	rbi = rebase --interactive
+	rba = rebase --abort
+	rbc = rebase --continue
+	rbs = rebase --skip
+
+  pub = !"git push --set-upstream origin $(git rev-parse --abbrev-ref HEAD)"
+
+"""
