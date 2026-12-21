@@ -106,14 +106,16 @@ func (p *chatPage) SuspendFocus() func() {
 	}
 }
 
+// SetSize implements core.Sizeable. The runtime calls this in Update with the
+// page's slice of the frame; tea.WindowSizeMsg never reaches a page.
+func (p *chatPage) SetSize(w, h int) {
+	p.width = w
+	p.height = h
+	p.relayout()
+}
+
 func (p *chatPage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		p.width = msg.Width
-		p.height = msg.Height
-		p.relayout()
-		return p, nil
-
 	case chatLoadedMsg:
 		if msg.sid != p.sid {
 			return p, nil

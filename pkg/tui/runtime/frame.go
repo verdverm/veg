@@ -12,32 +12,22 @@ import (
 
 // topbar is the one-row header the runtime places above the active page.
 //
-// rootColumn builds the root flex column: the topbar is a fixed-height first
-// child and the page's layers are the flex child that takes the rest of the
-// window. flex measures the topbar's rendered height, so nothing here counts
-// rows.
-func (r *Runtime) rootColumn(pageLayers []*lipgloss.Layer) []*lipgloss.Layer {
+// rootColumn builds the root flex column: the topbar is the measured first
+// child and the page's own layer tree hangs under one opaque parent, so the
+// page's arranged X/Y survive. flex only positions the group below the bar;
+// it measures the bar's rendered height, so nothing here counts rows.
+// It returns the arranged layers and the Y where the page group was placed,
+// read from the parent the runtime itself created — not from an index into
+// the root's children.
+func (r *Runtime) rootColumn(pageLayers []*lipgloss.Layer) ([]*lipgloss.Layer, int) {
 	r.topbar.SetWidth(r.width)
 	r.topbar.SetPath(r.path)
 
-	pageBox := flex.New(flex.DirColumn)
-	for _, l := range pageLayers {
-		pageBox.Children = append(pageBox.Children, l)
-	}
-	pageBox.Flex = 1
-
-	root := flex.New(flex.DirColumn, r.topbar.Layer(), pageBox)
+	pageParent := lipgloss.NewLayer("", pageLayers...)
+	root := flex.New(flex.DirColumn, r.topbar.Layer(), pageParent)
 	root.SetSize(r.width, r.height)
 	flex.Arrange(root, r.width, r.height)
-	return root.Layers()
-}
-
-// topbarOffset is the rendered height the topbar takes above the page's layers.
-func (r *Runtime) topbarOffset() int {
-	if r.width <= 0 {
-		return 0
-	}
-	return lipgloss.Height(r.topbar.View())
+	return root.Layers(), pageParent.GetY()
 }
 
 // forward sends a message to the active page and returns its command.
@@ -50,25 +40,17 @@ func (r *Runtime) forward(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-// forwardSize sends the window size to the active page. The page owns the
-// whole window; composition is the page's business, not the runtime's.
-func (r *Runtime) forwardSize() tea.Cmd {
-	if r.width <= 0 || r.height <= 0 || r.ActivePage() == nil {
-		return nil
-	}
-	return r.forward(tea.WindowSizeMsg{Width: r.width, Height: r.height})
-}
-
 // View renders the active page's layers and the dialog overlay. It arranges
-// nothing, measures nothing, and names no region of its own.
+// no page geometry of its own: the page's flex decided its layers' positions,
+// and rootColumn's arrange placed the group below the topbar.
 func (r *Runtime) View() tea.View {
 	pageLayers, pageOffsets := r.pageLayers()
 
-	layers := r.rootColumn(pageLayers)
+	layers, pageTop := r.rootColumn(pageLayers)
 	root := lipgloss.NewLayer("", layers...)
 	offsets := core.NewOffsets()
 	for id, p := range pageOffsets {
-		offsets.Set(id, image.Point{X: p.X, Y: p.Y + r.topbarOffset()})
+		offsets.Set(id, image.Point{X: p.X, Y: p.Y + pageTop})
 	}
 
 	overlay := r.dialogs.Layer(r.width, r.height)

@@ -22,6 +22,14 @@ type PageCtx struct {
 	Theme Theme
 }
 
+// Sizeable pages are sized by the runtime in Update, before View. The runtime
+// hands the page its slice of the frame — the window minus the topbar — the
+// same way core.Dialog.SetSize is called. There is no size message: only
+// Charm emits tea.WindowSizeMsg, and the runtime consumes it alone.
+type Sizeable interface {
+	SetSize(width, height int)
+}
+
 // --- optional page capabilities, discovered by the runtime ---
 
 // LayerContributor pages provide their own layer tree, which is what makes

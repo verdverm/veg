@@ -16,6 +16,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/verdverm/veg/pkg/tui/components/commandlist"
 	"github.com/verdverm/veg/pkg/tui/components/dialogs"
@@ -159,7 +160,8 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The overlay is sized here rather than during View: SetSize rebuilds
 		// the dialog's content, and a View that mutates is not repeatable.
 		r.dialogs.SetSize(r.width, r.height)
-		return r, r.forwardSize()
+		r.relayout()
+		return r, nil
 
 	case tea.KeyPressMsg:
 		return r.updateKey(msg)
@@ -176,7 +178,8 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case core.NavigateMsg:
 		r.dialogs.Close()
 		r.navigate(msg.Destination())
-		return r, tea.Sequence(r.pageInit(), r.relayout())
+		r.relayout()
+		return r, r.pageInit()
 
 	case core.OpenDialogMsg:
 		if spec := core.SpecForID(r.pageDialogSpecs(), msg.ID); spec != nil {
@@ -232,14 +235,19 @@ func (r *Runtime) pushTheme(p core.Page) {
 	}
 }
 
-// relayout re-sends the window size so the newly shown page sizes itself. A
-// navigation message is never forwarded to a page: it addressed the runtime.
-func (r *Runtime) relayout() tea.Cmd {
-	if r.width <= 0 || r.height <= 0 {
-		return nil
+// relayout sizes the active page for its slice of the frame: the window minus
+// the topbar's rendered height. It runs synchronously inside Update — no
+// command, no synthetic message. The runtime is the only reader of
+// tea.WindowSizeMsg; pages are sized through core.Sizeable, as dialogs are.
+func (r *Runtime) relayout() {
+	if r.width <= 0 || r.height <= 0 || r.page == nil {
+		return
 	}
-	return func() tea.Msg {
-		return tea.WindowSizeMsg{Width: r.width, Height: r.height}
+	r.topbar.SetWidth(r.width)
+	r.topbar.SetPath(r.path)
+	barHeight := lipgloss.Height(r.topbar.View())
+	if s, ok := r.page.(core.Sizeable); ok {
+		s.SetSize(r.width, max(0, r.height-barHeight))
 	}
 }
 
@@ -270,7 +278,7 @@ func (r *Runtime) navigate(dest core.Destination) {
 		page = m.Route(core.PageCtx{Theme: r.theme}, segs[1:], copyArgs(dest.Args))
 	}
 	if page == nil {
-		page = core.NotFoundPage(p, core.PageCtx{Theme: r.theme})
+		page = newNotFoundPage(p, core.PageCtx{Theme: r.theme})
 	}
 	// The factory got the theme through PageCtx, but a module may hand back a
 	// page built under an earlier theme, so the push is unconditional.
