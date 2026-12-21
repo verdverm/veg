@@ -13,6 +13,7 @@
 package search
 
 import (
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/tui/core"
 	"github.com/verdverm/veg/pkg/tui/modules/search/pages/history"
 	"github.com/verdverm/veg/pkg/tui/modules/search/pages/query"
@@ -20,7 +21,7 @@ import (
 )
 
 // Module returns the search registration.
-func Module() core.Module {
+func Module(_ *runtime.Runtime) core.Module {
 	m := core.NewModule("search", routes.Prefix)
 	m.SetRoute(handle)
 	m.AddCommand(core.Command{

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -16,7 +17,7 @@ import (
 const Prefix = "info"
 
 // Module returns the info registration.
-func Module() core.Module {
+func Module(_ *runtime.Runtime) core.Module {
 	m := core.NewModule("info", Prefix)
 	m.SetRoute(handle)
 	return m

@@ -3,9 +3,10 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 
 	"github.com/verdverm/veg/pkg/tui"
 )
@@ -13,7 +14,10 @@ import (
 var tuiLong = `a terminal interface to Veg and CUE`
 
 func TuiRun(args []string) (err error) {
-	return tui.Run(strings.Join(args, "/"), nil)
+
+	err = tui.Run(args, flags.RootPflags)
+
+	return err
 }
 
 var TuiCmd = &cobra.Command{

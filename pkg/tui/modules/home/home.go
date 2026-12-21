@@ -9,14 +9,17 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
 // Prefix is the path segment this module owns.
 const Prefix = "home"
 
-// Module returns the home registration.
-func Module() core.Module {
+// Module returns the home registration. The core runtime is accepted so every
+// module has the same constructor shape and can reach services when it needs
+// them; home has no service use yet.
+func Module(_ *runtime.Runtime) core.Module {
 	m := core.NewModule("home", Prefix)
 	m.SetRoute(handle)
 

@@ -5,14 +5,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
+
+	"github.com/verdverm/veg/pkg/tui"
 )
 
 var tuiLong = `a terminal interface to Veg and CUE`
 
 func TuiRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = tui.Run(args, flags.RootPflags)
 
 	return err
 }

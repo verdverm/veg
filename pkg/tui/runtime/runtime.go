@@ -18,6 +18,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/tui/components/commandlist"
 	"github.com/verdverm/veg/pkg/tui/components/dialogs"
 	"github.com/verdverm/veg/pkg/tui/components/topbar"
@@ -31,6 +32,12 @@ const DefaultPath = "home"
 // dialog overlay, scoped key dispatch, and the theme. Pages are reached only
 // through core.Page plus its optional capability interfaces.
 type Runtime struct {
+	// R is the core veg runtime the TUI is backed by. Modules receive it at
+	// construction; the TUI runtime only holds it so the composition root can
+	// hand it back. Nil is allowed: a pure model test needs no CUE, database,
+	// or container engine.
+	R *runtime.Runtime
+
 	// modules by prefix: the registry is the module list, nothing more.
 	byPrefix map[string]core.Module
 
@@ -66,6 +73,10 @@ type Runtime struct {
 // blocking belongs to a module command, which is what makes the whole runtime
 // constructible in a pure model test.
 type Options struct {
+	// Runtime is the core veg runtime, already loaded and with services
+	// initialized. Nil is allowed for headless model tests.
+	Runtime *runtime.Runtime
+
 	Modules []core.Module
 	// InitialPath is the path shown at startup, e.g. "home" or
 	// "agent/sessions/mock-1/chat".
@@ -78,6 +89,7 @@ type Options struct {
 // the runtime at Options.InitialPath.
 func NewRuntime(opts Options) (*Runtime, error) {
 	r := &Runtime{
+		R:        opts.Runtime,
 		byPrefix: make(map[string]core.Module, len(opts.Modules)),
 		theme:    core.DefaultTheme(),
 		globals:  core.DefaultGlobalBindings(),
@@ -288,6 +300,9 @@ func (r *Runtime) navigate(dest core.Destination) {
 	r.args = copyArgs(dest.Args)
 	r.page = page
 }
+
+// Runtime is the core veg runtime this TUI was built over.
+func (r *Runtime) Runtime() *runtime.Runtime { return r.R }
 
 // ActivePage is the page the active destination resolved to.
 func (r *Runtime) ActivePage() core.Page { return r.page }

@@ -15,6 +15,7 @@ package agent
 import (
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/tui/components/dialogs"
 	"github.com/verdverm/veg/pkg/tui/core"
 	"github.com/verdverm/veg/pkg/tui/modules/agent/pages/chat"
@@ -30,8 +31,10 @@ const (
 	DialogEnvirons = "agent.envs"
 )
 
-// Module builds the agent module over a service.
-func Module(svc session.Service) core.Module {
+// Module builds the agent module over the core runtime and a session service.
+// The runtime is held for the later real-service phase; the mock store needs
+// nothing from it.
+func Module(_ *runtime.Runtime, svc session.Service) core.Module {
 	// selection is the module's own state: options picked in the dialogs, mocked
 	// for now. Pages never see it.
 	var selection struct {
