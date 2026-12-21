@@ -33,18 +33,39 @@ Learn more about CUE: [cuelang.org](https://cuelang.org) | [cuetorials.com](http
 
 ## Documentation
 
-Please see the [project wiki](https://github.com/verdverm/veg/wiki) to learn more.
+Please see the [./docs/user](./docs/user) directory to learn more.
 
-We also use GitHub issues and discussions. Use whichever is easiest for you!
+You can also find older (though mostly accurate) [hosted docs](https://hofstadter.io)
+while the major rework is in progress.
 
 
 ## Installation
 
-You can find the latest downloads on the
-[GitHub releases page](https://github.com/verdverm/veg/releases).
-This is the preferred method.
+Before we have release binaries, build from source
 
-If you already have veg, install a specific version with `veg update --version vX.Y.Z`.
+```sh
+# clone main repo
+git clone https://github.com/verdverm/veg
+cd veg
+
+# clone ADK patches
+pushd .extern
+git clone https://github.com/verdverm/adk-go adk
+popd
+
+# build / install veg
+go install ./cmd/veg
+```
+
+Once you have `veg` installed, you can run ... to rebuild
+
+```sh
+veg env sync veg-cli-local
+```
+
+<!-- You can find the latest downloads on the
+[GitHub releases page](https://github.com/verdverm/veg/releases).
+This is the preferred method. -->
 
 ```shell
 # Shell Completions (bash, zsh, fish, power-shell)
@@ -61,12 +82,12 @@ veg version
 A brief overview of the project structure:
 
 -   `cmd/veg/`: The main entrypoint for the `veg` CLI.
+-   `schemas/`: Core CUE schemas tied to the core features.
+-   `catalogs/`: Reusable packs across veg's features.
+-   `design/`: veg's own CUE design files for self code gen.
+-   `pkg/`: Core logic for veg's various subcommands.
 -   `pkg/veg/`: Core metadata, runtime, and generator logic (`#veg`).
 -   `pkg/flow/`: The source for `veg flow` and the task engine.
--   `pkg/`: Core logic for veg's various subcommands.
--   `schemas/`: Core CUE schemas tied to the core features.
--   `catalogs/`: The in-tree creators (starter kits and CLI codegen).
--   `design/`: veg's own CUE design, used for the CLI.
 -   `extensions/`: The VS Code extension and agent clients.
 -   `.extern/`: Ignored local ADK and Dagger source trees used by development builds.
 
