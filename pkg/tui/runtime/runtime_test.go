@@ -86,9 +86,6 @@ func (p *fakePage) HelpSections() []core.HelpSection { return p.help }
 
 func (p *fakePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		p.width = msg.Width
-		p.height = msg.Height
 	case tea.KeyPressMsg:
 		p.keysSeen = append(p.keysSeen, msg.String())
 	case tea.PasteMsg, tea.PasteStartMsg, tea.PasteEndMsg, tea.KeyReleaseMsg:
@@ -97,6 +94,14 @@ func (p *fakePage) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		p.otherCount++
 	}
 	return p, nil
+}
+
+// SetSize implements core.Sizeable: the runtime sizes pages synchronously in
+// Update with the window minus the topbar. tea.WindowSizeMsg never reaches a
+// page, so the fake has no case for it.
+func (p *fakePage) SetSize(width, height int) {
+	p.width = width
+	p.height = height
 }
 
 // SetTheme implements core.ThemeReceiver, recording the push.
@@ -851,9 +856,10 @@ func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
 	app := newTestApp(t, pathHome, mod)
 	page := mod.page(t, pathHome)
 
-	// The page owns the whole window, so its layer starts at the origin.
+	// The topbar is the root column's first child; the page's layers start below
+	// it, so the page area begins at the bar's rendered height.
 	view := app.View()
-	headerBottom := 0
+	headerBottom := lipgloss.Height(app.topbar.View())
 	msg := click(t, app, 2, headerBottom)
 	if msg == nil {
 		t.Fatalf("no hit at the top of the page area; view height %d", len(strings.Split(view.Content, "\n")))
@@ -873,6 +879,9 @@ func TestClickRoutesByLayerIDWithRelativeCoords(t *testing.T) {
 	}
 	if page.hitRelX != 2 {
 		t.Errorf("relX = %d, want 2", page.hitRelX)
+	}
+	if page.hitRelY != 0 {
+		t.Errorf("relY = %d, want 0 — the click was on the page's first row", page.hitRelY)
 	}
 }
 
@@ -939,9 +948,10 @@ func TestPageCursorResolvesToAbsoluteFramePosition(t *testing.T) {
 	if view.Cursor.X != 3 {
 		t.Errorf("cursor X = %d, want 3", view.Cursor.X)
 	}
-	// The page owns the whole window, so its single layer starts at the origin.
-	if view.Cursor.Y != 0 {
-		t.Errorf("cursor Y = %d, want 0", view.Cursor.Y)
+	// The page group is placed below the topbar, so its single layer starts at
+	// the bar's rendered height, not at the origin.
+	if want := lipgloss.Height(app.topbar.View()); view.Cursor.Y != want {
+		t.Errorf("cursor Y = %d, want %d", view.Cursor.Y, want)
 	}
 }
 
@@ -957,10 +967,10 @@ func TestStackedPageCursorLandsOnItsOwnLayer(t *testing.T) {
 		t.Fatal("no cursor on the frame")
 	}
 	// The second layer sits below the first, so its absolute Y must be deeper
-	// than the first layer's row. The runtime adds no header, so the first
-	// layer starts at row 0 and a one-row layer puts the second at row 1.
-	if view.Cursor.Y != 1 {
-		t.Errorf("cursor Y = %d, want the second stacked layer at row 1", view.Cursor.Y)
+	// than the first layer's row: the topbar height plus the one-row layer
+	// above it.
+	if want := lipgloss.Height(app.topbar.View()) + 1; view.Cursor.Y != want {
+		t.Errorf("cursor Y = %d, want the second stacked layer at row %d", view.Cursor.Y, want)
 	}
 }
 
@@ -990,9 +1000,11 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 
 	app := newTestApp(t, pathHome, mod)
 	before := app.View().Cursor
-	// The page's own layer is first, at the origin: no header shifts it down.
-	if before == nil || before.Y != 0 {
-		t.Fatalf("page cursor = %+v, want Y 0", before)
+	// The page's own layer is first in the page group, which starts below the
+	// topbar: the topbar height shifts it down.
+	pageTop := lipgloss.Height(app.topbar.View())
+	if before == nil || before.Y != pageTop {
+		t.Fatalf("page cursor = %+v, want Y %d", before, pageTop)
 	}
 
 	send(t, app, keyP(t))
@@ -1009,8 +1021,8 @@ func TestDialogCursorWinsOverPageCursor(t *testing.T) {
 	}
 
 	send(t, app, keyEsc(t))
-	if back := app.View().Cursor; back == nil || back.Y != 0 {
-		t.Errorf("page cursor %+v did not return after close", back)
+	if back := app.View().Cursor; back == nil || back.Y != pageTop {
+		t.Errorf("page cursor %+v did not return after close, want Y %d", back, pageTop)
 	}
 }
 
@@ -1062,14 +1074,16 @@ func TestPageSizeForwardedOnResize(t *testing.T) {
 		t.Errorf("page width = %d, want 120", page.width)
 	}
 
-	// The page owns the whole window: the runtime forwards the size it was
-	// given and composes nothing around the page.
-	if page.height != 40 {
-		t.Errorf("page height = %d, want the window height of 40", page.height)
+	// The page gets its slice of the frame: the window minus the topbar's
+	// rendered height. The runtime composes the bar itself.
+	barHeight := lipgloss.Height(app.topbar.View())
+	if want := 40 - barHeight; page.height != want {
+		t.Errorf("page height = %d, want the window height of 40 minus the %d-row topbar", page.height, barHeight)
 	}
 }
 
-// The page owns the window, so the frame is exactly what the page rendered.
+// The frame is the topbar above the page's own layers: the runtime composes the
+// bar and places the page group below it, and adds nothing else.
 func TestFrameIsThePageContent(t *testing.T) {
 	for _, size := range []tea.WindowSizeMsg{
 		{Width: 60, Height: 24}, {Width: 120, Height: 40}, {Width: 20, Height: 6},
@@ -1079,9 +1093,10 @@ func TestFrameIsThePageContent(t *testing.T) {
 		app := newTestApp(t, pathHome, mod)
 
 		send(t, app, size)
-		if got := len(strings.Split(app.View().Content, "\n")); got != 2 {
-			t.Errorf("frame is %d lines at %dx%d, want the page's 2 layers",
-				got, size.Width, size.Height)
+		want := lipgloss.Height(app.topbar.View()) + 2
+		if got := len(strings.Split(app.View().Content, "\n")); got != want {
+			t.Errorf("frame is %d lines at %dx%d, want the topbar plus the page's 2 layers (%d)",
+				got, size.Width, size.Height, want)
 		}
 	}
 }

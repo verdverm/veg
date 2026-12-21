@@ -26,7 +26,7 @@ func chatAt(tb testing.TB) *chatPage {
 	tb.Helper()
 	store := NewMockStore()
 	p := newChatPage(core.PageCtx{Theme: core.DefaultTheme()}, NewState(store), "7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41").(*chatPage)
-	p.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	p.SetSize(80, 24)
 
 	snap, err := store.GetSession("7f3a1c92-4b8e-4d61-9a0c-2e5f8b1d3a41")
 	if err != nil {
