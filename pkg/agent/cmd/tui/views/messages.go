@@ -4,7 +4,7 @@ import (
 	"github.com/verdverm/veg/pkg/agent/cmd/tui/components/messages"
 )
 
-// Transcript rendering lives in components/messages; the Model builds the
+// Chat history rendering lives in components/messages; the Model builds the
 // Deps each render needs and exposes the entry color the renderer takes.
 type (
 	toolVerbosity    = messages.ToolVerbosity

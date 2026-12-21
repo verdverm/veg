@@ -1,0 +1,7 @@
+│ 0     · · 0-1 | $
+│
+│ ╭────────────────────────────────────────────────╮
+│ │  ┃fs_grep: pkg/tui *.go ToolVerbosity         │
+│ │ pkg/tui ok                                     │
+│ │ messages/verbosity.go:5:type ToolVerbosity int │
+│ ╰────────────────────────────────────────────────╯

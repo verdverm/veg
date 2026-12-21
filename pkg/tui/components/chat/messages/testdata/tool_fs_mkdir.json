@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "creates",
+      "contains": ["fs_mkdir", "tmp/out"],
+      "call": {"id": "call-1", "name": "fs_mkdir", "args": {"path": "tmp/out"}},
+      "done": {"path": "tmp/out", "status": "ok"},
+      "failed": {"path": "tmp/out", "status": "error", "error": "exists as a file"}
+    }
+  ]
+}

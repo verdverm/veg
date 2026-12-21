@@ -166,6 +166,10 @@ func (m model) View() tea.View {
 }
 ```
 
+`LayerHitMsg` is not a Charm type — the example defines it locally along with
+its own `Update` case. An app can widen it (relative coordinates, hit bounds,
+other payload) but should keep that message its own type.
+
 `Update` then dispatches on the layer ID. `OnMouse` runs against the last
 rendered frame, so hit testing is never stale — no geometry bookkeeping needed.
 Semantic, stable layer IDs ("chat.input", "list.table") are the routing keys.

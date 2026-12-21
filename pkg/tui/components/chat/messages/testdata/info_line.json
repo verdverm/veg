@@ -1,0 +1,127 @@
+{
+  "render": "info",
+  "width": 60,
+  "cases": [
+    {
+      "name": "full",
+      "info_index": 1,
+      "complete": true,
+      "curr_env": "oci://registry/veg-env:debian13",
+      "cost": {
+        "e2": "0.0042"
+      },
+      "contains": [
+        "cache 300/1.2k",
+        "$0.0042",
+        "debian13"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "say something"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "timestamp": "2025-03-04T03:04:02Z",
+          "usage": {
+            "prompt": 1200,
+            "candidates": 450,
+            "cached": 300
+          },
+          "state": {
+            "currEnv": "oci://registry/veg-env:debian13"
+          },
+          "parts": [
+            {
+              "text": "done"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "processing",
+      "info_index": 1,
+      "complete": false,
+      "processing": true,
+      "spinner": "\uf0c8",
+      "curr_env": "oci://registry/veg-env:debian13",
+      "cost": {
+        "e2": "0.0042"
+      },
+      "contains": [
+        "cache",
+        "debian13"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "say something"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "timestamp": "2025-03-04T03:04:02Z",
+          "usage": {
+            "prompt": 1200,
+            "candidates": 450,
+            "cached": 300
+          },
+          "parts": [
+            {
+              "text": "stream"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "minimal",
+      "info_index": 0,
+      "complete": true,
+      "contains": [
+        "0-1"
+      ],
+      "events": [
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "text": "no usage yet"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "zero_prompt_no_div",
+      "info_index": 0,
+      "complete": true,
+      "contains": [
+        "cache 0/0"
+      ],
+      "events": [
+        {
+          "author": "agent",
+          "usage": {
+            "prompt": 0,
+            "candidates": 0,
+            "cached": 0
+          },
+          "parts": [
+            {
+              "text": "empty usage"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

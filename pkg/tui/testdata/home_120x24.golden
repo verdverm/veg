@@ -1,0 +1,8 @@
+home
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+veg tui
+a mock runtime, no database, no container engine
+
+  • ctrl+space   commands, anywhere
+  • ctrl+?       aggregated help from every module
+  • q / ctrl+c   quit

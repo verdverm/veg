@@ -47,8 +47,9 @@ case tea.MouseMotionMsg:  // hover / drag (with button held per docs)
   `AllMotion` adds hover/drag).
 - Routing pointer events to the component under the pointer: `view.OnMouse` +
   `lipgloss.Compositor.Hit` (see [lipgloss.md](lipgloss.md)). `OnMouse` runs
-  against the last rendered frame and converts raw events into addressed
-  messages like `LayerHitMsg{ID, Mouse, RelX, RelY}`.
+  against the last rendered frame and converts raw events into an addressed
+  message — the `clickable` example defines a local `LayerHitMsg{ID, Mouse}`
+  for this; an app adds whatever coordinates its own routing needs.
 - Bubbles coverage: viewport handles wheel natively; table/textarea do not —
   synthesize key presses for them.
 

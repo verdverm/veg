@@ -1,0 +1,21 @@
+{
+  "width": 60,
+  "cases": [
+    {
+      "name": "single",
+      "contains": ["keep the header measured"],
+      "events": [{"author": "user", "parts": [{"text": "keep the header measured, never hardcoded"}]}]
+    },
+    {
+      "name": "multiline",
+      "contains": ["first line", "second line"],
+      "events": [{"author": "user", "parts": [{"text": "first line\nsecond line of the prompt"}]}]
+    },
+    {
+      "name": "narrow",
+      "width": 34,
+      "contains": ["prompt"],
+      "events": [{"author": "user", "parts": [{"text": "a long prompt that has to wrap at a narrow width for the box to hold it"}]}]
+    }
+  ]
+}

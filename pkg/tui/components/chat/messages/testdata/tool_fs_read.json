@@ -1,0 +1,21 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "plain",
+      "contains": ["fs_read", "docs/plan.md", "step 1"],
+      "call": {"id": "call-1", "name": "fs_read", "args": {"path": "docs/plan.md"}},
+      "done": {"path": "docs/plan.md", "startLine": 1, "endLine": 20, "content": "step 1: route table\nstep 2: chrome"},
+      "failed": {"path": "docs/plan.md", "status": "error", "error": "no such file"}
+    },
+    {
+      "name": "ranged_truncated",
+      "contains": ["fs_read", "pkg/tui/core/route.go", "truncated"],
+      "call": {"id": "call-2", "name": "fs_read", "args": {"path": "pkg/tui/core/route.go", "startLine": 1, "endLine": 40}},
+      "done": {"path": "pkg/tui/core/route.go", "startLine": 1, "endLine": 40, "truncated": true, "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15"},
+      "failed": {"path": "pkg/tui/core/route.go", "status": "error", "error": "permission denied"}
+    }
+  ]
+}

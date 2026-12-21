@@ -7,14 +7,14 @@ import (
 
 func renderMessages(m *Model) []string {
 	events := m.chatEvents()
-	if m.transcript == nil {
-		m.transcript = messages.NewSession()
+	if m.chatHistory == nil {
+		m.chatHistory = messages.NewSession()
 	}
 	ctx := messages.SessionContext{
 		Events: events, Deps: m.msgDeps(), InfoStyles: m.msgInfoStyles(),
 		Width: m.subwidth, Processing: m.sessionProcessing(), Summaries: messageSummaries(m, events),
 	}
-	return m.transcript.View(ctx)
+	return m.chatHistory.View(ctx)
 }
 
 func messageSummaries(m *Model, events []*session.Event) map[int]string {

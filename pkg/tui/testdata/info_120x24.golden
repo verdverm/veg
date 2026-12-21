@@ -1,0 +1,10 @@
+info
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+layers
+  veg tui — tracer bullet
+  core: contracts only, charm + stdlib
+  components: dialogs, commandlist, flex
+  modules: home, agent, search, info
+  runtime: the only model that returns a view
+
+· · · · · · · · · · · · · · · · · · · ·

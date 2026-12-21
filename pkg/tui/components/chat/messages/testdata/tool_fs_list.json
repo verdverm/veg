@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "tree",
+      "contains": ["fs_list", "pkg/tui", "app.go"],
+      "call": {"id": "call-1", "name": "fs_list", "args": {"path": "pkg/tui"}},
+      "done": {"path": "pkg/tui", "status": "ok", "output": "app.go\ncore/\ncomponents/"},
+      "failed": {"path": "pkg/tui", "status": "error", "error": "not a directory"}
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "matches",
+      "contains": ["fs_grep", "pkg/tui", "ToolVerbosity"],
+      "call": {"id": "call-1", "name": "fs_grep", "args": {"path": "pkg/tui", "glob": "*.go", "regexp": "ToolVerbosity"}},
+      "done": {"path": "pkg/tui", "status": "ok", "output": "messages/verbosity.go:5:type ToolVerbosity int"},
+      "failed": {"path": "pkg/tui", "status": "error", "error": "invalid regexp"}
+    }
+  ]
+}

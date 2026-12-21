@@ -230,10 +230,10 @@ func (m *chatModel) Init() tea.Cmd {
 // whose rendered box covers content row relY, or "" when the row belongs to
 // any other component.
 func (m *chatModel) userPromptTextAt(relY int) string {
-	if m.root.transcript == nil {
+	if m.root.chatHistory == nil {
 		return ""
 	}
-	return m.root.transcript.UserPromptTextAt(m.viewport.YOffset() + relY)
+	return m.root.chatHistory.UserPromptTextAt(m.viewport.YOffset() + relY)
 }
 
 // copyUserPromptCmd writes a user message's original text to the clipboard.
@@ -288,7 +288,7 @@ func (m *chatModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.renderMessagesTo()
 
 	case TickMsg:
-		// Only the status clock changes on frame ticks; settled transcript
+		// Only the status clock changes on frame ticks; settled chat history
 		// content remains cached.
 
 	case activityMsg:

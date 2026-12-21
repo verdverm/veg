@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "edits",
+      "contains": ["cache_edit", "plan:step2"],
+      "call": {"id": "call-1", "name": "cache_edit", "args": {"key": "plan:step2"}},
+      "done": {"key": "plan:step2", "status": "ok"},
+      "failed": {"key": "plan:step2", "status": "error", "error": "cache miss"}
+    }
+  ]
+}

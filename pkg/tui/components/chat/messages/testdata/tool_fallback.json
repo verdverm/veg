@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "unknown",
+      "contains": ["mystery_tool", "alpha"],
+      "call": {"id": "call-1", "name": "mystery_tool", "args": {"alpha": "one", "beta": 2}},
+      "done": {"result": "raw payload"},
+      "failed": {"error": "unknown failure"}
+    }
+  ]
+}

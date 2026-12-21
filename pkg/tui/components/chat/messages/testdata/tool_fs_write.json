@@ -1,0 +1,21 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "small",
+      "contains": ["fs_write", "pkg/tui/core/route.go", "package core"],
+      "call": {"id": "call-1", "name": "fs_write", "args": {"path": "pkg/tui/core/route.go", "content": "package core\n\nfunc Route() {}\n"}},
+      "done": {"path": "pkg/tui/core/route.go", "status": "ok"},
+      "failed": {"path": "pkg/tui/core/route.go", "status": "error", "error": "read-only fs"}
+    },
+    {
+      "name": "long_content",
+      "contains": ["fs_write", "notes.md", "line 14"],
+      "call": {"id": "call-2", "name": "fs_write", "args": {"path": "notes.md", "content": "line 1 of the written file\nline 2 of the written file\nline 3 of the written file\nline 4 of the written file\nline 5 of the written file\nline 6 of the written file\nline 7 of the written file\nline 8 of the written file\nline 9 of the written file\nline 10 of the written file\nline 11 of the written file\nline 12 of the written file\nline 13 of the written file\nline 14 of the written file\n"}},
+      "done": {"path": "notes.md", "status": "ok"},
+      "failed": {"path": "notes.md", "status": "error", "error": "disk full"}
+    }
+  ]
+}

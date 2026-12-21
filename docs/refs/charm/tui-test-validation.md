@@ -1,8 +1,15 @@
 # TUI test and validation without running the TUI
 
+> Moved out of `docs/refs/charm/` (veg research is not a dependency reference).
+> Written before the `pkg/tui` port: references below to `pkg/agent/cmd/tui`
+> (`common.SessionList`, `applyTheme`, `renderMessages`, `InitialModel`) are
+> historical. The same techniques now live in `pkg/tui`: same-package headless
+> runs in `headless_test.go`, `cmdtest` for resolving command chains, and
+> `goldentest` for normalized view-content goldens.
+
 Research into testing and validating the veg TUI without launching an
 interactive terminal. Findings are based on the Charm source trees under
-`.extern/charmbracelet/`: Bubble Tea v2.2.0, Bubbles v2.2.2, Lip Gloss v2.1.1,
+`.extern/charm/`: Bubble Tea v2.2.0, Bubbles v2.2.2, Lip Gloss v2.1.1,
 and Glamour v2.0.1. These match the `charm.land/...` versions used by veg.
 
 ## TL;DR
@@ -51,7 +58,7 @@ are not the default way components test behavior.
 ## 2. Bubble Tea v2 headless controls
 
 `charm.land/bubbletea/v2` exposes these testing-relevant options in
-`.extern/charmbracelet/bubbletea/options.go`:
+`.extern/charm/bubbletea/options.go`:
 
 | Option | Test purpose |
 | --- | --- |
@@ -411,24 +418,24 @@ refactor, then introduces only the seams needed for runtime-dependent flows.
 
 All paths are relative to this repository:
 
-- Program options: `.extern/charmbracelet/bubbletea/options.go`
-- Program run/send/quit/wait: `.extern/charmbracelet/bubbletea/tea.go`
-- Batch versus sequence: `.extern/charmbracelet/bubbletea/commands.go`
-- Full-run tests: `.extern/charmbracelet/bubbletea/tea_test.go`,
+- Program options: `.extern/charm/bubbletea/options.go`
+- Program run/send/quit/wait: `.extern/charm/bubbletea/tea.go`
+- Batch versus sequence: `.extern/charm/bubbletea/commands.go`
+- Full-run tests: `.extern/charm/bubbletea/tea_test.go`,
   `screen_test.go`, `quit_lifecycle_test.go`, and `tty_test.go`
-- Renderer tests: `.extern/charmbracelet/bubbletea/cursed_renderer_test.go`
+- Renderer tests: `.extern/charm/bubbletea/cursed_renderer_test.go`
 - Terminal-output goldens:
-  `.extern/charmbracelet/bubbletea/testdata/TestViewModel/`
+  `.extern/charm/bubbletea/testdata/TestViewModel/`
 - Direct component/content tests:
-  `.extern/charmbracelet/bubbles/textarea/textarea_test.go`,
-  `.extern/charmbracelet/bubbles/table/table_test.go`,
-  `.extern/charmbracelet/bubbles/help/help_test.go`, and
-  `.extern/charmbracelet/bubbles/viewport/viewport_test.go`
-- Lip Gloss goldens: `.extern/charmbracelet/lipgloss/tree/tree_test.go`
-- Glamour renderer tests: `.extern/charmbracelet/glamour/glamour_test.go`
+  `.extern/charm/bubbles/textarea/textarea_test.go`,
+  `.extern/charm/bubbles/table/table_test.go`,
+  `.extern/charm/bubbles/help/help_test.go`, and
+  `.extern/charm/bubbles/viewport/viewport_test.go`
+- Lip Gloss goldens: `.extern/charm/lipgloss/tree/tree_test.go`
+- Glamour renderer tests: `.extern/charm/glamour/glamour_test.go`
 - Disabled v1 teatest example:
-  `.extern/charmbracelet/bubbletea/examples/simple/main_test.go`
+  `.extern/charm/bubbletea/examples/simple/main_test.go`
 - v2 testing-relevant options:
-  `.extern/charmbracelet/bubbletea/UPGRADE_GUIDE_V2.md`
-- veg integration points: `pkg/agent/cmd/chat.go`,
-  `pkg/agent/cmd/tui/root.go`, `list.go`, `chat.go`, `dialog.go`, and `msgs.go`
+  `.extern/charm/bubbletea/UPGRADE_GUIDE_V2.md`
+- Application integration points: `pkg/tui` (headless and golden tests in
+  `pkg/tui`, `pkg/tui/runtime`, and `pkg/tui/internal/cmdtest`)

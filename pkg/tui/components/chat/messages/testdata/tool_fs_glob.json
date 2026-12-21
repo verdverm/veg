@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "matches",
+      "contains": ["fs_glob", "**/*.go", "app.go"],
+      "call": {"id": "call-1", "name": "fs_glob", "args": {"glob": "**/*.go"}},
+      "done": {"glob": "**/*.go", "status": "ok", "output": "pkg/tui/app.go\npkg/tui/core/route.go"},
+      "failed": {"glob": "**/*.go", "status": "error", "error": "bad pattern"}
+    }
+  ]
+}

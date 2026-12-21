@@ -31,7 +31,7 @@ import (
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
-// ErrMsg is aliased from utils so pages and the shell share one type.
+// ErrMsg is aliased from utils so pages and the runtime share one type.
 type ErrMsg = utils.ErrMsg
 
 const rootLayerHeader = "header"
@@ -88,7 +88,7 @@ type Model struct {
 	streamingOrder   []string
 
 	// Retained Session > Message > Part component tree.
-	transcript *messages.Session
+	chatHistory *messages.Session
 
 	currSid             string
 	currSessTitle       string
@@ -789,8 +789,8 @@ func (m *Model) clearSession() {
 	m.currTitle = ""
 	m.session = nil
 	m.asession = nil
-	if m.transcript != nil {
-		m.transcript.Reset()
+	if m.chatHistory != nil {
+		m.chatHistory.Reset()
 	}
 	m.clearStreamEvents()
 	m.refreshSessionStats()

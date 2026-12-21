@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "removes",
+      "contains": ["fs_del", "tmp/old.txt"],
+      "call": {"id": "call-1", "name": "fs_del", "args": {"path": "tmp/old.txt"}},
+      "done": {"path": "tmp/old.txt", "status": "ok"},
+      "failed": {"path": "tmp/old.txt", "status": "error", "error": "permission denied"}
+    }
+  ]
+}

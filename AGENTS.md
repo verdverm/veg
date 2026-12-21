@@ -183,6 +183,5 @@ Core dependency source trees live under `.extern/`: ADK is at `.extern/adk` and 
 | Document | Contents |
 | --- | --- |
 | [README](README.md) | Project introduction and usage |
-| [Tasks](TASKS.md) | Current task list |
-| [Subsystem reference](docs/working/hof-port-report.md) | Detailed source map, internals, decisions, and open questions |
-| [Charm v2 report](docs/working/charm-v2-report.md) | Terminal UI technical notes |
+| [references](docs/refs) | Helpful documents for dependencies and related projects |
+
