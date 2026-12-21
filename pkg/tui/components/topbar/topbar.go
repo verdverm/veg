@@ -65,13 +65,9 @@ func (m *Model) breadcrumb() string {
 // than cached, so View stays repeatable and never mutates the model.
 func (m *Model) View() string {
 	content := m.breadcrumb()
-	style := m.theme.Border()
-	if m.width > 0 {
-		// The border takes two cells; the inner width is what is left. Width is
-		// set on the style so the right border lands at the frame edge rather
-		// than hugging the text.
-		style = style.Width(max(1, m.width-2))
-	}
+	style := lipgloss.NewStyle().
+		Border(lipgloss.NormalBorder(), false, false, true, false).
+		Width(max(1, m.width))
 	return style.Render(content)
 }
 

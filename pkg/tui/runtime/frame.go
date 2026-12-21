@@ -7,7 +7,6 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/verdverm/veg/pkg/tui/components/flex"
-	"github.com/verdverm/veg/pkg/tui/components/topbar"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -40,9 +39,6 @@ func (r *Runtime) topbarOffset() int {
 	}
 	return lipgloss.Height(r.topbar.View())
 }
-
-// topbarModel is the runtime's topbar component.
-func newTopbar(t core.Theme, path string) *topbar.Model { return topbar.New(t, path) }
 
 // forward sends a message to the active page and returns its command.
 func (r *Runtime) forward(msg tea.Msg) tea.Cmd {
