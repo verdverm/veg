@@ -6,8 +6,43 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/verdverm/veg/pkg/tui/components/flex"
+	"github.com/verdverm/veg/pkg/tui/components/topbar"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
+
+// topbar is the one-row header the runtime places above the active page.
+//
+// rootColumn builds the root flex column: the topbar is a fixed-height first
+// child and the page's layers are the flex child that takes the rest of the
+// window. flex measures the topbar's rendered height, so nothing here counts
+// rows.
+func (r *Runtime) rootColumn(pageLayers []*lipgloss.Layer) []*lipgloss.Layer {
+	r.topbar.SetWidth(r.width)
+	r.topbar.SetPath(r.path)
+
+	pageBox := flex.New(flex.DirColumn)
+	for _, l := range pageLayers {
+		pageBox.Children = append(pageBox.Children, l)
+	}
+	pageBox.Flex = 1
+
+	root := flex.New(flex.DirColumn, r.topbar.Layer(), pageBox)
+	root.SetSize(r.width, r.height)
+	flex.Arrange(root, r.width, r.height)
+	return root.Layers()
+}
+
+// topbarOffset is the rendered height the topbar takes above the page's layers.
+func (r *Runtime) topbarOffset() int {
+	if r.width <= 0 {
+		return 0
+	}
+	return lipgloss.Height(r.topbar.View())
+}
+
+// topbarModel is the runtime's topbar component.
+func newTopbar(t core.Theme, path string) *topbar.Model { return topbar.New(t, path) }
 
 // forward sends a message to the active page and returns its command.
 func (r *Runtime) forward(msg tea.Msg) tea.Cmd {
@@ -33,10 +68,11 @@ func (r *Runtime) forwardSize() tea.Cmd {
 func (r *Runtime) View() tea.View {
 	pageLayers, pageOffsets := r.pageLayers()
 
-	root := lipgloss.NewLayer("", pageLayers...)
+	layers := r.rootColumn(pageLayers)
+	root := lipgloss.NewLayer("", layers...)
 	offsets := core.NewOffsets()
 	for id, p := range pageOffsets {
-		offsets.Set(id, p)
+		offsets.Set(id, image.Point{X: p.X, Y: p.Y + r.topbarOffset()})
 	}
 
 	overlay := r.dialogs.Layer(r.width, r.height)

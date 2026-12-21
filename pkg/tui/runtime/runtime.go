@@ -19,6 +19,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/tui/components/commandlist"
 	"github.com/verdverm/veg/pkg/tui/components/dialogs"
+	"github.com/verdverm/veg/pkg/tui/components/topbar"
 	"github.com/verdverm/veg/pkg/tui/core"
 )
 
@@ -45,6 +46,10 @@ type Runtime struct {
 	help        []core.HelpSection
 
 	dialogs core.DialogManager
+
+	// topbar is the one-row header every page renders under. It is the root
+	// flex column's first child; the page's layers take the remaining height.
+	topbar *topbar.Model
 
 	// page is the page currently shown and path is the destination it came
 	// from. Retention, history, and init-once are the module's business.
@@ -76,6 +81,7 @@ func NewRuntime(opts Options) (*Runtime, error) {
 		theme:    core.DefaultTheme(),
 		globals:  core.DefaultGlobalBindings(),
 		modules:  opts.Modules,
+		topbar:   topbar.New(core.DefaultTheme(), opts.InitialPath),
 	}
 
 	// The registry must be complete before anything resolves a path. An empty
@@ -143,6 +149,7 @@ func (r *Runtime) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// would leave them rendering the startup theme. A page a module retains
 		// and hands back later gets the theme pushed on navigate.
 		r.dialogs.SetTheme(r.theme)
+		r.topbar.SetTheme(r.theme)
 		r.pushTheme(r.page)
 		return r, nil
 
