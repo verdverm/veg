@@ -37,7 +37,7 @@ var goldenRoutes = []struct {
 	{name: "search_history", path: "search/history"},
 	{name: "search_query", path: "search/mock"},
 	{name: "agent_list", path: "agent/list"},
-	{name: "agent_chat", path: "agent/list/chat"},
+	{name: "agent_chat", path: "agent/chat"},
 	{name: "notfound", path: "bogus/route"},
 }
 

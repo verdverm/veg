@@ -40,7 +40,7 @@ func clickAt(tb testing.TB, app *runtime.Runtime, x, y int) {
 // The chat input is the flex column's fixed-height bottom child, so a click on
 // it only focuses the draft when the layer's Y matches the arranged rect.
 func TestClickOnChatInputFocusesTheDraft(t *testing.T) {
-	a := openAt(t, agent.ArgChat, agent.PathChat(agent.SeedSessionIDs[0]).Args)
+	a := openAt(t, agent.RouteChat, agent.PathChat(agent.SeedSessionIDs[0]).Args)
 	if !strings.Contains(a.content(t), "alt+enter submit") {
 		t.Fatalf("chat input hint is not on screen:\n%s", a.content(t))
 	}

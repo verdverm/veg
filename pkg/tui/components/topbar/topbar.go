@@ -26,7 +26,7 @@ const LayerID = "topbar"
 type Model struct {
 	theme core.Theme
 
-	// path is the active destination's concrete path, e.g. "agent/list/chat".
+	// path is the active destination's concrete path, e.g. "agent/chat".
 	path string
 
 	width int

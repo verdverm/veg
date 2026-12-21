@@ -59,7 +59,7 @@ func newChatPage(ctx core.PageCtx, st *State, sid SessionID) core.Page {
 	}
 }
 
-func (p *chatPage) Route() string { return ArgChat }
+func (p *chatPage) Route() string { return RouteChat }
 func (p *chatPage) Title() string { return "chat " + string(p.sid) }
 func (p *chatPage) Init() tea.Cmd { return p.load() }
 

@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/verdverm/veg/pkg/tui/core"
+	"github.com/verdverm/veg/pkg/tui/internal/goldentest"
 	"github.com/verdverm/veg/pkg/tui/modules/agent"
 )
 
@@ -37,7 +39,7 @@ func TestSmoke(t *testing.T) {
 
 	for _, path := range []string{
 		"home", "info", "search/history", "search/mock",
-		"agent/list", "agent/list/chat",
+		"agent/list", "agent/chat",
 	} {
 		send(core.NavigateMsg{Path: path, Args: agent.PathChat(agent.SeedSessionIDs[0]).Args})
 		if got := app.ActivePage().Route(); got != path {
@@ -56,7 +58,11 @@ func TestSmoke(t *testing.T) {
 
 	// dialogs and pages at a size where components clamp
 	send(tea.WindowSizeMsg{Width: 24, Height: 8})
+	send(core.NavigateMsg{Path: "home"})
 	send(core.OpenDialogMsg{ID: "commands"})
+	if lines := strings.Split(goldentest.Normalize(app.View().Content), "\n"); len(lines) < 2 || !strings.Contains(lines[1], "─") {
+		t.Errorf("topbar absent under an open dialog: %q", lines)
+	}
 	send(core.OpenDialogMsg{ID: "help"})
 	send(core.CloseDialogMsg{})
 }

@@ -128,11 +128,11 @@ func TestHeadlessNavigationWorkflow(t *testing.T) {
 	// real page rather than the not-found fallback.
 	final, out := runProgram(t, app,
 		core.NavigateMsg{Path: agent.RouteList},
-		core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-1").Args},
+		core.NavigateMsg{Path: agent.RouteChat, Args: agent.PathChat("mock-1").Args},
 	)
 
-	if got := final.ActivePath(); got != agent.ArgChat {
-		t.Errorf("path = %q, want %q", got, agent.ArgChat)
+	if got := final.ActivePath(); got != agent.RouteChat {
+		t.Errorf("path = %q, want %q", got, agent.RouteChat)
 	}
 	if !strings.Contains(goldentest.Normalize(out), "alt+enter submit") {
 		t.Error("chat input absent from the rendered frame")
@@ -147,15 +147,15 @@ func TestHeadlessRetentionAcrossNavigation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	one, _ := runProgram(t, app, core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-1").Args})
-	if got := one.ActivePath(); got != agent.ArgChat {
-		t.Fatalf("path = %q, want %q", got, agent.ArgChat)
+	one, _ := runProgram(t, app, core.NavigateMsg{Path: agent.RouteChat, Args: agent.PathChat("mock-1").Args})
+	if got := one.ActivePath(); got != agent.RouteChat {
+		t.Fatalf("path = %q, want %q", got, agent.RouteChat)
 	}
 	first := one.ActivePage()
 
-	two, _ := runProgram(t, one, core.NavigateMsg{Path: agent.ArgChat, Args: agent.PathChat("mock-2").Args})
-	if got := two.ActivePath(); got != agent.ArgChat {
-		t.Fatalf("path = %q, want %q", got, agent.ArgChat)
+	two, _ := runProgram(t, one, core.NavigateMsg{Path: agent.RouteChat, Args: agent.PathChat("mock-2").Args})
+	if got := two.ActivePath(); got != agent.RouteChat {
+		t.Fatalf("path = %q, want %q", got, agent.RouteChat)
 	}
 	if first == two.ActivePage() {
 		t.Error("two session ids share one page instance: drafts would leak between them")
@@ -209,7 +209,7 @@ func TestHeadlessPageSizeReachesThePage(t *testing.T) {
 		maxTotal int // ceiling: the window height
 	}{
 		{path: "agent/list", minBody: 5, maxTotal: windowH},
-		{path: "agent/list/chat", minBody: 5, maxTotal: windowH},
+		{path: "agent/chat", minBody: 5, maxTotal: windowH},
 	}
 
 	for _, tc := range tests {

@@ -33,12 +33,13 @@ const RouteList = Prefix + "/list"
 // configuration the caller supplies.
 const ArgsSid = "sid"
 
-// ArgChat is the concrete chat path.
-const ArgChat = RouteList + "/chat"
+// RouteChat is the chat path. It sits beside the list, not under it: a chat
+// destination is configured by args, not by nesting under the list.
+const RouteChat = Prefix + "/chat"
 
 // PathChat builds the destination for one session's chat.
 func PathChat(sid SessionID) core.Destination {
-	return core.Destination{Path: ArgChat, Args: map[string]string{ArgsSid: string(sid)}}
+	return core.Destination{Path: RouteChat, Args: map[string]string{ArgsSid: string(sid)}}
 }
 
 // Dialog IDs contributed by this module.
@@ -118,18 +119,17 @@ func Module(svc Service) core.Module {
 }
 
 // handle resolves the path below the `agent` prefix. The rest is the module's
-// own vocabulary: ["list"] is the sessions table and ["list", "chat"] is the
-// chat page, with the session it renders arriving as the ArgsSid destination
-// argument. Anything else is not served, and the runtime shows the not-found
-// page.
+// own vocabulary: ["list"] is the sessions table and ["chat"] is the chat page,
+// with the session it renders arriving as the ArgsSid destination argument.
+// Anything else is not served, and the runtime shows the not-found page.
 func handle(ctx core.PageCtx, st *State, rest []string, args map[string]string) core.Page {
-	if len(rest) == 0 || rest[0] != "list" {
+	if len(rest) != 1 {
 		return nil
 	}
-	switch {
-	case len(rest) == 1:
+	switch rest[0] {
+	case "list":
 		return newListPage(ctx, st)
-	case len(rest) == 2 && rest[1] == "chat":
+	case "chat":
 		return newChatPage(ctx, st, SessionID(args[ArgsSid]))
 	}
 	return nil

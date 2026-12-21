@@ -45,36 +45,46 @@ func (r *Runtime) forward(msg tea.Msg) tea.Cmd {
 // and rootColumn's arrange placed the group below the topbar.
 func (r *Runtime) View() tea.View {
 	pageLayers, pageOffsets := r.pageLayers()
-
-	layers, pageTop := r.rootColumn(pageLayers)
-	root := lipgloss.NewLayer("", layers...)
-	offsets := core.NewOffsets()
-	for id, p := range pageOffsets {
-		offsets.Set(id, image.Point{X: p.X, Y: p.Y + pageTop})
-	}
-
 	overlay := r.dialogs.Layer(r.width, r.height)
-
-	view := tea.NewView("")
-	view.AltScreen = true
-	view.MouseMode = tea.MouseModeCellMotion
-	view.WindowTitle = "veg"
-
-	comp := lipgloss.NewCompositor(root)
 
 	// Consume-all parity: while a dialog is open every page layer loses its ID,
 	// so Compositor.Hit can only return the overlay. Empty-ID layers are
-	// invisible to Hit.
+	// invisible to Hit. The masking happens before the frame is arranged so the
+	// topbar is still part of the root column — the dialog path is the same path,
+	// not a separate one that drops the chrome.
 	if overlay != nil {
 		masked := make([]*lipgloss.Layer, len(pageLayers))
 		for i, layer := range pageLayers {
 			copy := *layer
 			masked[i] = copy.ID("")
 		}
-		root = lipgloss.NewLayer("", masked...)
-		root.AddLayers(overlay)
-		comp = lipgloss.NewCompositor(root)
+		pageLayers = masked
 	}
+
+	layers, pageTop := r.rootColumn(pageLayers)
+	if overlay != nil {
+		// The topbar loses its ID too: with a modal up, Hit must only ever
+		// return the overlay.
+		for i, l := range layers {
+			copy := *l
+			layers[i] = copy.ID("")
+		}
+	}
+	root := lipgloss.NewLayer("", layers...)
+	offsets := core.NewOffsets()
+	for id, p := range pageOffsets {
+		offsets.Set(id, image.Point{X: p.X, Y: p.Y + pageTop})
+	}
+
+	view := tea.NewView("")
+	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion
+	view.WindowTitle = "veg"
+
+	if overlay != nil {
+		root.AddLayers(overlay)
+	}
+	comp := lipgloss.NewCompositor(root)
 
 	view.SetContent(comp.Render())
 	view.OnMouse = r.mouseHandler(comp)

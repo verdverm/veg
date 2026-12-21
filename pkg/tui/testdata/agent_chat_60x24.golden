@@ -1,3 +1,5 @@
+agent ▸ chat
+────────────────────────────────────────────────────────────
 port the tracer bullet
 coding · ds4f · agent
 
@@ -13,8 +15,6 @@ coding · ds4f · agent
   route table and resolver are in; chrome next
 03:07 user
   keep the header measured, never hardcoded
-
-
 
 ╭────────────────────────────────────────────────────────╮
 │ ┃   1 draft a prompt (submit is not wired in this      │
