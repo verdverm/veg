@@ -2,27 +2,61 @@
 
 A research report on how the core `pkg/runtime.Runtime` is created, loaded, enriched, and handed to
 subsystems — and how the CLI commands and the new TUI currently diverge from that story. The goal is
-to settle on one composition/lifecycle pattern (core runtime owns subsystems, lazily initialized and
-enriched through the core runtime) before the new TUI grows past the agent chat module.
+to settle on one composition/lifecycle pattern before the new TUI grows past the agent chat module.
 
 ---
 
 ## 1. Scope and goal
 
-Two things are being worked toward:
+Three things are being worked toward:
 
 1. **One runtime lifecycle.** `pkg/runtime.Runtime` is the single owner of the CUE load, `#veg` node
 discovery, subsystem enrichment, service startup, and the subsystem runtimes (currently only the agent
-runtime). Subsystem runtimes are created lazily by the core runtime on first use, not by each command's
-hand-rolled `prepRuntime`.
-2. **One TUI composition root.** `pkg/tui` composes all modules over both the core and agent runtimes
+runtime).
+2. **Declarative subsystem requirements.** Laziness is a new property — today every setup is eager
+(see §2.7). After the lifecycle is centralized, an entrypoint still has to say what it needs. The
+mechanism is a requirements value the entrypoint passes once:
+
+```go
+// pkg/runtime (target)
+type Needs struct {
+    Database bool      // sqlite/gorm
+    Dagger   bool      // engine container + client
+    Registry bool      // OCI registry container
+    Agent    bool      // agent runtime (implies Database)
+    Enrich   []Feature // datamodel | env | flow | agent | gen
+}
+
+func New(args []string, rflags flags.RootPflagpole, needs Needs) (*Runtime, error)
+func (R *Runtime) Ready() error       // idempotent: builds exactly what Needs asks for, once
+func (R *Runtime) AgentRuntime() (*aruntime.Runtime, error)
+func (R *Runtime) DAG() *dagger.Query // errors unless Needs.Dagger
+```
+
+3. **Standardized services/infra.** Every dialable service (§2.5.1) becomes a thin wrapper under
+`./pkg/runtime/services/*.go`, each owning three verbs: create, status, and close, plus the accessor
+the runtime exposes. The container-side pieces (`pkg/runtime/infra.go`, `pkg/container`) sit beneath
+those wrappers as the creation backends for dagger and the registry.
+
+```text
+pkg/runtime/services/
+├── database.go   gorm handle over config.Veg.DatabaseConn
+├── dagger.go     engine container (EnsureInfra path) + client dial (DaggerInit path)
+├── registry.go   OCI registry container
+├── session.go    session.Service + PromptQueue over database
+├── environ.go    environ service over session db + its own dagger client
+├── artifact.go   filesystem blob store (stub today)
+└── status.go     shared status/liveness surface for the table in §2.5.1
+```
+
+4. **One TUI composition root.** `pkg/tui` composes all modules over the core and agent runtimes
 the way commands compose over the core runtime, and will eventually wrap every subsystem (starting with
 agent chat). `pkg/tui/app.go` should be to the TUI what `prepRuntime`/`commonStart` are to a command:
 the single place where runtimes are prepared, then handed down.
 
 This report documents the current mechanics so the plan is anchored in real code, lists the concrete
-inconsistencies, corrects one wrong claim in the earlier partial plan (there is an import cycle that
-blocks the naive fix), and proposes an incremental sequence.
+inconsistencies (one of which — an import cycle between the core and agent runtimes — blocks the
+naive centralization, see §5.1), and proposes an incremental sequence.
 
 ---
 
@@ -145,7 +179,7 @@ ar.Run()                      echo server on :2257 (extension only today)
 ```
 
 Every arrow above is a separate exported call that each command makes for itself. There is no single
-`Init` and no ownership: the ordering rules (enrich before constructing the agent runtime, services
+`Ready` and no ownership: the ordering rules (enrich before constructing the agent runtime, services
 before constructing it, backfill after) exist only as comments and copy-paste.
 
 ### 2.4 Enrichment: the `Enrich*` family
@@ -179,8 +213,9 @@ func (R *Runtime) EnrichAgentic(agents []string, enrich AgenticEnricher) error {
 
 Observations:
 
-- The `agents []string` filter argument is unused in `EnrichAgentic` and `EnrichEnv`; the others use it
-  via `keepFilter`/regexp.
+- The `agents []string` filter argument is unused in `EnrichAgentic` and `EnrichEnv`;
+  `EnrichDatamodels` uses its own regexp filter and `EnrichFlows`/`EnrichGenerators` use
+  `keepFilter` (glob or regexp or prefix).
 - The enricher is a caller closure. So the real enrichment logic lives in `cmd` packages, not in the
   runtime: e.g. `datamodel` history/diff loading is duplicated in `pkg/datamodel/cmd/run.go`,
   `pkg/cuecmd/common.go`, and a variant in `pkg/gen/cmd/enrich.go`; generator decoding lives in
@@ -189,9 +224,9 @@ Observations:
 - A no-op enricher still has to be passed, which is how the feature list in every command became a
   manual checklist.
 
-### 2.5 Services
+### 2.5 Services and infra
 
-`pkg/runtime/services.go` is small: `InitServices` opens the sqlite database and stores it in `R.DB`.
+`pkg/runtime/services.go` has one method: `InitServices` opens the sqlite database and stores it in `R.DB`.
 It is not idempotent and not called by most commands.
 
 ```go
@@ -203,9 +238,34 @@ func (R *Runtime) InitServices() error {
     R.DB = db
     return nil
 }
+```
 
-Imports of the general shape: the subsystem runtimes add their own services on top (agent runtime adds
-environ + session services from `R.DB`).
+`pkg/runtime/infra.go` has the container-level infra: `EnsureInfra` = `container.InitClient` +
+`ensureRegistry` + `ensureDagger`. It starts the veg OCI registry container (port from
+`config.Veg.RegistryHost`, data under `config.Veg.RegistryData`) and the dagger engine container
+(`container://veg-dagger-engine`, config at `config.Veg.DaggerEngineConfig`). It is not called anywhere.
+`R.DaggerInit()` (`pkg/runtime/runtime.go:248`) is separate: it dials dagger and fills `R.DAG`.
+
+#### 2.5.1 Full service inventory
+
+Everything in the system that creates a connection, dial, or handle a caller must wait on:
+
+| Service | Created by | Backing | Fields / accessors | Config |
+| --- | --- | --- | --- | --- |
+| database (sqlite) | `Runtime.InitServices` (`pkg/runtime/services.go`) | gorm + `gorm.io/driver/sqlite`, file at `config.Veg.DatabaseConn` | `R.DB` | `config.Veg.DatabaseConn`, `VEG_DATABASE_CONN`, default under `config.Veg.UserDataDir` (`pkg/config/init.go`) |
+| dagger engine container | `ensureDagger` (`pkg/runtime/infra.go:81`) | docker/nerdctl/podman via `pkg/container` | none — side effect only | `config.Veg.DaggerEngineConfig` |
+| dagger client | `Runtime.DaggerInit` (`pkg/runtime/runtime.go:248`), `environ.Initialize` (`pkg/agent/services/environ/dagger_client.go:29`) | `dagger.io/dagger` Connect, sets `VEG_EXPERIMENTAL_DAGGER_RUNNER_HOST` | `R.DAG` | `DAGGER_SESSION_TOKEN` for in-process detection |
+| OCI registry container | `ensureRegistry` (`pkg/runtime/infra.go:33`) | docker registry image | none — side effect only | `config.Veg.Registry{Host,DaggerHost,Data,Managed,Insecure}` |
+| session service | `ar.initServices` (`pkg/agent/runtime/runtime.go:290`) | gorm over `R.DB`; `NewSessionServiceGorm` + `AutoMigrate` (`pkg/agent/services/session/service.go`) | `ar.S` (session.Service), `ar.PromptQueue` (PromptQueue, from the same service) | none (uses `R.DB`) |
+| environ service | `ar.initServices` → `environ.Initialize` | own dagger connection + own gorm tables (`environs`, `environ_stats`) | `environ.Client()` — a package global, panics if uninitialized | none (uses `R.DB` + its own dagger dial) |
+| artifact service | nothing — `pkg/agent/services/artifact/filesys.go` is an empty package stub; `ar.A` exists in the planned struct in `pkg/agent/runtime/AGENTS.md` | filesystem | — | — |
+| agent LLM clients | `ar.initModels` (`pkg/agent/runtime/runtime.go:259`) | OpenAI-compatible HTTP per `@agentic(model)` | `ar.Models`, `ar.ModelInfos` (background fetch) | decoded from CUE agentics |
+| session/prompt HTTP+WS server | `ar.initServer` (echo, `:2257` via `ar.Run`), `pkg/flow/tasks/api/serve.go` (echo + prometheus per flow task) | echo | `ar.e`, `ar.ApiRuntime` | hardcoded `:2257` (`pkg/agent/runtime/run.go:15`) |
+| flow task services | task runners in `pkg/flow/tasks/{db,kv,msg,st,csp}` | database/sql (sqlite, postgres), API/echo, K/V, message backends | created per task run | CUE task config |
+
+Not services yet, but planned per `.veg/global-gmd.cue`: typesense (search backend), searxng
+(web search), gomodel (OpenAI-compatible provider for embedding/rerank/expansion). These land as
+entries in the same table and accessors on the runtime when wired.
 
 ### 2.6 The agent runtime
 
@@ -271,26 +331,46 @@ Key properties:
   `pkg/agent/runtime/handlers/ws/*` and `pkg/agent/runtime/handlers/common/chat.go` for its `Ctx`). That import direction is why the naive
   "core holds `*aruntime.Runtime`" idea does not compile as-is — see §5.1.
 
----
+### 2.7 Setup is eager today
+
+Nothing in the current tree defers subsystem or service construction. Each entrypoint builds the full
+stack it happens to share with its siblings, whether or not the specific command uses it:
+
+- `pkg/agent/cmd/commonStart` (`pkg/agent/cmd/runtime.go:72`) → `prepRuntime` builds the agent
+  runtime — model clients, background `fetchModelInfos`, prompt recovery, queued prompt goroutines —
+  for `list`, `serve`, `bulk`, `eval`, and `chat_subops`, of which only `main`, `chat`, and one
+  `chat_subops` call site consume the returned `AR` (`pkg/agent/cmd/{list,bulk,eval,serve}.go` discard
+  it with `_`).
+- Every `veg env` subcommand dials dagger unconditionally after `prepRuntime`:
+  `pkg/env/cmd/env.go:27`, `up.go:46`, `sync.go:91`, `run.go:80` and `:145`, `export.go:53`.
+- `pkg/agent/cmd` and `pkg/env/cmd` both inline `daggerInceptFlags` → `incept.Incept` re-exec into a
+  dagger container when `DAGGER_SESSION_TOKEN` is unset — `pkg/agent/cmd/runtime.go:218-244` (with a
+  dead `eflags` parameter) and `pkg/env/cmd/runtime.go:208-230`. This is a process-level concern each
+  command remembers on its own.
+- `InitServices` (sqlite) is called by exactly three entrypoints: `pkg/agent/cmd/runtime.go:46`,
+  `pkg/extension/cmd.go:28`, `pkg/tui/app.go:65`.
+
+Under the target model these become `Needs{...}` declarations; `Ready()` builds the declared subset
+once, and undeclared accessors fail.
 
 ## 3. How each entry point wires things today
 
 The whole point of the cleanup is that these paths all disagree. They all call `runtime.New` and
 `Load`; almost nothing else agrees.
 
-| Entry point | `New` | `Load` | `Enrich*` | `InitServices` | agent runtime | starts server |
-| --- | --- | --- | --- | --- | --- | --- |
-| `veg agent` (`pkg/agent/cmd/runtime.go` `prepRuntime`) | yes | yes | `EnrichAgentic(nil, AgenticEnricher)` (no-op) | yes | yes: `NewRuntime` + `BackfillAgentic` (err dropped) + `ws.SetupHandlers` | no (AR.Run is commented out in `main.go`/`chat.go`) |
-| `veg agent serve` via `commonStart` | same as above | | | | also built for `serve`/`list`/`bulk`/`eval` | no |
-| `veg extension` (`pkg/extension/cmd.go`) | yes | yes | `EnrichAgentic(nil, AgenticEnricher)` (duplicate no-op) | yes | yes, full sequence, then `ar.Run()` on `:2257` | yes |
-| `veg tui` (`pkg/tui/app.go` `prepRuntime`) | yes | yes | **none** | yes | **none** | no |
-| `veg env ...` (`pkg/env/cmd/runtime.go`) | yes | yes | `EnrichEnv(nil, EnrichEnv)` (no-op) | no | n/a | no |
-| `veg flow ...` (`pkg/flow/cmd/runtime.go`) | yes | yes | `EnrichFlows(cflags.Flow, NoOp)` (no-op) | no | n/a | no |
-| `veg datamodel ...` (`pkg/datamodel/cmd/run.go`) | yes | yes | `EnrichDatamodels(dflags.Datamodels, EnrichDatamodel)` (loads history+diffs) | no | n/a | no |
-| `veg gen ...` (`pkg/gen/cmd`) | yes | `Reload` | via `gen.Runtime.localLoad`: datamodels then generators | no | n/a | no |
-| `veg create` (`pkg/create/create.go`) | yes | `Reload` | same gen path | no | n/a | no |
-| embedded `cue` (`pkg/cuecmd`) | yes | yes | `EnrichDatamodels(nil, EnrichDatamodel)` | no | n/a | no |
-| old TUI (`pkg/agent/cmd/tui`, `views.InitialModel(R, AR, ...)`) | via agent cmd | | | | receives both `R` and `AR` from `commonStart` | |
+| Entry point | `New` | `Load` | `Enrich*` | `InitServices` | dagger | agent runtime | starts server |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `veg agent` (`pkg/agent/cmd/runtime.go` `prepRuntime`) | yes | yes | `EnrichAgentic(nil, AgenticEnricher)` (no-op) | yes | incept only | yes: `NewRuntime` + `BackfillAgentic` (err dropped) + `ws.SetupHandlers` | no (AR.Run is commented out in `main.go`/`chat.go`) |
+| `veg agent serve` via `commonStart` | same as above | | | | incept only | also built for `serve`/`list`/`bulk`/`eval` | no |
+| `veg extension` (`pkg/extension/cmd.go`) | yes | yes | `EnrichAgentic(nil, AgenticEnricher)` (duplicate no-op) | yes | incept only | yes, full sequence, then `ar.Run()` on `:2257` | yes |
+| `veg tui` (`pkg/tui/app.go` `prepRuntime`) | yes | yes | **none** | yes | none | **none** | no |
+| `veg env ...` (`pkg/env/cmd/runtime.go`) | yes | yes | `EnrichEnv(nil, EnrichEnv)` (no-op) | no | incept + `DaggerInit` | n/a | no |
+| `veg flow ...` (`pkg/flow/cmd/runtime.go`) | yes | yes | `EnrichFlows(cflags.Flow, NoOp)` (no-op) | no | none | n/a | no |
+| `veg datamodel ...` (`pkg/datamodel/cmd/run.go`) | yes | yes | `EnrichDatamodels(dflags.Datamodels, EnrichDatamodel)` (loads history+diffs) | no | none | n/a | no |
+| `veg gen ...` (`pkg/gen/cmd`) | yes | `Reload` | via `gen.Runtime.localLoad`: datamodels then generators | no | none | n/a | no |
+| `veg create` (`pkg/create/create.go`) | yes | `Reload` | same gen path | no | none | n/a | no |
+| embedded `cue` (`pkg/cuecmd`) | yes | yes | `EnrichDatamodels(nil, EnrichDatamodel)` | no | none | n/a | no |
+| old TUI (`pkg/agent/cmd/tui`, `views.InitialModel(R, AR, ...)`) | via agent cmd | | | | incept only | receives both `R` and `AR` from `commonStart` | |
 
 The concrete code in the agent command (`pkg/agent/cmd/runtime.go:33-67`):
 
@@ -375,11 +455,11 @@ var modules = []moduleDef{
 func Module(_ *runtime.Runtime, svc session.Service) core.Module { ... }
 ```
 
-So the earlier partial commit got the *shape* right (composition root constructs the core runtime;
-modules receive it) but stopped before the runtime ownership existed. Note also that `pkg/tui/app.go`
-never calls `EnrichAgentic`, so in the TUI today `R.Agentics` is nil. If the agent runtime were
-constructed there unchanged, `BackfillAgentic` would decode nothing and every model/agent lookup would
-be empty — the exact ordering hazard the enrichment pass exists to prevent.
+So the shape is right (composition root constructs the core runtime; modules receive it) but the
+ownership does not exist yet. Note also that `pkg/tui/app.go` never calls `EnrichAgentic`, so in the
+TUI today `R.Agentics` is nil. If the agent runtime were constructed there unchanged,
+`BackfillAgentic` would decode nothing and every model/agent lookup would be empty — the exact
+ordering hazard the enrichment pass exists to prevent.
 
 ---
 
@@ -387,42 +467,41 @@ be empty — the exact ordering hazard the enrichment pass exists to prevent.
 
 | Subsystem | CUE feature (`pkg/veg`) | Core fields | Enrichment today | Enrichment should be | Runtime object | Services |
 | --- | --- | --- | --- | --- | --- | --- |
-| datamodel | `Datamodel` | `Datamodels` | history+diffs loaded by caller closure, duplicated in 3 places | core: load history/diffs; no caller closure | none (core methods only) | none (filesystem under `.veg/dm`) |
+| datamodel | `Datamodel` | `Datamodels` | history+diffs loaded by caller closure, duplicated in 3 places | core: load history/diffs; no caller closure | none (core methods only) | filesystem under `.veg/dm` (`pkg/datamodel/history.go`) |
 | gen | `Gen` | `Generators` | decode from CUE in `pkg/gen/cmd` closure | move decode into `pkg/gen` or a core-owned enricher builder; runtime wrapper `gencmd.Runtime` stays for flags/stats | `pkg/gen/cmd.Runtime` embeds core, adds flags/Reload/WriteOutput | none |
-| flow | `Flow` | `Workflows` | `NoOp` | core: node -> `*flow.Flow` upgrade (already in `EnrichFlows`) | embedded in `pkg/flow/cmd.Runtime` | flow tasks bring their own |
-| env | `Env` | `Envs` | `NoOp` | core, no closure needed | embedded in `pkg/env/cmd` (none; uses core directly) | dagger on demand (`EnsureInfra`) |
-| agentic (config) | `Agentic` | `Agentics` | `NoOp`, duplicated closure | core: node -> `*agent.Agentic`; `BackfillAgentic` is agent-runtime config decode, stays in agent runtime | `pkg/agent/runtime.Runtime` | sqlite via core DB, environ, session, prompt queue, HTTP server |
+| flow | `Flow` | `Workflows` | `NoOp` | core: node -> `*flow.Flow` upgrade (already in `EnrichFlows`) | embedded in `pkg/flow/cmd.Runtime` | per-task services (db, kv, msg, st, csp, api) |
+| env | `Env` | `Envs` | `NoOp` | core, no closure needed | embedded in `pkg/env/cmd` (none; uses core directly) | dagger engine + client (`DaggerInit`, every subcommand) |
+| agentic (config) | `Agentic` | `Agentics` | `NoOp`, duplicated closure | core: node -> `*agent.Agentic`; `BackfillAgentic` is agent-runtime config decode, stays in agent runtime | `pkg/agent/runtime.Runtime` | sqlite via core DB, session + prompt queue, environ (own dagger dial), LLM clients, echo server |
 | cuecmd | none | none | datamodel closure (dup) | should use the core-owned datamodel enrichment | core only | none |
 | create | (gen) | (gen) | via gen runtime | same | `gencmd.Runtime` | none |
-| tui | all (eventually) | all | currently none | call the one core `Enrich`/`Init` path | `pkg/tui/runtime.Runtime` holds core + agent pointers, modules get both | whatever modules need |
+| tui | all (eventually) | all | currently none | call the one core `Ready` path | `pkg/tui/runtime.Runtime` holds core + agent pointers, modules get both | whatever modules need |
 | extension | all | — | duplicated agent sequence | use the same core-owned agent runtime | should wrap `pkg/tui` eventually, not its own sequence | echo server :2257, `ar.Run()` |
 
 The target is visible in that table: each feature's `Enrich*` becomes a core method with **no caller
 enricher parameter**, run together from one core entry point; subsystem runtimes (only agent exists
 now) become fields of the core runtime built lazily on first accessor call; commands and the TUI
-only decide which flags to pass and which commands to run.
+declare `Needs` and run `Ready`.
 
 ---
 
 ## 5. Inconsistencies found (detailed)
 
-### 5.1 The claimed "sanctioned import direction" is wrong — there is an import cycle
+### 5.1 An import cycle blocks centralizing the agent runtime into the core
 
-The earlier partial plan said: *“pkg/runtime/deps_test.go already lists ./pkg/agent/runtime as an allowed
-dep, so the import direction is sanctioned.”* Both halves are incorrect:
+The obvious fix — a `pkg/runtime` field of type `*aruntime.Runtime` with a lazy accessor — does not
+compile today, because `pkg/agent/runtime` already imports `pkg/runtime`:
 
-- `pkg/runtime/deps_test.go:36-50` is one rule, `TestRuntimesDoNotDependOnTheCLI`. It lists
-  `./pkg/runtime` and `./pkg/agent/runtime` under `Packages`, with `Allow: veg/pkg + cmd/veg/flags,
-  Deny: veg/cmd/veg`. It asserts nothing about one package in that list importing another.
-- More importantly, `pkg/agent/runtime` **already imports** `pkg/runtime`:
-  - `pkg/agent/runtime/runtime.go:30` (`vegruntime`), used for the constructor parameter and the
-    `VegRuntime` field;
-  - `pkg/agent/runtime/handlers/ws/chat.go:11`, `pkg/agent/runtime/handlers/ws/index.go:11`, and
-    `pkg/agent/runtime/handlers/common/chat.go:17` import the core `pkg/runtime` (aliased `runtime` there).
-    The only field read is `r.Ctx` (`pkg/agent/runtime/handlers/common/chat.go:35`); the others forward the
-    pointer (`ws.SetupHandlers(r, ar)` -> `makeChatUserMessageHandler(r)` -> `common.SessionChat(r, ar, p)`).
-    Note the handler params in `pkg/agent/runtime/handlers/ws/sessions.go` and `pkg/agent/runtime/handlers/ws/info.go` named
-    `*runtime.Runtime` are the *agent* runtime; that package is also called `runtime`.
+- `pkg/agent/runtime/runtime.go:30` (`vegruntime`), used for the constructor parameter and the
+  `VegRuntime` field;
+- `pkg/agent/runtime/handlers/ws/chat.go:11`, `pkg/agent/runtime/handlers/ws/index.go:11`, and
+  `pkg/agent/runtime/handlers/common/chat.go:17` import the core `pkg/runtime` (aliased `runtime` there).
+  The only field read is `r.Ctx` (`pkg/agent/runtime/handlers/common/chat.go:35`); the others forward the
+  pointer (`ws.SetupHandlers(r, ar)` -> `makeChatUserMessageHandler(r)` -> `common.SessionChat(r, ar, p)`).
+  The handler params in `pkg/agent/runtime/handlers/ws/sessions.go` and `pkg/agent/runtime/handlers/ws/info.go`
+  named `*runtime.Runtime` are the *agent* runtime; that package is also called `runtime`.
+
+(The `deps_test.go` DAG test, `pkg/runtime/deps_test.go:36-50`, only denies `veg/cmd/veg` for both
+runtimes; it says nothing about one importing the other, so the cycle is invisible to it.)
 
 So adding `aruntime "github.com/verdverm/veg/pkg/agent/runtime"` to `pkg/runtime` produces an illegal
 import cycle. The fix therefore has to choose one of:
@@ -450,11 +529,15 @@ func (R *Runtime) AgentRuntime() (*aruntime.Runtime, error) {
     }
     R.agentBuilt = true
 
-    if R.DB == nil {                                     // InitServices not run
-        R.agentErr = fmt.Errorf("agent runtime requires initialized services")
+    if !R.needs.Agent {
+        R.agentErr = fmt.Errorf("agent runtime not declared in Needs")
         return nil, R.agentErr
     }
-    if R.agenticsEnriched == false {                     // enrichment not run
+    if R.DB == nil {                                     // services not built
+        R.agentErr = fmt.Errorf("agent runtime requires the database service")
+        return nil, R.agentErr
+    }
+    if !R.enriched.Has(Agent) {                          // enrichment not run
         R.agentErr = fmt.Errorf("agent runtime requires agentic enrichment")
         return nil, R.agentErr
     }
@@ -506,24 +589,25 @@ That is the clearest motivation for lazy core ownership: those commands should n
 ### 5.4 Enrichment coverage differs per command and the gaps are silent
 
 - `EnrichAgentic` is never called by `pkg/tui/app.go`, so the TUI cannot act on agentics today.
-- `EnrichEnv` is never called by the agent command, so even though the agent runtime copies `hr.Envs`
-  at construction (`pkg/agent/runtime/runtime.go:92-94`), `ar.Envs` is always nil there. Env-aware agent
-  features (environ selection, workspace stats) silently see zero envs.
+- `EnrichEnv` is never called by the agent command, so the agent runtime copies `hr.Envs` from a nil
+  source (`pkg/agent/runtime/runtime.go:92-94`) and `ar.Envs` is always nil there. Nothing currently
+  reads `ar.Envs` (grep-verified), which is itself the gap: environ lookups go through the
+  `environ.Client()` global and the CUE-declared `@env(...)` data never reaches the agent runtime.
 - `EnrichDatamodels` (history+diffs) is implemented three times with near-identical bodies.
 - `RuntimeStats.String()` (`pkg/runtime/stats.go`) only prints `enrich/data` and `enrich/gen`, so
   `enrich/agent`/`enrich/env`/`enrich/flow` timings that `Add` records are invisible.
-- The `agents []string` filter parameter of `EnrichAgentic`/`EnrichEnv` is dead (they ignore `keepFilter`);
-  `EnrichDatamodels`/`EnrichFlows`/`EnrichGenerators` honor it. Same signature, different contract.
+- The `agents []string` filter parameter of `EnrichAgentic`/`EnrichEnv` is dead;
+  `EnrichDatamodels` (regexp) and `EnrichFlows`/`EnrichGenerators` (`keepFilter`) honor their filters.
+  Same signature, different contract.
 
 ### 5.5 `InitServices` is ad hoc
 
-Only `agent/cmd`, `extension/cmd`, and `tui/app.go` call `InitServices` (it opens sqlite, which those
-need for the session service). Everything else skips it, which is fine today but is why "services" and
-"runtime" have drifted: `InitServices` is safe to call for anyone (it only creates a sqlite handle and
-writes a gorm log file), yet it is a manual step only three callers remember. It is also not
-idempotent: two calls would open two `*gorm.DB` handles and leak one. Once the core runtime owns lazy
-subsystem initialization, `InitServices` should be called by the shared core `Init`, guarded by the
-same built flag style.
+Only `agent/cmd`, `extension/cmd`, and `tui/app.go` call `InitServices` (sqlite is what those need
+for the session service). Everything else skips it, so "services" and "runtime" have drifted:
+`InitServices` is safe for anyone (a sqlite handle and a gorm log file), yet a manual step only three
+callers remember. It is also not idempotent: two calls would open two `*gorm.DB` handles and leak one.
+Under the target model it becomes the `database.go` wrapper, built by `Ready()` when
+`Needs.Database` is declared.
 
 ### 5.6 The TUI holds runtimes it does not use, and modules get only half the story
 
@@ -547,14 +631,31 @@ the new TUI should not reproduce by hand, but it does confirm the set of things 
 from `AR` (`GetAgenticConfig`, `GetModelInfos`, `SubscribeSession`, `GetPromptQueue`, `InterruptPrompt`,
 `AppName`) and from `R` (`Ctx`). Those calls are the candidate interface if Option B is chosen.
 
-### 5.8 Legacy packaging details worth noting
+### 5.8 Service and infra inconsistencies
+
+- `environ.Initialize` (`pkg/agent/services/environ/dagger_client.go:29`) dials its **own** dagger
+  connection and sets `_EXPERIMENTAL_DAGGER_RUNNER_HOST` itself, independent of `R.DaggerInit`, so an
+  agent process holds two dagger clients; the service is also a package global (`environ.Client()`
+  panics when uninitialized) instead of a runtime field.
+- `EnsureInfra` (`pkg/runtime/infra.go`) is the only thing that guarantees the engine and registry
+  containers exist, and nothing calls it. `DaggerInit` dials the engine without guaranteeing it is
+  running, so the two halves of the same dependency are disconnected.
+- `ar.BackfillAgentic` ignores the `decodeAgentics` error in its callers
+  (`pkg/agent/cmd/runtime.go:60`, `pkg/extension/cmd.go:47`) — the decode is where a CUE schema
+  mismatch would surface; both entrypoints then run with an empty config.
+- LLM clients (`ar.initModels`), the background `fetchModelInfos` goroutine, and the tokenizer are
+  all created as a bundle inside `BackfillAgentic` with no way to split config decode from network
+  setup — a command that only needs the config still opens every upstream client.
+- Flow tasks (`pkg/flow/tasks/db`, `kv`, `msg`, `st`, `csp`) open their own connections per task run
+  with no status surface; they are invisible to any service inventory the runtime keeps.
+
+### 5.9 Legacy packaging details worth noting
 
 - `pkg/gen/cmd.Runtime` and `pkg/flow/cmd.Runtime` embed `*runtime.Runtime` and add only flags/helpers;
   that pattern (embedding, not wrapping with an owned core) is the one to keep for subsystem extensions.
 - `pkg/create/create.go:184` calls `runtime.New(nil, rootflags)` then upgrades to a gen runtime and
   calls `Reload(false)` — a fourth way to start the runtime (Deliberate: it ignores the current module).
-  It should not be forced into the shared Init path but is useful evidence that `New` itself must stay
-  I/O-free.
+  It declares an empty `Needs` and uses `Reload` instead of `Ready`.
 - `cmd/veg/cmd/tui.go` passes `flags.RootPflags` directly (`tui.Run(args, flags.RootPflags)`), so the
   TUI already parses route args vs CUE entrypoints with `cuetils.PercentSplitArgs`, matching
   `commonStart`'s `args, cueargs := cuetils.PercentSplitArgs(args)`.
@@ -569,10 +670,11 @@ from `AR` (`GetAgenticConfig`, `GetModelInfos`, `SubscribeSession`, `GetPromptQu
 type Runtime struct {
     // ... existing fields ...
 
-    // servicesBuilt bool            // InitServices idempotence
+    needs   Needs                 // declared at New
+    built   map[string]bool       // per-service built flag
+    errs    map[string]error      // per-service sticky error
 
     agentMu    sync.Mutex             // NOT the embedded Mutex
-    agentBuilt bool
     agent      *aruntime.Runtime
     agentErr   error
 
@@ -580,67 +682,63 @@ type Runtime struct {
     enriched enrichedSet
 }
 
-// Enrichment: no caller closures, one entry point that runs all subsystems.
-func (R *Runtime) Enrich() error          // runs EnrichAgentic/Env/Datamodels/Flows/Generators as appropriate
-
-// Lazy subsystem accessor, the only way a command/TUI obtains the agent runtime.
+func (R *Runtime) Ready() error       // builds exactly R.needs, once, idempotently
+func (R *Runtime) Enrich() error      // runs EnrichAgentic/Env/Datamodels/Flows/Generators as appropriate
 func (R *Runtime) AgentRuntime() (*aruntime.Runtime, error)
-
-// Optional convenience for callers that only need services.
-func (R *Runtime) Services() error        // idempotent InitServices
 ```
 
-Ordering enforcement lives in the accessor (requirement 2 of the earlier plan), not in comments:
-`AgentRuntime()` errors clearly when `R.DB == nil` or agentics were never enriched. `Enrich()` is cheap
-(only walks `R.Nodes`), so calling it from every `prepRuntime` equivalent is fine; the accessor does
-not need to invoke it, it only checks it happened. (Alternatively `AgentRuntime()` could call
-`Enrich()` itself if not done — then callers cannot get it wrong at all. Given `Enrich` is pure and
-fast, that is the more robust choice; the error condition collapses to "`Load`/`InitServices` not
-run". The plan below recommends the accessor invoking enrichment lazily too, since the user goal is
-"enrichment happens through the core Runtime rather than being part of manual init".)
+Ordering enforcement lives in the accessors, not in comments: `AgentRuntime()` errors clearly when
+the database was not declared/built or agentics were never enriched. `Enrich()` is cheap (only walks
+`R.Nodes`), so `Ready()` runs it for every declared feature; the accessor also enforces it happened.
 
 Subsystem runtimes other than agent (none exist yet as separate packages) follow the same shape when
 they appear.
 
 ### 6.2 One command setup helper
 
-Everything that currently copies the sequence should call one core helper, e.g.:
+Everything that currently copies the sequence calls one core helper. Each entrypoint swaps its
+copy-paste for a declaration of what it uses:
+
+| Entry point | `Needs` |
+| --- | --- |
+| `veg agent list` / `serve` / `bulk` / `eval` | `Database, Enrich: [agent]` |
+| `veg agent` / `chat` / `chat_subops` | `Database, Agent, Enrich: [agent]` |
+| `veg extension` | `Database, Agent, Enrich: [agent]` + `ar.Run()` |
+| `veg tui` | `Database, Agent, Enrich: [agent]` |
+| `veg env *` | `Dagger, Enrich: [env]` (+ `Registry` when pushing) |
+| `veg flow *` | `Enrich: [flow]` |
+| `veg datamodel *` | `Enrich: [datamodel]` |
+| `veg gen` / `veg create` | `Enrich: [gen, datamodel]` |
+| embedded `cue` | `Enrich: [datamodel]` |
 
 ```go
-func (R *Runtime) Init() error {
-    if err := R.InitServices(); err != nil { return err }
-    return R.Enrich()
-}
-```
-
-Then `pkg/agent/cmd/runtime.go`, `pkg/extension/cmd.go`, and `pkg/tui/app.go` become:
-
-```go
-R, err := runtime.New(args, rflags)
+R, err := runtime.New(args, rflags, needs)
 if err != nil { return err }
 err = R.Load()
 if err != nil { return cuetils.ExpandCueError(err) }
-err = R.Init()
+err = R.Ready()
 if err != nil { return err }
 
 // only where the agent runtime is actually needed:
 AR, err := R.AgentRuntime()
 ```
 
-`commonStart` can simply return `R` and let `main.go`/`chat.go` call `R.AgentRuntime()`. The no-op
-`AgenticEnricher` definitions in both command packages are deleted. `ws.SetupHandlers` disappears as a
-caller step (moves into the lazy build). `pkg/extension/cmd.go` keeps its `ar.Run()` — the only place
-the server actually starts.
+The no-op `AgenticEnricher` definitions in both command packages are deleted. `ws.SetupHandlers`
+disappears as a caller step (moves into the lazy build). `pkg/extension/cmd.go` keeps its `ar.Run()` —
+the only place the server actually starts.
+
+`incept.Incept` re-exec moves out of the per-command packages into the core `New` path, driven by the
+same `DAGGER_SESSION_TOKEN` check that `daggerInceptOpts` performs today (`pkg/env/cmd/runtime.go:220`).
 
 ### 6.3 TUI: app.go is the composition root, modules receive both runtimes
 
 ```go
 // pkg/tui/app.go
 func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, error) {
-    R, err := runtime.New(args, rflags)
+    R, err := runtime.New(args, rflags, runtime.Needs{Database: true, Agent: true, Enrich: []Feature{Agent}})
     if err != nil { return nil, err }
     if err := R.Load(); err != nil { return nil, cuetils.ExpandCueError(err) }
-    if err := R.Init(); err != nil { return nil, err }
+    if err := R.Ready(); err != nil { return nil, err }
     return R, nil
 }
 
@@ -717,22 +815,23 @@ and erroring. Plan below lists Option A phases but marks the Option B fallback.
 | --- | --- | --- | --- |
 | 1 | Core-owned enrichment: drop enricher params from `EnrichAgentic`/`EnrichEnv` (and move the datamodel/gen closures into core, dedupe the 3 copies); add `Runtime.Enrich()`; mark which features were enriched; fix `RuntimeStats.String()` ordering list | `pkg/runtime/*.go`, `pkg/datamodel/cmd/run.go`, `pkg/cuecmd/common.go`, `pkg/gen/cmd/enrich.go`, `pkg/env/cmd/runtime.go`, `pkg/agent/cmd/runtime.go`, `pkg/extension/cmd.go`, `pkg/tui/app.go` | `go build ./... && go test ./pkg/runtime/... ./pkg/tui/...`; no `AgenticEnricher` symbols left |
 | 2 | Remove the import cycle (Option A): narrow `aruntime.NewRuntime` args, drop `VegRuntime`, replace `*runtime.Runtime` with `context.Context` in agent handlers, fold `ws.SetupHandlers` into agent runtime init or call from the lazy build | `pkg/agent/runtime/**` | `pkg/agent/runtime` does not import `pkg/runtime`; agent cmd/extension still build and behave |
-| 3 | Core owns the agent runtime lazily: add `agentMu/agentBuilt/agent/agentErr`, `AgentRuntime()` accessor that enforces `Load`+`InitServices`+enrichment and runs `NewRuntime → BackfillAgentic` (check the error this time); add `Init()` convenience; make `InitServices` idempotent | `pkg/runtime/*.go` | New unit test: accessor without `Load`/services errors; after `Load+Init`, returns same pointer twice; concurrent calls race-clean (`go test -race`) |
-| 4 | Collapse the three command setup copies onto `Init()`/`AgentRuntime()`; make `commonStart` not build the agent runtime unless asked (list/serve/bulk/eval stop paying); fix extension to call `AgentRuntime()` and `ar.Run()` | `pkg/agent/cmd/runtime.go`, `pkg/extension/cmd.go` | `veg agent list` no longer creates models/prompt queue; `veg extension` still serves |
-| 5 | TUI: `app.go` uses the shared `Init()`, gets `AR` via `R.AgentRuntime()`, threads `ModuleDeps{R, AR}` through `moduleDef.New`/`compose`; `tuiruntime.Options`/`Runtime` carry the agent runtime with an accessor; drop the unused `moduleDef.Path`; keep mocks in tests | `pkg/tui/app.go`, `pkg/tui/compose_test.go`, `pkg/tui/runtime/runtime.go`, `pkg/tui/modules/{home,info,search,agent}/*.go` | `go test ./pkg/tui/...` green (goldens unchanged since runtimes stay nil in model tests); smoke test with real `veg tui` opens `agent/list` |
-| 6 | (Follow-on) real `session.Service` adapter over `AR`, replacing `agent.NewMockStore()` at composition; old `pkg/agent/cmd/tui` retired | `pkg/tui/modules/agent/session/`, `pkg/tui/app.go` | Chat reads real sessions |
+| 3 | Services under `pkg/runtime/services/`: extract database/dagger/registry wrappers from `services.go`+`infra.go` with create/status/close verbs; add `Needs` to `runtime.New` and `Ready()` | `pkg/runtime/services/**`, `pkg/runtime/{runtime,services,infra}.go` | `InitServices`/`DaggerInit` callers route through the wrappers; `Ready()` twice is one build (`go test -race`) |
+| 4 | Core owns the agent runtime lazily: `AgentRuntime()` accessor enforces `Load`+`Ready`+enrichment and runs `NewRuntime → BackfillAgentic` (check the error this time); `Needs.Agent` implies `Needs.Database` | `pkg/runtime/*.go` | accessor without declared needs errors; after `Load+Ready`, returns same pointer twice; concurrent calls race-clean |
+| 5 | Collapse the command setup copies onto `Needs`/`Ready()`/`AgentRuntime()` (see §6.2 table); `veg agent list`/`serve`/`bulk`/`eval` stop building the agent runtime; env commands stop dialing dagger beyond declaration; incept moves into `New` | `pkg/agent/cmd/runtime.go`, `pkg/extension/cmd.go`, `pkg/env/cmd/*`, `pkg/agent/cmd/runtime.go:218-244` | `veg agent list` no longer creates models/prompt queue; `veg extension` still serves |
+| 6 | TUI: `app.go` declares `Needs{Database, Agent}`, gets `AR` via `R.AgentRuntime()`, threads `ModuleDeps{R, AR}` through `moduleDef.New`/`compose`; `tuiruntime.Options`/`Runtime` carry the agent runtime with an accessor; drop the unused `moduleDef.Path`; keep mocks in tests | `pkg/tui/app.go`, `pkg/tui/compose_test.go`, `pkg/tui/runtime/runtime.go`, `pkg/tui/modules/{home,info,search,agent}/*.go` | `go test ./pkg/tui/...` green (goldens unchanged since runtimes stay nil in model tests); smoke test with real `veg tui` opens `agent/list` |
+| 7 | (Follow-on) real `session.Service` adapter over `AR`, replacing `agent.NewMockStore()` at composition; old `pkg/agent/cmd/tui` retired | `pkg/tui/modules/agent/session/`, `pkg/tui/app.go` | Chat reads real sessions |
 
-Steps 1–2 are prerequisites and independently valuable; step 3 is the requirement the user stated
-(core owns the pointer and lifecycle, lazily, enrichment through core); step 5 is the requirement that
-`pkg/tui/app.go` sets up like commands and passes the runtime pointers to modules.
+Steps 1–2 are prerequisites and independently valuable; step 4 delivers the core-owned, lazily-built
+agent runtime with enrichment through the core; step 6 makes `pkg/tui/app.go` set up like commands and
+pass the runtime pointers to modules.
 
 ### Validation commands
 
 ```sh
 go build ./...
 go test ./pkg/runtime/... ./pkg/tui/... ./pkg/agent/...
-go test -race ./pkg/runtime/...     # lazy accessor
-grep -rn 'EnrichAgentic([^)]*, AgenticEnricher)' pkg || true   # expect none once step 4 lands
+go test -race ./pkg/runtime/...     # lazy accessor and Ready idempotence
+grep -rn 'EnrichAgentic([^)]*, AgenticEnricher)' pkg || true   # expect none once step 5 lands
 veg env sync veg-cli-local                                     # repo standard
 ```
 
@@ -740,8 +839,8 @@ veg env sync veg-cli-local                                     # repo standard
 
 ## 8. Open questions
 
-1. **Should `AgentRuntime()` call `Enrich()` itself, or require callers to have called `Init()`?** Calling
-   it inside the accessor makes ordering impossible to get wrong and matches "enrichment happens through
+1. **Should `AgentRuntime()` build enrichment itself, or require `Ready()` first?** Calling enrichment
+   inside the accessor makes ordering impossible to get wrong and matches "enrichment happens through
    the core Runtime"; the alternative gives explicit control to commands that want to enrich specific
    subsets (e.g. `EnrichDatamodels` with a name filter). Suggest: accessor enriches if not yet done;
    keep the filtered variants only for commands that need the filter argument (`gen`, `datamodel`).
@@ -751,11 +850,15 @@ veg env sync veg-cli-local                                     # repo standard
 3. **Does `veg tui` need `ar.Run()` (the HTTP/WS server) while the TUI is open?** `pkg/agent/cmd/main.go`
    comments it out and the old TUI uses in-process calls to `AR` only. Worth deciding before moving
    `SetupHandlers`, since if no server is ever started the WS handlers are dead code in the new path.
-4. **Should subsystem runtimes beyond agent exist as fields with the same lazy accessor pattern?**
-   Today only agent has a separate runtime object; flow/env/gen are package-level helpers plus embedded
-   `cmd.Runtime` wrappers. The `ModuleDeps` struct in `pkg/tui` is the natural place for future
-   pointers when modules need them.
-5. **Where does the `moduleDef.Path` (unused) and the existing `(human):` comment in `pkg/tui/app.go`
+4. **Should the environment service's second dagger dial be consolidated?** `environ.Initialize`
+   (`pkg/agent/services/environ/dagger_client.go:29`) opens its own connection; under the
+   `pkg/runtime/services` model it should accept the runtime's dagger client (or the wrapper) instead.
+5. **Which pieces of `config.Veg` belong on `Needs` vs. derived?** `Needs.Agent` implies `Database`;
+   `Needs.Dagger` may imply `Registry` for env push flows. The dependency graph between services
+   should live in one place (`Ready()`), not in each entrypoint's flag reading.
+6. **Where do flow-task services (db, kv, msg, st, csp, api) land in the inventory?** They are
+   per-task-run today; a stable registry would let the runtime's `status` surface report them too.
+7. **Where does the `moduleDef.Path` (unused) and the existing `(human):` comment in `pkg/tui/app.go`
    land?** The comment questions whether `tui.Run` should be callable from outside without rerunning
-   `Run`. That is orthogonal to this cleanup; either delete the dead field/comment in step 5 or leave it
+   `Run`. That is orthogonal to this cleanup; either delete the dead field/comment in step 6 or leave it
    for the TUI ownership review.
