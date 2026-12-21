@@ -1,0 +1,21 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "simple",
+      "contains": ["exec", "printf hello", "hello"],
+      "call": {"id": "call-1", "name": "exec", "args": {"script": "printf hello"}},
+      "done": {"exitCode": 0, "stdout": "hello", "stderr": ""},
+      "failed": {"exitCode": 1, "stdout": "", "stderr": "cp: cannot stat missing.txt"}
+    },
+    {
+      "name": "multiline_output",
+      "contains": ["exec", "wc -l", "42"],
+      "call": {"id": "call-2", "name": "exec", "args": {"script": "wc -l *.go"}},
+      "done": {"exitCode": 0, "stdout": "41 a.go\n42 b.go", "stderr": ""},
+      "failed": {"exitCode": 2, "stdout": "", "stderr": "boom"}
+    }
+  ]
+}

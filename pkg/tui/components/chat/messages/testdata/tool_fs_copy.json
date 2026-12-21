@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "copies",
+      "contains": ["fs_copy", "a.go b.go"],
+      "call": {"id": "call-1", "name": "fs_copy", "args": {"src": "a.go", "dst": "b.go"}},
+      "done": {"path": "b.go", "status": "ok"},
+      "failed": {"path": "b.go", "status": "error", "error": "source missing"}
+    }
+  ]
+}

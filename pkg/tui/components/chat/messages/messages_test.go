@@ -1,14 +1,31 @@
 package messages
 
-// Golden render tests for the message components. The components are read-only,
-// so a fixture is just a slice of events plus a width: the same inputs always
-// produce the same lines. Fixtures use fixed IDs and fixed timestamps, and
-// goldentest.Normalize strips styling, so the goldens pin layout and text
-// rather than colors.
+// Golden render tests for the message components. One JSON file per component
+// lives in testdata and holds several named cases; the goldens are generated
+// from it, so the file count stays small and the goldens carry the sweep.
+//
+// Two things are data and two are options:
+//
+//   - Data (in the JSON): the events, the call and its response payloads, the
+//     width, and the presentation state that is not a choice.
+//   - Options (swept here):
+//     - tool lifecycle state: pending, running, done, failed, interrupted. Every
+//       tool renders differently in each, so every tool fixture sweeps all five.
+//     - tool verbosity: compact, preview, full, for any fixture with a tool.
+//     - thought verbosity: line, preview, full, for any fixture with a thought.
+//
+// The cross product of the axes becomes one golden per combination, named from
+// the component, the case, and the values. Adding an axis value adds goldens on
+// -update without touching this file.
 //
 // Update with: go test ./pkg/tui/components/chat/messages -update
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,214 +37,508 @@ import (
 	"google.golang.org/genai"
 )
 
-// fixtureTime is the fixed clock every event is stamped with, so elapsed-time
-// and turn information is stable.
-var fixtureTime = time.Date(2025, 3, 4, 3, 4, 0, 0, time.UTC)
+// fixtureFile is one component's testdata file.
+type fixtureFile struct {
+	// Kind is "messages" (cases carry their own events) or "tool" (cases carry
+	// a call plus its done and failed response payloads, and the lifecycle
+	// states are built from them).
+	Kind  string `json:"kind"`
+	Width int    `json:"width"`
 
-func at(seconds int) time.Time { return fixtureTime.Add(time.Duration(seconds) * time.Second) }
+	// Render selects the entry point: "session" (the default) or "info".
+	Render string `json:"render"`
 
-func userEvent(id, text string, ts time.Time) *session.Event {
-	return &session.Event{
-		ID: id, Author: "user", Timestamp: ts, InvocationID: "inv-1",
-		LLMResponse: model.LLMResponse{
-			Content: &genai.Content{Parts: []*genai.Part{{Text: text}}},
-		},
+	// Presentation state shared by the file's cases. A case may override any of
+	// it, so varying the environment or a cost does not need a second file.
+	CurrEnv    string            `json:"curr_env"`
+	Spinner    string            `json:"spinner"`
+	Processing bool              `json:"processing"`
+	Cost       map[string]string `json:"cost"`
+
+	Cases []fixtureCase `json:"cases"`
+}
+
+// fixtureCase is one named conversation fragment.
+type fixtureCase struct {
+	Name string `json:"name"`
+	// Width overrides the file width for this case.
+	Width int `json:"width"`
+
+	// Info render fields.
+	InfoIndex int  `json:"info_index"`
+	Complete  bool `json:"complete"`
+
+	// Presentation overrides; nil/empty means use the file's value.
+	CurrEnv      string                    `json:"curr_env"`
+	Spinner      string                    `json:"spinner"`
+	Processing   *bool                     `json:"processing"`
+	Cost         map[string]string         `json:"cost"`
+	ToolProgress map[string]map[int]string `json:"tool_progress"`
+
+	Summaries map[int]string `json:"summaries"`
+	Events    []fixtureEvent `json:"events"`
+
+	// Tool fixtures: the call and the response payloads for the done and failed
+	// states. pending, running, and interrupted are built from the call alone.
+	Call   *fixtureCall   `json:"call"`
+	Done   map[string]any `json:"done"`
+	Failed map[string]any `json:"failed"`
+
+	// Contains is asserted on the reference render (state done, every verbosity
+	// full): a golden only proves output stopped changing, so an empty render
+	// must not become the baseline.
+	Contains []string `json:"contains"`
+}
+
+// fixtureEvent is a session.Event written for a test.
+type fixtureEvent struct {
+	ID           string         `json:"id"`
+	Author       string         `json:"author"`
+	InvocationID string         `json:"invocation_id"`
+	Timestamp    string         `json:"timestamp"`
+	Interrupted  bool           `json:"interrupted"`
+	Partial      bool           `json:"partial"`
+	Usage        *fixtureUsage  `json:"usage"`
+	State        map[string]any `json:"state"`
+	Parts        []fixturePart  `json:"parts"`
+}
+
+type fixtureUsage struct {
+	Prompt     int `json:"prompt"`
+	Candidates int `json:"candidates"`
+	Cached     int `json:"cached"`
+}
+
+// fixturePart is one content part: text, a thought, a call, or a response.
+type fixturePart struct {
+	Text     string           `json:"text"`
+	Thought  bool             `json:"thought"`
+	Call     *fixtureCall     `json:"call"`
+	Response *fixtureResponse `json:"response"`
+}
+
+type fixtureCall struct {
+	ID   string         `json:"id"`
+	Name string         `json:"name"`
+	Args map[string]any `json:"args"`
+}
+
+type fixtureResponse struct {
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Response map[string]any `json:"response"`
+}
+
+// --- sweep axes ------------------------------------------------------------
+
+type axisValue struct {
+	name  string
+	tool  ToolVerbosity
+	thgt  ThoughtVerbosity
+	state string
+}
+
+type axis struct {
+	name   string
+	values []axisValue
+}
+
+// option is one point of a sweep: the chosen value per axis name.
+type option map[string]axisValue
+
+func stateAxis() axis {
+	return axis{name: "state", values: []axisValue{
+		{name: "pending", state: "pending"},
+		{name: "running", state: "running"},
+		{name: "done", state: "done"},
+		{name: "failed", state: "failed"},
+		{name: "interrupted", state: "interrupted"},
+	}}
+}
+
+func toolAxis() axis {
+	return axis{name: "tool", values: []axisValue{
+		{name: "compact", tool: ToolVerbosityCompact},
+		{name: "preview", tool: ToolVerbosityPreview},
+		{name: "full", tool: ToolVerbosityFull},
+	}}
+}
+
+func thoughtAxis() axis {
+	return axis{name: "thought", values: []axisValue{
+		{name: "line", thgt: ThoughtVerbosityLine},
+		{name: "preview", thgt: ThoughtVerbosityPreview},
+		{name: "full", thgt: ThoughtVerbosityFull},
+	}}
+}
+
+// axes declares which options the case exercises: every tool sweeps its
+// lifecycle states, tool verbosity applies whenever a tool renders, and thought
+// verbosity whenever a thought renders.
+func (ff fixtureFile) axes(c fixtureCase) []axis {
+	if ff.Kind == "tool" {
+		return []axis{stateAxis(), toolAxis()}
+	}
+	var out []axis
+	hasTool, hasThought := false, false
+	for _, e := range c.Events {
+		for _, p := range e.Parts {
+			if p.Call != nil || p.Response != nil {
+				hasTool = true
+			}
+			if p.Thought {
+				hasThought = true
+			}
+		}
+	}
+	if hasTool {
+		out = append(out, toolAxis())
+	}
+	if hasThought {
+		out = append(out, thoughtAxis())
+	}
+	return out
+}
+
+func options(axes []axis) []option {
+	out := []option{{}}
+	for _, a := range axes {
+		next := make([]option, 0, len(out)*len(a.values))
+		for _, o := range out {
+			for _, v := range a.values {
+				combined := make(option, len(o)+1)
+				for k, prev := range o {
+					combined[k] = prev
+				}
+				combined[a.name] = v
+				next = append(next, combined)
+			}
+		}
+		out = next
+	}
+	return out
+}
+
+func goldenName(file, caseName string, axes []axis, o option) string {
+	parts := []string{file, caseName}
+	for _, a := range axes {
+		parts = append(parts, o[a.name].name)
+	}
+	return strings.Join(parts, "_")
+}
+
+// --- loading ---------------------------------------------------------------
+
+type loadedFile struct {
+	name string
+	ff   fixtureFile
+}
+
+func loadFixtures(t *testing.T) []loadedFile {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join("testdata", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no fixtures in testdata; nothing would be covered")
+	}
+	sort.Strings(files)
+
+	out := make([]loadedFile, 0, len(files))
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ff fixtureFile
+		dec := json.NewDecoder(strings.NewReader(string(raw)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&ff); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if len(ff.Cases) == 0 {
+			t.Fatalf("%s: no cases", file)
+		}
+		if ff.Width == 0 {
+			ff.Width = 60
+		}
+		out = append(out, loadedFile{name: strings.TrimSuffix(filepath.Base(file), ".json"), ff: ff})
+	}
+	return out
+}
+
+func TestMessageComponentGoldens(t *testing.T) {
+	for _, lf := range loadFixtures(t) {
+		for _, c := range lf.ff.Cases {
+			axes := lf.ff.axes(c)
+			for _, o := range options(axes) {
+				name := goldenName(lf.name, c.Name, axes, o)
+				t.Run(name, func(t *testing.T) {
+					content := goldentest.Normalize(lf.ff.render(t, c, o))
+					if isReference(axes, o) {
+						for _, want := range c.Contains {
+							if !strings.Contains(content, want) {
+								t.Errorf("%s is missing %q — the fixture did not render:\n%s", name, want, content)
+							}
+						}
+					}
+					goldentest.RequireEqual(t, name, content)
+				})
+			}
+		}
 	}
 }
 
-func agentEvent(id string, ts time.Time, parts ...*genai.Part) *session.Event {
-	return &session.Event{
-		ID: id, Author: "agent", Timestamp: ts, InvocationID: "inv-1",
-		LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: parts}},
+// isReference reports whether this option point is the reference render that
+// contains is asserted against: the completed state, every verbosity full.
+func isReference(axes []axis, o option) bool {
+	for _, a := range axes {
+		switch a.name {
+		case "state":
+			if o["state"].state != "done" {
+				return false
+			}
+		case "tool":
+			if o["tool"].tool != ToolVerbosityFull {
+				return false
+			}
+		case "thought":
+			if o["thought"].thgt != ThoughtVerbosityFull {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// TestAxisValuesChangeRendering keeps the sweep honest: every pair of values on
+// an axis has to differ for some case, or those goldens record the same render
+// twice under two names and the axis tests nothing.
+func TestAxisValuesChangeRendering(t *testing.T) {
+	files := loadFixtures(t)
+	for _, a := range []axis{stateAxis(), toolAxis(), thoughtAxis()} {
+		for x := range a.values {
+			for y := x + 1; y < len(a.values); y++ {
+				aName, bName := a.values[x].name, a.values[y].name
+				differs := false
+				for _, lf := range files {
+					for _, c := range lf.ff.Cases {
+						axes := lf.ff.axes(c)
+						sweep := false
+						for _, ax := range axes {
+							if ax.name == a.name {
+								sweep = true
+							}
+						}
+						if !sweep {
+							continue
+						}
+						withValue := func(v axisValue) string {
+							o := option{}
+							for _, ax := range axes {
+								o[ax.name] = ax.values[len(ax.values)-1]
+							}
+							o[a.name] = v
+							return lf.ff.render(t, c, o)
+						}
+						if withValue(a.values[x]) != withValue(a.values[y]) {
+							differs = true
+						}
+					}
+				}
+				if !differs {
+					t.Errorf("axis %q: %q and %q render identically in every case: the axis tests nothing", a.name, aName, bName)
+				}
+			}
+		}
 	}
 }
 
-// fixtureConversation is the mock session the whole-history goldens render: a
-// prompt, a thought, a tool call and its response, and a final answer.
-func fixtureConversation() []*session.Event {
-	return []*session.Event{
-		userEvent("e1", "start from the plan and land step 1", at(0)),
-		agentEvent("e2", at(1), &genai.Part{Thought: true, Text: "reading the plan\nchecking the route table"}),
-		agentEvent("e3", at(2),
-			&genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "fs_read", Args: map[string]any{"path": "docs/plan.md"}}},
-			&genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-2", Name: "fs_write", Args: map[string]any{"path": "pkg/tui/core/route.go", "content": "package core\n\nfunc Route() {}\n"}}},
-		),
-		&session.Event{
-			ID: "e4", Author: "user", Timestamp: at(3), InvocationID: "inv-1",
-			LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{
-				{FunctionResponse: &genai.FunctionResponse{ID: "call-1", Name: "fs_read", Response: map[string]any{"path": "docs/plan.md", "startLine": float64(1), "endLine": float64(20), "content": "step 1: route table\nstep 2: chrome"}}},
-				{FunctionResponse: &genai.FunctionResponse{ID: "call-2", Name: "fs_write", Response: map[string]any{"path": "pkg/tui/core/route.go", "status": "ok"}}},
-			}}},
-		},
-		agentEvent("e5", at(4), &genai.Part{Text: "route table and resolver are in; chrome next"}),
-	}
-}
+// --- rendering -------------------------------------------------------------
 
-func deps(opts ...func(*Deps)) Deps {
+// render produces the lines for one option point.
+func (ff fixtureFile) render(t *testing.T, c fixtureCase, o option) string {
+	t.Helper()
+
+	width := ff.Width
+	if c.Width > 0 {
+		width = c.Width
+	}
+
+	var (
+		events      []*session.Event
+		toolVerb    = ToolVerbosityFull
+		thoughtVerb = ThoughtVerbosityFull
+		progress    map[string]map[int]string
+		err         error
+	)
+	if v, ok := o["tool"]; ok {
+		toolVerb = v.tool
+	}
+	if v, ok := o["thought"]; ok {
+		thoughtVerb = v.thgt
+	}
+
+	processing := ff.processing(c)
+	spinner := firstNonEmpty(c.Spinner, ff.Spinner)
+	if ff.Kind == "tool" {
+		state := o["state"].state
+		events, err = toolCaseEvents(c, state)
+		progress = c.ToolProgress
+		// A pending call is static; a running one has the spinner on and its
+		// progress reported, which is what a live tool call actually shows.
+		if state == "running" {
+			processing = true
+			if spinner == "" {
+				spinner = "⠋"
+			}
+			if progress == nil && c.Call != nil {
+				progress = map[string]map[int]string{c.Call.ID: {0: "running"}}
+			}
+		} else {
+			processing = false
+		}
+	} else {
+		events, err = c.events()
+		progress = c.ToolProgress
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	d := Deps{
 		Theme:            core.DefaultTheme(),
-		ToolVerbosity:    ToolVerbosityFull,
-		ThoughtVerbosity: ThoughtVerbosityFull,
+		CurrEnv:          firstNonEmpty(c.CurrEnv, ff.CurrEnv),
+		Spinner:          spinner,
+		Processing:       processing,
+		Cost:             firstCost(c.Cost, ff.Cost),
+		ToolProgress:     progress,
+		ToolVerbosity:    toolVerb,
+		ThoughtVerbosity: thoughtVerb,
 	}
-	for _, opt := range opts {
-		opt(&d)
+	if ff.Render == "info" {
+		return AgentMessageInfo(d, events, c.InfoIndex, c.Complete)
 	}
-	return d
-}
-
-func render(events []*session.Event, d Deps, width int) string {
 	s := NewSession()
-	lines := s.View(SessionContext{Events: events, Deps: d, Width: width, Summaries: map[int]string{}})
+	lines := s.View(SessionContext{
+		Events: events, Deps: d, Width: width,
+		Processing: d.Processing, Summaries: c.Summaries,
+	})
 	return strings.Join(lines, "\n")
 }
 
-// TestMessageComponentGoldens renders each message component in isolation and
-// the whole conversation together, so a layout change to one part shows up in
-// its own golden rather than only in the combined one.
-func TestMessageComponentGoldens(t *testing.T) {
-	cases := []struct {
-		name     string
-		events   []*session.Event
-		width    int
-		opts     []func(*Deps)
-		contains []string
-	}{
-		{
-			name:     "user_prompt",
-			events:   []*session.Event{userEvent("e1", "keep the header measured, never hardcoded", at(0))},
-			width:    60,
-			contains: []string{"keep the header measured"},
-		},
-		{
-			name:     "agent_text",
-			events:   []*session.Event{agentEvent("e1", at(0), &genai.Part{Text: "route table and resolver are in; chrome next"})},
-			width:    60,
-			contains: []string{"route table and resolver"},
-		},
-		{
-			name:     "agent_markdown",
-			events:   []*session.Event{agentEvent("e1", at(0), &genai.Part{Text: "## summary\n\n- added the *route table*\n- kept `chrome` measured"})},
-			width:    60,
-			contains: []string{"summary", "route table"},
-		},
-		{
-			name:     "thinking_line_verbosity",
-			events:   []*session.Event{agentEvent("e1", at(0), &genai.Part{Thought: true, Text: "reading the plan\nchecking the route table"})},
-			width:    60,
-			opts:     []func(*Deps){func(d *Deps) { d.ThoughtVerbosity = ThoughtVerbosityLine }},
-			contains: []string{"thinking... 2 lines"},
-		},
-		{
-			name:     "thinking_full_verbosity",
-			events:   []*session.Event{agentEvent("e1", at(0), &genai.Part{Thought: true, Text: "reading the plan\nchecking the route table"})},
-			width:    60,
-			opts:     []func(*Deps){func(d *Deps) { d.ThoughtVerbosity = ThoughtVerbosityFull }},
-			contains: []string{"thinking...", "checking the route table"},
-		},
-		{
-			name: "tool_fs_read",
-			events: []*session.Event{
-				agentEvent("e1", at(0), &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "fs_read", Args: map[string]any{"path": "docs/plan.md"}}}),
-			},
-			width:    60,
-			contains: []string{"fs_read", "docs/plan.md"},
-		},
-		{
-			name: "tool_fs_read_with_response",
-			events: []*session.Event{
-				agentEvent("e1", at(0), &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "fs_read", Args: map[string]any{"path": "docs/plan.md"}}}),
-				&session.Event{
-					ID: "e2", Author: "user", Timestamp: at(1), InvocationID: "inv-1",
-					LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{
-						{FunctionResponse: &genai.FunctionResponse{ID: "call-1", Name: "fs_read", Response: map[string]any{"path": "docs/plan.md", "startLine": float64(1), "endLine": float64(20), "content": "step 1: route table"}}},
-					}}},
-				},
-			},
-			width:    60,
-			contains: []string{"fs_read", "step 1: route table"},
-		},
-		{
-			name: "tool_exec",
-			events: []*session.Event{
-				agentEvent("e1", at(0), &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "exec", Args: map[string]any{"script": "printf hello"}}}),
-				&session.Event{
-					ID: "e2", Author: "user", Timestamp: at(1), InvocationID: "inv-1",
-					LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{
-						{FunctionResponse: &genai.FunctionResponse{ID: "call-1", Name: "exec", Response: map[string]any{"exitCode": float64(0), "stdout": "hello", "stderr": ""}}},
-					}}},
-				},
-			},
-			width:    60,
-			contains: []string{"exec", "printf hello", "stdout", "hello"},
-		},
-		{
-			name: "tool_fs_write",
-			events: []*session.Event{
-				agentEvent("e1", at(0), &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "fs_write", Args: map[string]any{"path": "pkg/tui/core/route.go", "content": "package core\n\nfunc Route() {}\n"}}}),
-			},
-			width:    60,
-			contains: []string{"fs_write", "pkg/tui/core/route.go"},
-		},
-		{
-			name: "tool_fallback",
-			events: []*session.Event{
-				agentEvent("e1", at(0), &genai.Part{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "mystery_tool", Args: map[string]any{"alpha": "one"}}}),
-			},
-			width:    60,
-			contains: []string{"mystery_tool", "alpha"},
-		},
-		{
-			name:     "conversation",
-			events:   fixtureConversation(),
-			width:    60,
-			contains: []string{"start from the plan", "route table and resolver are in", "docs/plan.md"},
-		},
-		{
-			name:     "conversation_wide",
-			events:   fixtureConversation(),
-			width:    100,
-			contains: []string{"start from the plan", "route table and resolver are in"},
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func firstCost(values ...map[string]string) map[string]string {
+	for _, v := range values {
+		if len(v) > 0 {
+			return v
+		}
+	}
+	return nil
+}
+
+func (ff fixtureFile) processing(c fixtureCase) bool {
+	if c.Processing != nil {
+		return *c.Processing
+	}
+	return ff.Processing
+}
+
+// toolCaseEvents builds the conversation for one lifecycle state from the
+// case's call and its done and failed payloads.
+func toolCaseEvents(c fixtureCase, state string) ([]*session.Event, error) {
+	if c.Call == nil {
+		return nil, nil
+	}
+	call := &genai.FunctionCall{ID: c.Call.ID, Name: c.Call.Name, Args: c.Call.Args}
+
+	callEvent := &session.Event{
+		ID: "e1", Author: "agent", InvocationID: "inv-1", Timestamp: baseTime(),
+		LLMResponse: model.LLMResponse{
+			Content:     &genai.Content{Parts: []*genai.Part{{FunctionCall: call}}},
+			Interrupted: state == "interrupted",
 		},
 	}
 
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			content := goldentest.Normalize(render(tc.events, deps(tc.opts...), tc.width))
-			for _, want := range tc.contains {
-				if !strings.Contains(content, want) {
-					t.Errorf("%s is missing %q — the fixture did not render:\n%s", tc.name, want, content)
-				}
-			}
-			goldentest.RequireEqual(t, tc.name, content)
-		})
+	switch state {
+	case "done":
+		return []*session.Event{callEvent, responseEvent(c.Call, c.Done)}, nil
+	case "failed":
+		return []*session.Event{callEvent, responseEvent(c.Call, c.Failed)}, nil
+	default: // pending, running, interrupted
+		return []*session.Event{callEvent}, nil
 	}
 }
 
-// TestInfoLineGolden pins the per-message info line, which carries the marker,
-// environment, usage, elapsed time, turn counters, and cost.
-func TestInfoLineGolden(t *testing.T) {
-	events := []*session.Event{
-		userEvent("e1", "say something", at(0)),
-		agentEvent("e2", at(2), &genai.Part{Text: "done"}),
+func responseEvent(call *fixtureCall, payload map[string]any) *session.Event {
+	return &session.Event{
+		ID: "e2", Author: "user", InvocationID: "inv-1", Timestamp: baseTime().Add(time.Second),
+		LLMResponse: model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{{
+			FunctionResponse: &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: payload},
+		}}}},
 	}
-	events[1].UsageMetadata = &genai.GenerateContentResponseUsageMetadata{
-		PromptTokenCount: 1200, CachedContentTokenCount: 300, CandidatesTokenCount: 450,
-	}
-	events[1].Actions.StateDelta = map[string]any{"currEnv": "oci://registry/veg-env:debian13"}
+}
 
-	d := deps()
-	d.CurrEnv = "oci://registry/veg-env:debian13"
-	d.Cost = map[string]string{"e2": "0.0042"}
+func baseTime() time.Time {
+	return time.Date(2025, 3, 4, 3, 4, 0, 0, time.UTC)
+}
 
-	got := goldentest.Normalize(AgentMessageInfo(d, events, 1, true))
-	if !strings.Contains(got, "cache 300/1.2k") {
-		t.Errorf("info line missing usage: %q", got)
+// events converts the case's events into the ADK events the renderers consume.
+func (c fixtureCase) events() ([]*session.Event, error) {
+	out := make([]*session.Event, 0, len(c.Events))
+	for i, fe := range c.Events {
+		ts := baseTime().Add(time.Duration(i) * time.Second)
+		if fe.Timestamp != "" {
+			parsed, err := time.Parse(time.RFC3339, fe.Timestamp)
+			if err != nil {
+				return nil, err
+			}
+			ts = parsed
+		}
+		id := fe.ID
+		if id == "" {
+			id = "e" + strconv.Itoa(i+1)
+		}
+		inv := fe.InvocationID
+		if inv == "" {
+			inv = "inv-1"
+		}
+		var parts []*genai.Part
+		for _, fp := range fe.Parts {
+			p := &genai.Part{Text: fp.Text, Thought: fp.Thought}
+			if fp.Call != nil {
+				p.FunctionCall = &genai.FunctionCall{ID: fp.Call.ID, Name: fp.Call.Name, Args: fp.Call.Args}
+			}
+			if fp.Response != nil {
+				p.FunctionResponse = &genai.FunctionResponse{ID: fp.Response.ID, Name: fp.Response.Name, Response: fp.Response.Response}
+			}
+			parts = append(parts, p)
+		}
+		evt := &session.Event{
+			ID: id, Author: fe.Author, InvocationID: inv, Timestamp: ts,
+			Actions: session.EventActions{StateDelta: fe.State},
+			LLMResponse: model.LLMResponse{
+				Content: &genai.Content{Parts: parts},
+				Partial: fe.Partial, Interrupted: fe.Interrupted,
+			},
+		}
+		if fe.Usage != nil {
+			evt.UsageMetadata = &genai.GenerateContentResponseUsageMetadata{
+				PromptTokenCount:        int32(fe.Usage.Prompt),
+				CandidatesTokenCount:    int32(fe.Usage.Candidates),
+				CachedContentTokenCount: int32(fe.Usage.Cached),
+			}
+		}
+		out = append(out, evt)
 	}
-	if !strings.Contains(got, "$0.0042") {
-		t.Errorf("info line missing cost: %q", got)
-	}
-	if !strings.Contains(got, "debian13") {
-		t.Errorf("info line missing environment: %q", got)
-	}
-	goldentest.RequireEqual(t, "info_line", got)
+	return out, nil
 }

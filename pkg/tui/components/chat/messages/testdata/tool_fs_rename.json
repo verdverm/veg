@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "moves",
+      "contains": ["fs_rename", "old.go new.go"],
+      "call": {"id": "call-1", "name": "fs_rename", "args": {"src": "old.go", "dst": "new.go"}},
+      "done": {"path": "new.go", "status": "ok"},
+      "failed": {"path": "new.go", "status": "error", "error": "cross-device link"}
+    }
+  ]
+}

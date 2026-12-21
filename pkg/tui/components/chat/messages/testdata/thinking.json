@@ -1,0 +1,25 @@
+{
+  "width": 60,
+  "cases": [
+    {
+      "name": "short_thought",
+      "contains": ["checking the route table"],
+      "events": [{"author": "agent", "parts": [{"thought": true, "text": "reading the plan\nchecking the route table"}]}]
+    },
+    {
+      "name": "long_thought",
+      "contains": ["line 12"],
+      "events": [{"author": "agent", "parts": [{"thought": true, "text": "line 1 reading the plan\nline 2 checking the route table\nline 3 opening core\nline 4 tracing the router\nline 5 reading the flex box\nline 6 checking the layers\nline 7 drafting the patch\nline 8 testing the render\nline 9 fixing the width\nline 10 verifying goldens\nline 11 wrapping up\nline 12 done"}]}]
+    },
+    {
+      "name": "streaming_thought",
+      "contains": ["thinking"],
+      "events": [{"author": "agent", "partial": true, "parts": [{"thought": true, "text": "still thinking about the layout"}]}]
+    },
+    {
+      "name": "thought_and_text",
+      "contains": ["reasoning", "the answer"],
+      "events": [{"author": "agent", "parts": [{"thought": true, "text": "reasoning about the answer"}, {"text": "the answer is 42"}]}]
+    }
+  ]
+}

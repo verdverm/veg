@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "two_requests",
+      "contains": ["exec", "echo one", "exit 1"],
+      "call": {"id": "call-1", "name": "exec", "args": {"requests": [{"script": "echo one"}, {"script": "exit 1"}]}},
+      "done": {"results": [{"status": "ok", "exitCode": 0, "stdout": "one", "stderr": ""}, {"status": "error", "exitCode": 1, "stdout": "", "stderr": "failed"}]},
+      "failed": {"results": [{"status": "error", "exitCode": 1, "stdout": "", "stderr": "first failed"}, {"status": "error", "exitCode": 1, "stdout": "", "stderr": "second failed"}]}
+    }
+  ]
+}

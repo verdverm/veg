@@ -1,0 +1,14 @@
+{
+  "kind": "tool",
+  "width": 60,
+  "spinner": "",
+  "cases": [
+    {
+      "name": "puts",
+      "contains": ["cache_put", "plan:step1"],
+      "call": {"id": "call-1", "name": "cache_put", "args": {"key": "plan:step1"}},
+      "done": {"key": "plan:step1", "status": "ok"},
+      "failed": {"key": "plan:step1", "status": "error", "error": "cache miss"}
+    }
+  ]
+}

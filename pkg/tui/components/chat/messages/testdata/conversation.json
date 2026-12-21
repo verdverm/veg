@@ -1,0 +1,218 @@
+{
+  "width": 60,
+  "cases": [
+    {
+      "name": "standard",
+      "contains": [
+        "start from the plan",
+        "route table and resolver are in",
+        "docs/plan.md"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "start from the plan and land step 1"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "thought": true,
+              "text": "reading the plan\nchecking the route table"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "call": {
+                "id": "call-1",
+                "name": "fs_read",
+                "args": {
+                  "path": "docs/plan.md"
+                }
+              }
+            },
+            {
+              "call": {
+                "id": "call-2",
+                "name": "fs_write",
+                "args": {
+                  "path": "pkg/tui/core/route.go",
+                  "content": "package core\n\nfunc Route() {}\n"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "author": "user",
+          "parts": [
+            {
+              "response": {
+                "id": "call-1",
+                "name": "fs_read",
+                "response": {
+                  "path": "docs/plan.md",
+                  "startLine": 1,
+                  "endLine": 20,
+                  "content": "step 1: route table\nstep 2: chrome"
+                }
+              }
+            },
+            {
+              "response": {
+                "id": "call-2",
+                "name": "fs_write",
+                "response": {
+                  "path": "pkg/tui/core/route.go",
+                  "status": "ok"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "text": "route table and resolver are in; chrome next"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wide",
+      "width": 100,
+      "contains": [
+        "start from the plan"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "start from the plan and land step 1"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "text": "route table and resolver are in; chrome next"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "multi_turn",
+      "contains": [
+        "first answer",
+        "second answer"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "invocation_id": "inv-1",
+          "timestamp": "2025-03-04T03:04:00Z",
+          "parts": [
+            {
+              "text": "first prompt\nwith a second line"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "invocation_id": "inv-1",
+          "timestamp": "2025-03-04T03:04:05Z",
+          "parts": [
+            {
+              "text": "first answer"
+            }
+          ]
+        },
+        {
+          "author": "user",
+          "invocation_id": "inv-2",
+          "timestamp": "2025-03-04T03:06:00Z",
+          "parts": [
+            {
+              "text": "second prompt"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "invocation_id": "inv-2",
+          "timestamp": "2025-03-04T03:06:07Z",
+          "parts": [
+            {
+              "text": "second answer"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "with_summary",
+      "contains": [
+        "done",
+        "turns done"
+      ],
+      "summaries": {
+        "1": "turns done \u00b7 .0042"
+      },
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "do a thing"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "parts": [
+            {
+              "text": "done"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "interrupted_turn",
+      "contains": [
+        "interrupted"
+      ],
+      "events": [
+        {
+          "author": "user",
+          "parts": [
+            {
+              "text": "start something long"
+            }
+          ]
+        },
+        {
+          "author": "agent",
+          "interrupted": true,
+          "parts": [
+            {
+              "text": "interrupted mid-stream"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
