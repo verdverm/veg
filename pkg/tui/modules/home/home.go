@@ -19,6 +19,14 @@ const Prefix = "home"
 func Module() core.Module {
 	m := core.NewModule("home", Prefix)
 	m.SetRoute(handle)
+
+	m.AddCommand(core.Command{
+		ID:       "home.goto",
+		Title:    "goto the home page",
+		Group:    "home",
+		Keywords: []string{"goto", "navigate"},
+		Run:      core.GoTo(Prefix, nil),
+	})
 	m.AddCommand(core.Command{
 		ID:       "home.refresh",
 		Title:    "refresh mock status",
