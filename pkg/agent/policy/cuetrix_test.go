@@ -160,7 +160,7 @@ func runCase(t *testing.T, tc testCase) {
 		}
 		return
 	case "checkParallelCalls":
-		v = p.CheckParallelCalls(call.N)
+		v = checkParallelCallsFor(p, call.N)
 	case "checkSession":
 		v = p.CheckSession(Usage{Session: call.Usage.Session.usage(), Turn: call.Usage.Turn.usage()})
 	case "checkModelResponse":
@@ -168,18 +168,29 @@ func runCase(t *testing.T, tc testCase) {
 	case "checkToolResult":
 		v = p.CheckToolResult(ctx, call.Tool, call.Text)
 	case "limitItemOutput":
-		got := p.LimitItemOutput(ctx, call.Tool, call.Text)
-		checkStrings(t, exp, got.Notice, got.Notice)
+		v = p.CheckToolResult(ctx, call.Tool, call.Text)
+		checkStrings(t, exp, v.Notice, v.Notice)
 		return
 	case "limitText":
-		got := p.LimitText(ctx, call.Text)
-		checkStrings(t, exp, got.Notice, got.Notice)
+		v = p.OutputTokens(ctx, "step", "", call.Text)
+		checkStrings(t, exp, v.Notice, v.Notice)
 		return
 	default:
 		t.Fatalf("unknown op %q", call.Op)
 	}
 
 	checkVerdict(t, exp, v)
+}
+
+// checkParallelCallsFor runs the step-scope row of the response check on a
+// bare response that requests exactly n calls.
+func checkParallelCallsFor(p *Policy, n int) Verdict {
+	parts := make([]*genai.Part, 0, n)
+	for i := 0; i < n; i++ {
+		parts = append(parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprintf("%d", i), Name: "fs_read"}})
+	}
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
+	return p.CheckModelResponse(resp, Usage{})
 }
 
 // makeResponse builds a complete LLMResponse: text parts plus any function

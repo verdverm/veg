@@ -413,8 +413,9 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 				res = trimmed
 			}
 			// Drop excess tool calls before the flow runs any of them, so they
-			// neither execute nor land in the session history.
-			if verdict := pol.CheckParallelCalls(parallelCallCount(res)); verdict.Kind == policy.Trim {
+			// neither execute nor land in the session history. The response
+			// check reports the step-scope trim on the same verdict.
+			if verdict := pol.CheckModelResponse(res, sessionUsage(sess)); verdict.Kind == policy.Trim {
 				return trimResponseCalls(ctx, pol, res, verdict.Keep), nil
 			}
 			return res, nil

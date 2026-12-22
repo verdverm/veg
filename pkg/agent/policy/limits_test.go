@@ -75,7 +75,7 @@ func TestToolSelectorPrecedence(t *testing.T) {
 
 func TestOutputPrefixAndMetadata(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
-	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
+	got := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
 	if got.Notice == "" || got.Text == "" || got.Remaining <= got.Keep {
 		t.Fatalf("truncation result = %+v", got)
 	}
@@ -93,7 +93,7 @@ func TestPerToolGuidance(t *testing.T) {
 			Rules:    map[string]config.ToolGuidanceRule{"exec": {MaxOutputTokens: "exec-specific"}},
 		}},
 	})
-	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight")
+	got := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight")
 	if !strings.Contains(got.Notice, "exec-specific") || strings.Contains(got.Notice, "generic") {
 		t.Fatalf("notice = %q", got.Notice)
 	}
@@ -105,13 +105,23 @@ func callPart(id, name string) *genai.Part {
 
 func TestParallelToolCallsStepLimit(t *testing.T) {
 	p := compileLimits(t, config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}})
-	v := p.CheckParallelCalls(4)
+	v := parallelVerdict(p, 4)
 	if v.Kind != Trim || v.Keep != 2 || v.Scope != "step" || v.Limit != "maxToolCalls" {
 		t.Fatalf("verdict = %+v", v)
 	}
-	if allowed := p.CheckParallelCalls(2); allowed.Kind != Allow {
+	if allowed := parallelVerdict(p, 2); allowed.Kind != Allow {
 		t.Fatalf("at-limit verdict = %+v", allowed)
 	}
+}
+
+// parallelVerdict runs the response check on a bare response that requests
+// exactly n calls, the step-scope row of CheckModelResponse.
+func parallelVerdict(p *Policy, n int) Verdict {
+	parts := make([]*genai.Part, 0, n)
+	for i := 0; i < n; i++ {
+		parts = append(parts, callPart(fmt.Sprintf("%d", i), "fs_read"))
+	}
+	return p.CheckModelResponse(&model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}, Usage{})
 }
 
 func TestCheckSessionUsesSuppliedUsage(t *testing.T) {
@@ -365,7 +375,7 @@ func TestCheckToolResultTrimSpecAndCapTakeSmallerKeep(t *testing.T) {
 
 func TestCheckParallelCallsAllowHasNoNegativeRemaining(t *testing.T) {
 	p := compileLimits(t, config.Limits{Step: config.StepLimits{MaxToolCalls: intp(-1)}})
-	if v := p.CheckParallelCalls(3); v.Remaining != -1 {
+	if v := parallelVerdict(p, 3); v.Remaining != -1 {
 		t.Fatalf("unlimited remaining = %d, want the -1 sentinel", v.Remaining)
 	}
 }
@@ -385,7 +395,7 @@ func TestTrimInheritsUpwardToSession(t *testing.T) {
 
 func TestZeroOutputTokensRetainsNothing(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(0)}}})
-	got := p.LimitItemOutput(context.Background(), "exec", "some output")
+	got := p.CheckToolResult(context.Background(), "exec", "some output")
 	if got.Text != "" || got.Keep != 0 || got.Notice == "" {
 		t.Fatalf("zero-limit result = %+v", got)
 	}
@@ -398,7 +408,7 @@ func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := p.LimitItemOutput(context.Background(), "exec", "unmodified")
+	got := p.CheckToolResult(context.Background(), "exec", "unmodified")
 	if got.Text != "" || got.Notice != "" {
 		t.Fatalf("nil-tokenizer result = %+v", got)
 	}
@@ -412,9 +422,9 @@ func TestStepGuidance(t *testing.T) {
 		Limits:   config.Limits{Step: config.StepLimits{MaxOutputTokens: intp(1)}},
 		Guidance: config.Guidance{Step: config.StepGuidance{MaxOutputTokens: "step-specific"}},
 	})
-	got := p.LimitItemOutput(context.Background(), "exec", "a b c")
+	got := p.CheckToolResult(context.Background(), "exec", "a b c")
 	_ = got
-	limit := p.LimitText(context.Background(), "one two three four")
+	limit := p.OutputTokens(context.Background(), "step", "", "one two three four")
 	if !strings.Contains(limit.Notice, "step-specific") {
 		t.Fatalf("step guidance = %q", limit.Notice)
 	}

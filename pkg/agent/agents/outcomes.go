@@ -85,7 +85,7 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 			parts = append(parts, part)
 			continue
 		}
-		limited := pol.LimitText(ctx, part.Text)
+		limited := pol.OutputTokens(ctx, "step", "", part.Text)
 		if limited.Kind != policy.Trim {
 			parts = append(parts, part)
 			continue
