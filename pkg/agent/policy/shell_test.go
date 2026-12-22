@@ -56,7 +56,7 @@ func TestAuthorizeExecAllowsConfiguredHeredocs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Authorize("exec", "cat <<EOF\nhello\nEOF").Allowed {
+	if !permissive(p.Authorize("exec", "cat <<EOF\nhello\nEOF")) {
 		t.Fatal("configured heredoc was denied")
 	}
 }
@@ -114,18 +114,19 @@ func TestAuthorizeExecDecomposesScript(t *testing.T) {
 				{Pattern: `^git status$`, Effect: config.PermissionAllow},
 				{Pattern: `^cat$`, Effect: config.PermissionAllow},
 				{Pattern: `^echo`, Effect: config.PermissionAllow},
-			}},
+			},
+		},
 	}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Authorize("exec", "git status | cat && echo done").Allowed {
+	if !permissive(p.Authorize("exec", "git status | cat && echo done")) {
 		t.Fatal("allowed subcommands were denied")
 	}
-	if p.Authorize("exec", "git status | cat && rm -rf build").Allowed {
+	if permissive(p.Authorize("exec", "git status | cat && rm -rf build")) {
 		t.Fatal("unmatched subcommand was allowed")
 	}
-	if p.Authorize("exec", "cat <<EOF\nsecret\nEOF").Allowed {
+	if permissive(p.Authorize("exec", "cat <<EOF\nsecret\nEOF")) {
 		t.Fatal("heredoc was allowed")
 	}
 }
@@ -139,13 +140,13 @@ func TestAuthorizeExecFeaturesWithoutPatterns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Authorize("exec", "git status | head; echo done").Allowed {
+	if !permissive(p.Authorize("exec", "git status | head; echo done")) {
 		t.Fatal("features-only policy blocked scripts using allowed features")
 	}
-	if p.Authorize("exec", "echo x > out").Allowed {
+	if permissive(p.Authorize("exec", "echo x > out")) {
 		t.Fatal("features-only policy allowed a disabled feature")
 	}
-	if !p.Authorize("exec", "echo hi").Allowed {
+	if !permissive(p.Authorize("exec", "echo hi")) {
 		t.Fatal("features-only policy blocked an allowed plain command")
 	}
 }

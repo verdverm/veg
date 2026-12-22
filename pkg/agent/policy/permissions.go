@@ -80,26 +80,32 @@ func (p *compiledPermissions) governed(toolName string) bool {
 	return false
 }
 
-// apply records decision d from the rule that produced it.
-func (d *Decision) apply(rule compiledRule) {
-	d.Allowed = rule.effect == config.PermissionAllow
-	d.Filter = rule.effect == config.PermissionDenyFilter
-	d.Rule = rule.PermissionRule
+// apply records the rule that produced the verdict and names the selector and
+// pattern that decided it.
+func (v *Verdict) apply(rule compiledRule) {
+	switch rule.effect {
+	case config.PermissionAllow:
+		v.Kind = Allow
+	case config.PermissionDenyFilter:
+		v.Kind = Filter
+	default:
+		v.Kind = Deny
+	}
+	v.Rule = rule.PermissionRule
+	v.Rule.Effect = rule.effect
+	v.Detail = fmt.Sprintf("matched selector %q rule %q", rule.Tool, rule.Pattern)
 }
 
-// denyDefault closes a resource that no configured pattern matched.
-func (d *Decision) denyDefault() {
-	d.Allowed = false
-	d.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
-}
-
-// Decision is one permission answer about a single resource.
-type Decision struct {
-	Allowed  bool
-	Filter   bool
-	Tool     string
-	Resource string
-	Rule     config.PermissionRule
+// denyDefault closes a resource that no configured pattern matched, naming
+// every pattern that was consulted.
+func (v *Verdict) denyDefault(patterns []string) {
+	v.Kind = Deny
+	v.Rule = config.PermissionRule{Pattern: "<unmatched>", Effect: config.PermissionDenyStrict}
+	if len(patterns) == 0 {
+		v.Detail = "no configured pattern matched the resource"
+		return
+	}
+	v.Detail = "no configured pattern matched the resource; patterns considered: " + strings.Join(patterns, ", ")
 }
 
 func compilePermissions(ruleset config.Permissions) (compiledPermissions, error) {
@@ -176,43 +182,51 @@ func filesystemSpecificity(pattern string) int {
 // Authorize decides a single resource for a tool. Tools with no configured
 // patterns are always allowed: configuring one selector never restricts
 // another tool or its unrelated settings.
-func (p *Policy) Authorize(toolName, resource string) Decision {
-	d := Decision{Allowed: true, Tool: toolName, Resource: resource}
+func (p *Policy) Authorize(toolName, resource string) Verdict {
+	v := permissionVerdict(toolName, resource)
 	if len(p.permissions.selectors) == 0 || !filesystemTool(toolName) && toolName != "exec" {
-		return d
+		return v
 	}
 	// Feature checks apply whether or not exec has patterns: they constrain
 	// which shell constructs may appear at all.
 	if toolName == "exec" {
 		commands, err := execCommands(resource, p.permissions.features)
 		if err != nil {
-			d.Allowed = false
-			d.Rule = config.PermissionRule{Pattern: "<invalid shell script>", Effect: config.PermissionDenyStrict}
-			return d
+			v.Kind = Deny
+			v.Rule = config.PermissionRule{Pattern: "<invalid shell script>", Effect: config.PermissionDenyStrict}
+			v.Detail = err.Error()
+			return v
 		}
 		if !p.permissions.governed(toolName) {
-			return d
+			v.Detail = "exec has no configured patterns"
+			return v
 		}
 		for _, command := range commands {
-			d = p.authorizeExec(command)
-			if !d.Allowed {
-				d.Resource = resource
-				return d
+			v = p.authorizeExec(command)
+			if v.Kind != Allow {
+				v.Tool = toolName
+				v.Resource = resource
+				if len(commands) > 1 {
+					v.Detail = fmt.Sprintf("command %q in script: %s", command, v.Detail)
+				}
+				return v
 			}
 		}
-		d.Resource = resource
-		return d
+		v.Resource = resource
+		return v
 	}
 	if !p.permissions.governed(toolName) {
-		return d
+		v.Detail = toolName + " has no configured patterns"
+		return v
 	}
 	normalized, err := NormalizePath(resource)
 	if err != nil {
-		d.Allowed = false
-		d.Rule = config.PermissionRule{Pattern: "<malformed resource>", Effect: config.PermissionDenyStrict}
-		return d
+		v.Kind = Deny
+		v.Rule = config.PermissionRule{Pattern: "<malformed resource>", Effect: config.PermissionDenyStrict}
+		v.Detail = fmt.Sprintf("%s: %s", toolName, err)
+		return v
 	}
-	d.Resource = normalized
+	v.Resource = normalized
 	var matchedRule *compiledRule
 	matchedSpecificity := -1
 	for _, sel := range p.selectorsFor(toolName) {
@@ -220,7 +234,7 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 			rule := &sel.rules[i]
 			matched := false
 			if doublestar.ValidatePattern(rule.Pattern) {
-				matched, _ = doublestar.Match(rule.Pattern, d.Resource)
+				matched, _ = doublestar.Match(rule.Pattern, v.Resource)
 			}
 			if matched {
 				specificity := filesystemSpecificity(rule.Pattern)
@@ -242,11 +256,11 @@ func (p *Policy) Authorize(toolName, resource string) Decision {
 		}
 	}
 	if matchedRule != nil {
-		d.apply(*matchedRule)
-		return d
+		v.apply(*matchedRule)
+		return v
 	}
-	d.denyDefault()
-	return d
+	v.denyDefault(selectorPatterns(p.selectorsFor(toolName)))
+	return v
 }
 
 // selectorsFor returns applicable selectors from least to most specific. Later
@@ -263,58 +277,72 @@ func (p *Policy) selectorsFor(toolName string) []*permissionSelector {
 }
 
 // authorizeExec matches one command against exec and wildcard selectors.
-func (p *Policy) authorizeExec(command string) Decision {
-	d := Decision{Tool: "exec", Resource: command, Allowed: true}
+func (p *Policy) authorizeExec(command string) Verdict {
+	v := permissionVerdict("exec", command)
 	var matchedRule *compiledRule
 	for _, sel := range p.selectorsFor("exec") {
 		for i := range sel.rules {
 			rule := &sel.rules[i]
 			if rule.regex != nil && rule.regex.MatchString(command) {
 				if rule.effect == config.PermissionDenyStrict {
-					d.Allowed = false
-					d.Rule = rule.PermissionRule
-					return d
+					v.Kind = Deny
+					v.Rule = rule.PermissionRule
+					return v
 				}
 				matchedRule = rule
 			}
 		}
 	}
 	if matchedRule != nil {
-		d.apply(*matchedRule)
-		return d
+		v.apply(*matchedRule)
+		return v
 	}
-	d.denyDefault()
-	return d
+	v.denyDefault(selectorPatterns(p.selectorsFor("exec")))
+	return v
 }
 
 func filesystemTool(toolName string) bool { return filesystemTools[toolName] }
+
+// selectorPatterns lists the patterns consulted for a tool, in selector order.
+func selectorPatterns(selectors []*permissionSelector) []string {
+	var out []string
+	for _, sel := range selectors {
+		for _, rule := range sel.rules {
+			out = append(out, fmt.Sprintf("%s:%s", sel.name, rule.Pattern))
+		}
+	}
+	return out
+}
 
 func (p *Policy) EnforceFSPermissions() bool {
 	return p.permissions.enforceFS
 }
 
-// DenialMessage formats the model-facing text for a refused resource.
-func DenialMessage(d Decision, detail string) string {
-	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", d.Tool, d.Resource, d.Rule.Effect, d.Rule.Pattern)
-	if detail != "" {
-		msg += "; " + detail
+// DenialMessage formats the model-facing text for a refused resource. The
+// verdict's own reason and the caller's context are both included.
+func DenialMessage(v Verdict, detail string) string {
+	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", v.Tool, v.Resource, v.Rule.Effect, v.Rule.Pattern)
+	for _, reason := range []string{v.Detail, detail} {
+		if reason != "" {
+			msg += "; " + reason
+		}
 	}
 	msg += "; choose an allowed resource or ask the user to change the policy"
 	return msg
 }
 
 // FilterPaths partitions paths into allowed and denied by permission rules.
-func (p *Policy) FilterPaths(toolName string, paths []string) (allowed []string, denied []Decision, strict *Decision) {
+func (p *Policy) FilterPaths(toolName string, paths []string) (allowed []string, denied []Verdict, strict *Verdict) {
 	for _, resource := range paths {
-		d := p.Authorize(toolName, resource)
-		if d.Allowed {
+		v := p.Authorize(toolName, resource)
+		switch v.Kind {
+		case Allow:
 			allowed = append(allowed, resource)
-			continue
-		}
-		denied = append(denied, d)
-		if !d.Filter {
-			copy := d
-			return nil, denied, &copy
+		case Filter:
+			denied = append(denied, v)
+		default:
+			denied = append(denied, v)
+			return nil, denied, &v
 		}
 	}
 	return allowed, denied, nil
@@ -331,19 +359,20 @@ func (p *Policy) HasFilterRules() bool {
 	return false
 }
 
-func (p *Policy) AuthorizeExecPaths(paths []string) (denied []Decision, strict bool) {
+func (p *Policy) AuthorizeExecPaths(paths []string) (denied []Verdict, strict bool) {
 	if !p.EnforceFSPermissions() {
 		return nil, false
 	}
 	for _, resource := range paths {
 		for _, toolName := range []string{"fs_write", "fs_edit", "fs_del"} {
-			d := p.Authorize(toolName, resource)
-			if d.Allowed {
+			v := p.Authorize(toolName, resource)
+			if v.Kind == Allow {
 				continue
 			}
-			d.Tool = "exec"
-			denied = append(denied, d)
-			if !d.Filter {
+			v.Tool = "exec"
+			v.Detail = fmt.Sprintf("filesystem change refused by %s: %s", toolName, v.Detail)
+			denied = append(denied, v)
+			if v.Kind != Filter {
 				strict = true
 			}
 			break
@@ -356,8 +385,8 @@ func (p *Policy) AuthorizeExecPaths(paths []string) (denied []Decision, strict b
 
 // DeniedRequest is one batch element refused by a deny-filter rule.
 type DeniedRequest struct {
-	Index    int
-	Decision Decision
+	Index   int
+	Verdict Verdict
 }
 
 // BatchPlan is the pure answer to "what may run from this batch": kept
@@ -366,7 +395,7 @@ type DeniedRequest struct {
 type BatchPlan struct {
 	Kept      []int
 	Denied    []DeniedRequest
-	Strict    *Decision
+	Strict    *Verdict
 	Detail    string
 	Malformed string // bad argument location, if any
 }
@@ -383,13 +412,22 @@ func (b *BatchPlan) WholeBatchDenied() bool {
 
 func (b *BatchPlan) verdict(toolName string) Verdict {
 	if b.Malformed != "" {
-		d := Decision{Tool: toolName, Resource: b.Malformed, Rule: config.PermissionRule{Pattern: "<malformed arguments>", Effect: config.PermissionDenyStrict}}
-		msg := DenialMessage(d, "malformed batch arguments")
-		return Verdict{Kind: Deny, Scope: "permission", Tool: toolName, Resource: b.Malformed, Detail: msg, Notice: msg, Keep: -1, Remaining: -1}
+		v := permissionVerdict(toolName, b.Malformed)
+		v.Kind = Deny
+		v.Scope = "permission"
+		v.Rule = config.PermissionRule{Pattern: "<malformed arguments>", Effect: config.PermissionDenyStrict}
+		v.Detail = fmt.Sprintf("%s: expected a batch request object with a string value", b.Malformed)
+		v.Detail = DenialMessage(v, "malformed batch arguments")
+		v.Notice = v.Detail
+		return v
 	}
-	d := *b.Strict
-	msg := DenialMessage(d, b.Detail)
-	return Verdict{Kind: Deny, Scope: "permission", Tool: toolName, Resource: d.Resource, Detail: msg, Notice: msg, Keep: -1, Remaining: -1}
+	v := *b.Strict
+	v.Tool = toolName
+	v.Kind = Deny
+	v.Scope = "permission"
+	v.Detail = DenialMessage(v, b.Detail)
+	v.Notice = v.Detail
+	return v
 }
 
 // planBatch validates the batch arguments of a tool call and computes the
@@ -422,17 +460,17 @@ func (p *Policy) planBatch(toolName string, args map[string]any) (Verdict, *Batc
 			plan.Malformed = fmt.Sprintf("requests[%d].%s", i, field)
 			return plan.verdict(toolName), plan
 		}
-		d := p.Authorize(toolName, value)
-		if !d.Allowed && !d.Filter {
-			plan.Strict = &d
+		v := p.Authorize(toolName, value)
+		switch v.Kind {
+		case Allow:
+			plan.Kept = append(plan.Kept, i)
+		case Filter:
+			plan.Denied = append(plan.Denied, DeniedRequest{Index: i, Verdict: v})
+		default:
+			plan.Strict = &v
 			plan.Detail = "the entire batch was rejected before execution"
 			return plan.verdict(toolName), plan
 		}
-		if !d.Allowed {
-			plan.Denied = append(plan.Denied, DeniedRequest{Index: i, Decision: d})
-			continue
-		}
-		plan.Kept = append(plan.Kept, i)
 	}
 	return allowVerdict(), plan
 }
@@ -464,7 +502,7 @@ func ApplyBatchPlan(toolName string, args, result map[string]any, plan *BatchPla
 			continue
 		}
 		req["permission"], req["status"], req["index"] = consts.StatusDenied, consts.StatusDenied, denied.Index
-		req["error"] = DenialMessage(denied.Decision, "this request was filtered before execution")
+		req["error"] = DenialMessage(denied.Verdict, "this request was filtered before execution")
 		deniedMaps = append(deniedMaps, req)
 	}
 	if len(kept) == 0 {

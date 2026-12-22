@@ -117,11 +117,11 @@ func TestFilesystemComplexPrecedence(t *testing.T) {
 				"fs_read": {Patterns: tt.patterns},
 			})
 			d := p.Authorize(tt.tool, tt.resource)
-			if d.Allowed != tt.allowed || d.Filter != tt.filter {
-				t.Fatalf("decision = %+v", d)
+			if (d.Kind == Allow) != tt.allowed || (d.Kind == Filter) != tt.filter {
+				t.Fatalf("verdict = %+v", d)
 			}
 			if d.Rule.Pattern != tt.matched {
-				t.Fatalf("matched %q, want %q; decision = %+v", d.Rule.Pattern, tt.matched, d)
+				t.Fatalf("matched %q, want %q; verdict = %+v", d.Rule.Pattern, tt.matched, d)
 			}
 			if tt.normalize != "" && d.Resource != tt.normalize {
 				t.Fatalf("resource = %q, want %q", d.Resource, tt.normalize)
@@ -151,8 +151,8 @@ func TestFilesystemToolSelectorPrecedence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := p.Authorize(tt.tool, tt.resource)
-			if d.Allowed != tt.allowed || d.Filter != tt.filter || d.Rule.Pattern != tt.matched {
-				t.Fatalf("decision = %+v, want allowed=%v filter=%v matched=%q", d, tt.allowed, tt.filter, tt.matched)
+			if (d.Kind == Allow) != tt.allowed || (d.Kind == Filter) != tt.filter || d.Rule.Pattern != tt.matched {
+				t.Fatalf("verdict = %+v, want allowed=%v filter=%v matched=%q", d, tt.allowed, tt.filter, tt.matched)
 			}
 		})
 	}

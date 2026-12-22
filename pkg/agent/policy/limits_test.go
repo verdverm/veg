@@ -433,3 +433,108 @@ func TestChecksArePureAndIdempotent(t *testing.T) {
 		t.Fatal("usage was mutated by a check")
 	}
 }
+
+// Every limit verdict names the observed value and the configured cap so the
+// model can tell what went over and by how much.
+func TestLimitVerdictsCarryObservedAndMax(t *testing.T) {
+	cases := []struct {
+		name   string
+		limits config.Limits
+		usage  Usage
+		want   []string
+	}{
+		{
+			name:   "session steps admission",
+			limits: config.Limits{Session: config.SessionLimits{MaxSteps: intp(2)}},
+			usage:  Usage{Session: ScopeUsage{Steps: 3}},
+			want:   []string{"3 steps", "max is 2", "invocation admission"},
+		},
+		{
+			name:   "session output tokens",
+			limits: config.Limits{Session: config.SessionLimits{MaxOutputTokens: intp(10)}},
+			usage:  Usage{Session: ScopeUsage{OutputTokens: 12}},
+			want:   []string{"12 output tokens", "max is 10"},
+		},
+		{
+			name:   "turn output tokens",
+			limits: config.Limits{Turn: config.TurnLimits{MaxOutputTokens: intp(10)}},
+			usage:  Usage{Turn: ScopeUsage{OutputTokens: 5}},
+			want:   []string{"turn output would reach 11 tokens", "max is 10", "step added 6"},
+		},
+		{
+			name:   "per-tool call limit",
+			limits: config.Limits{Tools: config.ToolLimitConfig{Rules: map[string]config.ToolLimitRule{"exec": {MaxToolCalls: intp(2)}}}},
+			usage:  Usage{Turn: ScopeUsage{ToolCalls: map[string]int{"exec": 2}}},
+			want:   []string{"exec call 3", "2 per-tool limit", "2 completed"},
+		},
+		{
+			name:   "per-turn call limit",
+			limits: config.Limits{Turn: config.TurnLimits{MaxToolCalls: intp(1)}},
+			usage:  Usage{Turn: ScopeUsage{Calls: 1, ToolCalls: map[string]int{"exec": 1}}},
+			want:   []string{"exec call/response pair 2", "1 per-turn limit", "1 completed pairs"},
+		},
+		{
+			name:   "session tool call budget",
+			limits: config.Limits{Session: config.SessionLimits{MaxToolCalls: intp(1)}},
+			usage:  Usage{Session: ScopeUsage{Calls: 1, ToolCalls: map[string]int{}}},
+			want:   []string{"1 completed tool call/response pairs", "2 pending", "max is 1"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := compileLimits(t, tc.limits)
+			var v Verdict
+			switch tc.name {
+			case "session steps admission", "session output tokens":
+				v = p.CheckSession(tc.usage)
+			case "turn output tokens", "session tool call budget":
+				resp := &model.LLMResponse{
+					Content:       genai.NewContentFromText("next", genai.RoleModel),
+					UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 6},
+				}
+				if tc.name == "session tool call budget" {
+					resp.Content = &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						callPart("1", "fs_read"), callPart("2", "exec"),
+					}}
+				}
+				v = p.CheckModelResponse(resp, tc.usage)
+			default:
+				v = p.CheckToolLimits("exec", 1, tc.usage)
+			}
+			if v.Kind != Stop && v.Kind != Deny {
+				t.Fatalf("verdict = %+v", v)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(v.Detail, want) {
+					t.Errorf("detail %q missing %q", v.Detail, want)
+				}
+				if !strings.Contains(v.Notice, want) {
+					t.Errorf("notice %q missing %q", v.Notice, want)
+				}
+			}
+		})
+	}
+}
+
+// A trim verdict names which cap applied and its configured value.
+func TestToolResultTrimNamesTheCap(t *testing.T) {
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
+	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
+	if v.Kind != Trim || !strings.Contains(v.Detail, "maxOutputTokens=2") {
+		t.Fatalf("trim detail does not name the cap: %+v", v)
+	}
+	if !strings.Contains(v.Detail, "tokens remaining") {
+		t.Fatalf("trim detail lost the remaining count: %+v", v)
+	}
+}
+
+func TestToolResultTrimNamesTheTrimSpec(t *testing.T) {
+	p := compilePolicy(t, config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
+	})
+	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
+	if v.Kind != Trim || !strings.Contains(v.Detail, "trim.first=2") {
+		t.Fatalf("trim detail does not name the trim spec: %+v", v)
+	}
+}

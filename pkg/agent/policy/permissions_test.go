@@ -76,8 +76,8 @@ func TestCompileAgentOverrideAndNormalizesDeny(t *testing.T) {
 		t.Fatal("compiled policy aliases caller storage")
 	}
 	d := p.Authorize("fs_read", ".env")
-	if d.Allowed || d.Filter || d.Rule.Effect != "deny" {
-		t.Fatalf("decision = %+v", d)
+	if d.Kind != Deny || d.Rule.Effect != config.PermissionDenyStrict {
+		t.Fatalf("verdict = %+v", d)
 	}
 }
 
@@ -89,10 +89,10 @@ func TestCompileUsesProjectDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Authorize("fs_read", "docs/a.md").Allowed {
+	if !permissive(p.Authorize("fs_read", "docs/a.md")) {
 		t.Fatal("project defaults were not used")
 	}
-	if p.Authorize("fs_read", ".env").Allowed {
+	if permissive(p.Authorize("fs_read", ".env")) {
 		t.Fatal("unmatched resource was allowed")
 	}
 
@@ -102,7 +102,7 @@ func TestCompileUsesProjectDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !p.Authorize("fs_read", ".env").Allowed {
+	if !permissive(p.Authorize("fs_read", ".env")) {
 		t.Fatal("explicit empty agent permissions did not replace defaults")
 	}
 }
@@ -136,21 +136,21 @@ func TestAuthorize(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := p.Authorize(tc.tool, tc.path)
-			if d.Allowed != tc.allow || d.Filter != tc.filter {
+			if permissive(d) != tc.allow || filtered(d) != tc.filter {
 				t.Fatalf("%+v", d)
 			}
 		})
 	}
 	empty := mustCompile(t)
-	if !empty.Authorize("fs_read", "").Allowed {
+	if !permissive(empty.Authorize("fs_read", "")) {
 		t.Fatal("empty policy")
 	}
-	if !p.Authorize("unknown", "x").Allowed {
+	if !permissive(p.Authorize("unknown", "x")) {
 		t.Fatal("unsupported tool")
 	}
 	for _, path := range []string{"", "bad\x00path"} {
 		d := p.Authorize("fs_read", path)
-		if d.Allowed || d.Rule.Pattern != "<malformed resource>" {
+		if permissive(d) || d.Rule.Pattern != "<malformed resource>" {
 			t.Fatalf("%q: %+v", path, d)
 		}
 	}
@@ -162,23 +162,23 @@ func TestFirstMatchingDenyIsTerminal(t *testing.T) {
 		config.PermissionRule{Tool: "fs_read", PermissionPattern: config.PermissionPattern{Pattern: "docs/**", Effect: "allow"}},
 	)
 	d := p.Authorize("fs_read", "docs/private/key")
-	if d.Allowed || d.Filter || d.Rule.Pattern != "docs/private/**" {
+	if d.Kind != Deny || d.Rule.Pattern != "docs/private/**" {
 		t.Fatalf("later allow reopened first deny: %+v", d)
 	}
-	if !p.Authorize("fs_read", "docs/public/readme.md").Allowed {
+	if !permissive(p.Authorize("fs_read", "docs/public/readme.md")) {
 		t.Fatal("non-matching deny blocked allow")
 	}
 }
 
 func TestWildcardRegexpDoesNotBecomeGlob(t *testing.T) {
 	p := mustCompile(t, config.PermissionRule{Tool: "*", PermissionPattern: config.PermissionPattern{Pattern: "(?s).*", Effect: "deny"}})
-	if p.Authorize("exec", "echo x").Allowed {
+	if permissive(p.Authorize("exec", "echo x")) {
 		t.Fatal("regexp should match exec")
 	}
 	// "(?s).*" is a regexp for exec only; as a glob it matches nothing, so the
 	// filesystem path falls through to the unmatched default.
 	d := p.Authorize("fs_read", "x")
-	if d.Allowed || d.Rule.Pattern != "<unmatched>" {
+	if permissive(d) || d.Rule.Pattern != "<unmatched>" {
 		t.Fatalf("%+v", d)
 	}
 }
@@ -436,8 +436,8 @@ func TestAuthorizeExecPaths(t *testing.T) {
 }
 
 func TestDenialMessage(t *testing.T) {
-	d := Decision{Tool: "fs_write", Resource: ".env", Rule: config.PermissionRule{Pattern: ".env*", Effect: "deny"}}
-	msg := DenialMessage(d, "batch withheld")
+	v := Verdict{Kind: Deny, Tool: "fs_write", Resource: ".env", Rule: config.PermissionRule{Pattern: ".env*", Effect: "deny"}}
+	msg := DenialMessage(v, "batch withheld")
 	for _, part := range []string{"fs_write", ".env", ".env*", "batch withheld", "change the policy"} {
 		if !strings.Contains(msg, part) {
 			t.Errorf("missing %q: %s", part, msg)
@@ -458,7 +458,7 @@ func TestIndependentPolicies(t *testing.T) {
 	base := config.Policy{Permissions: shared}
 	a, _ := Compile(config.ResolvePolicy(base, &deny), nil)
 	b, _ := Compile(config.ResolvePolicy(base, &allow), nil)
-	if a.Authorize("fs_read", ".env").Allowed || !b.Authorize("fs_read", ".env").Allowed {
+	if permissive(a.Authorize("fs_read", ".env")) || !permissive(b.Authorize("fs_read", ".env")) {
 		t.Fatal("policies interfere")
 	}
 }
@@ -479,7 +479,7 @@ func TestEmptyPolicyIsUnrestricted(t *testing.T) {
 				if v, _ := policy.CheckToolCall("exec", args, Usage{}); v.Kind != Allow {
 					t.Fatalf("empty policy denied %q: %+v", script, v)
 				}
-				if !policy.Authorize("exec", script).Allowed {
+				if !permissive(policy.Authorize("exec", script)) {
 					t.Fatalf("empty policy authorization denied %q", script)
 				}
 			}
@@ -512,7 +512,7 @@ func TestSelectorPrecedence(t *testing.T) {
 	)
 	for range 100 {
 		d := p.Authorize("exec", "echo ok")
-		if !d.Allowed || d.Filter || d.Rule.Tool != "exec" {
+		if !permissive(d) || d.Rule.Tool != "exec" {
 			t.Fatalf("exec must override wildcard: %+v", d)
 		}
 	}
@@ -523,7 +523,7 @@ func TestSelectorPrecedence(t *testing.T) {
 	)
 	for range 100 {
 		d := p.Authorize("fs_read", "file")
-		if d.Allowed || d.Filter || d.Rule.Tool != "fs_*" {
+		if permissive(d) || d.Rule.Tool != "fs_*" {
 			t.Fatalf("strict deny must win within specificity: %+v", d)
 		}
 	}
@@ -532,7 +532,7 @@ func TestSelectorPrecedence(t *testing.T) {
 		config.PermissionRule{Tool: "fs_ro", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny-filter"}},
 	)
 	for range 100 {
-		if d := p.Authorize("fs_read", "file"); !d.Allowed || d.Rule.Tool != "fs_read" {
+		if d := p.Authorize("fs_read", "file"); !permissive(d) || d.Rule.Tool != "fs_read" {
 			t.Fatalf("exact selector must override fs_ro: %+v", d)
 		}
 	}
@@ -543,7 +543,7 @@ func TestFilesystemRWSelectors(t *testing.T) {
 		config.PermissionRule{Tool: "fs_ro", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "allow"}},
 		config.PermissionRule{Tool: "fs_rw", PermissionPattern: config.PermissionPattern{Pattern: "**", Effect: "deny"}},
 	)
-	if !p.Authorize("fs_read", "file").Allowed || p.Authorize("fs_write", "file").Allowed || !p.Authorize("exec", "echo ok").Allowed {
+	if !permissive(p.Authorize("fs_read", "file")) || permissive(p.Authorize("fs_write", "file")) || !permissive(p.Authorize("exec", "echo ok")) {
 		t.Fatal("fs_ro/fs_rw selectors applied outside their tools")
 	}
 }

@@ -169,6 +169,8 @@ func (r *Runtime) fetchModelInfos() {
 	if len(upstreams) == 0 {
 		return
 	}
+
+	// why do we have or need a goroutine here? How can we return errors the Go way?
 	go func() {
 		infos := models.FetchModelInfos(r.Ctx, upstreams)
 		r.mu.Lock()

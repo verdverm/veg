@@ -1,13 +1,20 @@
 package policy
 
-import "fmt"
+import (
+	"fmt"
 
-// Kind classifies a check's verdict.
+	"github.com/verdverm/veg/pkg/agent/config"
+)
+
+// Kind classifies a verdict. One vocabulary covers limits and permissions.
 type Kind int
 
 const (
 	// Allow means the input is permitted under the configured rules.
 	Allow Kind = iota
+	// Filter means the resource is excluded from results while the operation
+	// proceeds.
+	Filter
 	// Deny means the input is refused; nothing ran (or nothing returned).
 	Deny
 	// Trim means the input may be used, but its value must be reduced to a limit.
@@ -20,6 +27,8 @@ func (k Kind) String() string {
 	switch k {
 	case Allow:
 		return "allow"
+	case Filter:
+		return "filter"
 	case Deny:
 		return "deny"
 	case Trim:
@@ -31,25 +40,32 @@ func (k Kind) String() string {
 	}
 }
 
-// Verdict is the single vocabulary every check produces, whether it came from
-// a limit or a permission.
+// Verdict is the single outcome type every check produces, whether it came
+// from a limit or a permission.
 type Verdict struct {
 	Kind      Kind
 	Scope     string // "session", "turn", "step", "tools", "permission"
 	Limit     string // "maxOutputTokens", "maxTurns", ...
 	Tool      string
-	Resource  string // path, command, ... for permissions
-	Detail    string // human-readable reason
-	Notice    string // Detail + guidance suffix
-	Keep      int    // for Trim: tokens to retain; -1 = unchanged
-	Remaining int    // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
-	Offset    int    // where the next page starts (tokens consumed so far)
+	Resource  string                // path, command, ... for permissions
+	Rule      config.PermissionRule // matched rule for permission outcomes
+	Detail    string                // human-readable reason
+	Notice    string                // Detail + guidance suffix
+	Keep      int                   // for Trim: tokens to retain; -1 = unchanged
+	Remaining int                   // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
+	Offset    int                   // where the next page starts (tokens consumed so far)
 }
 
 // Allowed reports whether the verdict permits the operation.
 func (v Verdict) Allowed() bool { return v.Kind == Allow }
 
 func allowVerdict() Verdict { return Verdict{Kind: Allow, Keep: -1, Remaining: -1} }
+
+// permissionVerdict starts a permission outcome for one resource, permitted
+// until a rule decides otherwise.
+func permissionVerdict(tool, resource string) Verdict {
+	return Verdict{Kind: Allow, Tool: tool, Resource: resource, Keep: -1, Remaining: -1}
+}
 
 // ScopeUsage is one scope's accounting snapshot.
 type ScopeUsage struct {
