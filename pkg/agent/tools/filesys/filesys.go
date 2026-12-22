@@ -393,13 +393,13 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 			deniedCount := 0
 			for _, match := range matches {
 				fp, _ := match.FilePath(ctx)
-				decision := pol.Authorize(name, fp)
-				if !decision.Allowed && !decision.Filter {
+				d := pol.Authorize(name, fp)
+				if d.Kind != policy.Allow && d.Kind != policy.Filter {
 					results.Results[i].Status = consts.StatusDenied
-					results.Results[i].Error = policy.DenialMessage(decision, "grep results were withheld")
+					results.Results[i].Error = policy.DenialMessage(d, "grep results were withheld")
 					break
 				}
-				if !decision.Allowed {
+				if d.Kind != policy.Allow {
 					deniedCount++
 					continue
 				}
