@@ -48,12 +48,12 @@ func TestBatchHierarchyAndUnlimited(t *testing.T) {
 	p := compileLimits(t, config.Limits{
 		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(1)}},
 	})
-	if err := p.CheckBatch("fs_read", 2); err == nil {
+	if v := p.CheckBatch("fs_read", 2); v.Allowed() {
 		t.Fatal("tool batch limit should apply")
 	}
 	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(-1)}}})
-	if err := p.CheckBatch("fs_read", 10000); err != nil {
-		t.Fatalf("-1 must disable limit: %v", err)
+	if v := p.CheckBatch("fs_read", 10000); !v.Allowed() {
+		t.Fatalf("-1 must disable limit: %+v", v)
 	}
 }
 
@@ -76,10 +76,10 @@ func TestToolSelectorPrecedence(t *testing.T) {
 func TestOutputPrefixAndMetadata(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
 	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
-	if got.Notice == "" || got.Content == "" || got.Original <= got.Kept {
+	if got.Notice == "" || got.Text == "" || got.Remaining <= got.Keep {
 		t.Fatalf("truncation result = %+v", got)
 	}
-	want := fmt.Sprintf("kept %d of %d tokens", got.Kept, got.Original)
+	want := fmt.Sprintf("kept %d of %d tokens", got.Keep, got.Keep+got.Remaining)
 	if !strings.Contains(got.Notice, want) {
 		t.Fatalf("notice = %q, want %q", got.Notice, want)
 	}
@@ -386,7 +386,7 @@ func TestTrimInheritsUpwardToSession(t *testing.T) {
 func TestZeroOutputTokensRetainsNothing(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(0)}}})
 	got := p.LimitItemOutput(context.Background(), "exec", "some output")
-	if got.Content != "" || got.Kept != 0 || got.Notice == "" {
+	if got.Text != "" || got.Keep != 0 || got.Notice == "" {
 		t.Fatalf("zero-limit result = %+v", got)
 	}
 }
@@ -399,7 +399,7 @@ func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := p.LimitItemOutput(context.Background(), "exec", "unmodified")
-	if got.Content != "unmodified" || got.Notice != "" {
+	if got.Text != "" || got.Notice != "" {
 		t.Fatalf("nil-tokenizer result = %+v", got)
 	}
 	if v := p.CheckToolResult(context.Background(), "exec", "hello"); v.Kind != Allow {

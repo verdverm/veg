@@ -86,12 +86,12 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 			continue
 		}
 		limited := pol.LimitText(ctx, part.Text)
-		if limited.Notice == "" {
+		if limited.Kind != policy.Trim {
 			parts = append(parts, part)
 			continue
 		}
 		copied := *part
-		copied.Text = limited.Content
+		copied.Text = limited.Text
 		parts = append(parts, &copied, &genai.Part{Text: limited.Notice})
 		trimmed = true
 	}

@@ -103,8 +103,8 @@ type batchRunner func(context.Context, string, []string, func(int, string)) (env
 
 func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ExecResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return ExecResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {

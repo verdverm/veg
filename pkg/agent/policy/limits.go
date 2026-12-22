@@ -50,51 +50,56 @@ func (p *Policy) BatchSize(tool string, n int) int {
 	return max
 }
 
-// CheckBatch reports whether a batch of n elements is permitted.
-func (p *Policy) CheckBatch(tool string, n int) error {
-	max := p.toolLimits(tool).MaxBatchSize
-	if allowed(n, max) {
-		return nil
-	}
-	return fmt.Errorf("%s", p.notice("tools", "maxBatchSize", tool, p.batchDetail(tool, n, limitValue(max))))
+// CheckBatch reports whether a batch of n elements is permitted. It is the
+// handler-side recheck of the same tool-scope limits the BeforeTool callback
+// already applied (defense in depth for handlers invoked without the
+// callback), so it returns the same kind of Verdict they do. Callers that
+// need a Go error wrap it themselves.
+func (p *Policy) CheckBatch(tool string, n int) Verdict {
+	return p.CheckToolLimits(tool, n, Usage{})
 }
 
 func (p *Policy) batchDetail(tool string, n, max int) string {
 	return fmt.Sprintf("%s received %d requests, max is %d", tool, n, max)
 }
 
-// OutputResult retains the bounded prefix and describes what was removed.
-type OutputResult struct {
-	Content  string
-	Notice   string
-	Original int
-	Kept     int
-}
+// OutputResult is kept as an alias-free name for the trimmed output payload.
+// Production code reads it off a Verdict; this type remains only until its
+// last consumers migrate.
+type OutputResult = Verdict
 
 // LimitItemOutput bounds one tool result (a single call or batch element) to
-// the tool's output-token limit, reporting what was kept and why.
-func (p *Policy) LimitItemOutput(ctx context.Context, tool, output string) OutputResult {
-	return p.truncate(ctx, "tools", tool, output, p.toolLimits(tool).MaxOutputTokens, "tool")
+// the tool's output-token limit. It is the one-call form of CheckToolResult.
+func (p *Policy) LimitItemOutput(ctx context.Context, tool, output string) Verdict {
+	return p.CheckToolResult(ctx, tool, output)
 }
 
-func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *int, kind string) OutputResult {
+// truncate is the shared output-size check: it applies the tool's
+// maxOutputTokens cap and reports the trim on a Verdict. scope names the
+// limit scope and kind the role of the text in the notice ("tool" or "step").
+func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *int, kind string) Verdict {
 	if p.truncator == nil || max == nil || *max < 0 {
-		return OutputResult{Content: output}
+		return allowVerdict()
 	}
 	kept, count, original, err := p.truncator.Truncate(ctx, output, *max)
 	if err != nil {
-		return OutputResult{Content: output}
+		return allowVerdict()
 	}
-	result := OutputResult{Content: kept, Original: original, Kept: count}
-	if original > count {
-		detail := fmt.Sprintf("%s %s output kept %d of %d tokens, max is %d, %d discarded", tool, kind, count, original, *max, original-count)
-		result.Notice = p.notice(scope, "maxOutputTokens", tool, detail)
+	if original <= count {
+		return allowVerdict()
 	}
-	return result
+	detail := fmt.Sprintf("%s %s output kept %d of %d tokens, max is %d, %d discarded", tool, kind, count, original, *max, original-count)
+	v := p.deny(scope, "maxOutputTokens", tool, detail)
+	v.Kind = Trim
+	v.Keep = count
+	v.Offset = count
+	v.Remaining = original - count
+	v.Text = kept
+	return v
 }
 
 // LimitText bounds one model response part to the step-scope output limit.
-func (p *Policy) LimitText(ctx context.Context, text string) OutputResult {
+func (p *Policy) LimitText(ctx context.Context, text string) Verdict {
 	return p.truncate(ctx, "step", "model", text, p.limits.limits.Step.MaxOutputTokens, "step")
 }
 
@@ -192,7 +197,9 @@ func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict {
 }
 
 // CheckParallelCalls checks how many tool calls one model response may request
-// (the step scope). It returns the number of calls to keep when trimming.
+// (the step scope). It is the step-scope row of the response check, kept as its
+// own entry point because the AfterModel hook runs it separately from the
+// cumulative admission in CheckModelResponse.
 func (p *Policy) CheckParallelCalls(n int) Verdict {
 	max := p.limits.limits.Step.MaxToolCalls
 	if allowed(n, max) {
@@ -257,7 +264,8 @@ func (p *Policy) CheckToolLimits(tool string, n int, u Usage) Verdict {
 
 // CheckToolResult checks one tool result (a call or a single batch element)
 // against the tool-scope output limit and reports the trim. It never mutates
-// the result; the caller applies the trim with TrimTokens.
+// the result; the caller applies the trim with TrimTokens, or reads the kept
+// prefix from the verdict's Text.
 //
 // Two token caps can bite here: the tool's maxOutputTokens, and a configured
 // trim spec's first N tokens. Both are tokens, so the more aggressive keep
@@ -300,5 +308,8 @@ func (p *Policy) CheckToolResult(ctx context.Context, tool, out string) Verdict 
 	v.Remaining = original - keptTokens
 	v.Detail = fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining (%s)", tool, v.Keep, original, v.Remaining, strings.Join(applied, ", "))
 	v.Notice = p.notice("tools", "maxOutputTokens", tool, v.Detail)
+	if kept, _, _, err := p.truncator.Truncate(ctx, out, keptTokens); err == nil {
+		v.Text = kept
+	}
 	return v
 }

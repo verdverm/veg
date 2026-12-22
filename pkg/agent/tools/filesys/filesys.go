@@ -260,8 +260,8 @@ func readFiles(ctx agent.Context, pol *policy.Policy, toolName string, requests 
 
 func FilesysRead(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ReadArgs) (ReadResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ReadResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return ReadResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		return ReadFiles(ctx, pol, name, input.Requests), nil
 	}
@@ -273,8 +273,8 @@ func FilesysRead(name, description string, pol *policy.Policy) (tool.Tool, error
 
 func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ListArgs) (ListResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ListResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return ListResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		results := ListResults{Results: make([]ListResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -323,8 +323,8 @@ func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error
 
 func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GlobArgs) (GlobResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return GlobResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return GlobResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		results := GlobResults{Results: make([]GlobResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -371,8 +371,8 @@ func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error
 
 func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GrepArgs) (GrepResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return GrepResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return GrepResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		results := GrepResults{Results: make([]GrepResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -425,8 +425,8 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 
 func FilesysEdit(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input EditArgs) (EditResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return EditResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return EditResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -457,8 +457,8 @@ func FilesysEdit(name, description string, pol *policy.Policy) (tool.Tool, error
 
 func FilesysWrite(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input WriteArgs) (WriteResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return WriteResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return WriteResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -557,8 +557,8 @@ func FilesysCopy(name, description string) (tool.Tool, error) {
 
 func FilesysDel(name, description string, pol *policy.Policy) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input DeleteArgs) (DeleteResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return DeleteResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
+			return DeleteResults{}, fmt.Errorf("%s", v.Notice)
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {

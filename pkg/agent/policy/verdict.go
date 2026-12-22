@@ -51,9 +51,10 @@ type Verdict struct {
 	Rule      config.PermissionRule // matched rule for permission outcomes
 	Detail    string                // human-readable reason
 	Notice    string                // Detail + guidance suffix
-	Keep      int                   // for Trim: tokens to retain; -1 = unchanged
-	Remaining int                   // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
-	Offset    int                   // where the next page starts (tokens consumed so far)
+	Keep      int    // for Trim: tokens to retain; -1 = unchanged
+	Remaining int    // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
+	Offset    int    // where the next page starts (tokens consumed so far)
+	Text      string // for output Trim: the kept prefix the caller should use
 }
 
 // Allowed reports whether the verdict permits the operation.
