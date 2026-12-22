@@ -8,6 +8,12 @@ code, not a plan. No recommendations are made here.
 
 All paths are relative to the repository root.
 
+Documentation references:
+
+- `docs/user/agent/policy.md`
+- `docs/devs/agent/policy.md`
+- `docs/refs/adk`
+
 Code references:
 
 - `pkg/agent/policy/` — `limits.go`, `permissions.go`, `shell.go`, `guidance.go`,
@@ -40,6 +46,8 @@ a result carries `truncated: true`, `tool_layout.go:189-190` prints
 `... output truncated; ctrl+o for full output`) that the policy system does not
 produce.
 
+<!-- where are these files? full relative paths are required -->
+
 An agent runs under one compiled, immutable policy containing four groups:
 **limits** (session, turn, step, tools), **permissions** (filesystem paths and
 shell commands), **guidance** (free text appended to limit notices), and
@@ -50,6 +58,8 @@ The policy is compiled once per agent in
 callbacks and tool constructors.
 
 A policy check does not raise an error. It returns a *verdict* or a *decision*:
+
+<!-- that there are two words and sets for the same concept is an issue - this needs to be consolidated -->
 
 | Type | Values | Produced by |
 | --- | --- | --- |
@@ -72,6 +82,13 @@ returned Go error into a `{"error": <text>}` function response (see §6).
 ---
 
 ## 2. The two message formats
+
+<!--
+- we need consistency and consolidation
+- we need more verbose and informative messages, this requires *both* runtime information and user configured feedback message partial content, veg is not in the place to decide what to tell the agent in order to correct behavior.
+- notably, shell feature violations lack clear feedback about what was wrong
+- there is a similar problem for tool schema violations, we need a way for users to provide some of the content
+-->
 
 ### 2.1 Limit notices — `policy.notice`
 
@@ -125,6 +142,8 @@ One formatter serves every permission refusal,
 ```text
 permission denied: <tool> resource "<resource>" matched <effect> rule "<pattern>"; <detail>; choose an allowed resource or ask the user to change the policy
 ```
+
+<!-- These are definitely some of the more opaque errors - a lack of which rule was broken and no meaningful feedback about why or what is the appropriate method -->
 
 - `<effect>` is the matched rule's effect as configured on the rule that decided
   the outcome: configured `deny` prints as `deny`, and `deny-strict`/`deny-filter`
@@ -779,6 +798,7 @@ Collected from the code above; listed for the record.
 - **Multi-command scripts quote the whole script.** The resource in the message is
   the full script; the matched pattern belongs to one decomposed command and that
   command is not named (`pkg/agent/policy/permissions.go:194-200`).
+  <!-- I've definitely seen this one -->
 - **Filtered listings report a count only, under `status: ok`.**
   `permission filtered <n> entries` / `permission filtered <n> matches`
   (`pkg/agent/tools/filesys/filesys.go:312`, `:356`, `:414`) carries no paths, no
@@ -938,3 +958,8 @@ callback adapters directly with hand-built args and results,
 `pkg/agent/tools/exec/exec_test.go` drives tool handlers with a stub runner, and
 `pkg/agent/tools/filesys/filesys_test.go` contains a single test
 (`TestReadResultTruncatedAtLine`) covering `truncatedAtLine` only.
+
+<!--
+I do not think we need golden tests in this package.
+It is supposed to be self contained, regular go tests ought to be sufficient.
+-->
