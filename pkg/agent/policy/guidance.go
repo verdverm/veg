@@ -11,7 +11,7 @@ import (
 
 func (p *Policy) customGuidance(scope, limit, tool string) string {
 	var out string
-	if tool != "" {
+	if scope == "tools" && tool != "" {
 		out = guidanceForLimit(p.guidance.guidance.Tools.Guidance, limit)
 		for _, name := range config.OrderedToolSelectors(tool, p.guidance.selectors) {
 			if sel := p.guidance.selectors[name]; sel != nil {

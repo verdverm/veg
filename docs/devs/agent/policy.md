@@ -226,7 +226,7 @@ Session and turn output tokens use provider metadata. Step and tool output limit
 
 `toolLimits` begins with the tools-scope default fields, then overlays configured selectors from broad to specific. Only non-nil fields override inherited values. This is field inheritance, not the permission algorithm's matched-pattern competition.
 
-`BatchSize` returns the permitted prefix length for context injection. `CheckBatch` returns an error for direct handler defense; `CheckToolLimits` returns a `Deny` verdict on the normal callback path. These two surfaces can present the same batch violation differently when a handler is invoked without callbacks.
+`BatchSize` returns the permitted prefix length for context injection. `CheckBatch(tool, n, usage)` delegates to `CheckToolLimits(tool, n, usage)` and returns a `Verdict`; batch handlers pass their session usage snapshot and return a `*policy.VerdictError` (recoverable with `errors.As`) when refused, while `BeforeTool` returns `CheckToolCall` verdicts through `verdictResult`.
 
 ### 5.3 Response admission
 

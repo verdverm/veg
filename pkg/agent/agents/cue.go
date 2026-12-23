@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -269,25 +270,25 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 
 		// fs query
 		case "fs_read":
-			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysRead(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 		case "fs_list":
-			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysList(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 		case "fs_glob":
-			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysGlob(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 		case "fs_grep":
-			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysGrep(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 
 		// fs mutate
 		case "fs_edit":
-			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysEdit(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 		case "fs_write":
-			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysWrite(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 		case "fs_del":
-			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description, pol)
+			T, err = filesys.FilesysDel(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) })
 
 		// doThings
 		case "exec":
-			T, err = exec.Exec(tcfg.Name, tcfg.Description, pol, func(callID string, index, _ int, status string) {
+			T, err = exec.Exec(tcfg.Name, tcfg.Description, pol, func() policy.Usage { return sessionUsage(sess) }, func(callID string, index, _ int, status string) {
 				if sess != nil {
 					sess.Emit(Activity{Stage: StageExec, CallID: callID, Index: index, Status: status})
 				}
@@ -386,6 +387,10 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 	c.AfterToolCallbacks = []llmagent.AfterToolCallback{
 		func(ctx agent.Context, t tool.Tool, args, result map[string]any, err error) (map[string]any, error) {
 			if err != nil {
+				var ve *policy.VerdictError
+				if errors.As(err, &ve) {
+					return verdictResult(ve.Verdict), nil
+				}
 				return nil, err
 			}
 			// Restore filtered elements and their original indices.
@@ -405,7 +410,8 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if err != nil {
 				return nil, err
 			}
-			if verdict := pol.CheckModelResponse(res, sessionUsage(sess)); verdict.Kind == policy.Stop {
+			verdict := pol.CheckModelResponse(res, sessionUsage(sess))
+			if verdict.Kind == policy.Stop {
 				return terminalResponse(verdict.Notice), nil
 			}
 			// Bound each response part before it becomes history.
@@ -413,10 +419,9 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 				res = trimmed
 			}
 			// Drop excess tool calls before the flow runs any of them, so they
-			// neither execute nor land in the session history. The response
-			// check reports the step-scope trim on the same verdict.
-			if verdict := pol.CheckModelResponse(res, sessionUsage(sess)); verdict.Kind == policy.Trim {
-				return trimResponseCalls(ctx, pol, res, verdict.Keep), nil
+			// neither execute nor land in the session history.
+			if verdict.Kind == policy.Trim {
+				return trimResponseCalls(res, verdict), nil
 			}
 			return res, nil
 		},

@@ -252,14 +252,15 @@ func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
 		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
-	out := trimResponseCalls(t.Context(), pol, resp, 1)
+	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Notice: pol.Notice("step", "maxToolCalls", "", "response requested 3 tool calls, max is 1; kept 1, 2 dropped")}
+	out := trimResponseCalls(resp, v)
 	var note string
 	for _, part := range out.Content.Parts {
 		if part.FunctionCall == nil {
 			note = part.Text
 		}
 	}
-	if !strings.Contains(note, "kept 1 of 3") {
+	if !strings.Contains(note, "kept 1, 2 dropped") {
 		t.Fatalf("notice does not report how many calls were dropped: %q", note)
 	}
 }

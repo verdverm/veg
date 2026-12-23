@@ -167,17 +167,26 @@ func fourParallelCalls() *model.LLMResponse {
 // trimResponseCalls must keep the calls it reports and report exactly how many
 // were dropped, without mutating the input response.
 func TestTrimResponseCallsKeepsAndReports(t *testing.T) {
-	ctx := context.Background()
 	pol, err := policy.Compile(config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp := fourParallelCalls()
-	out := trimResponseCalls(ctx, pol, resp, 2)
-	if got := parallelCallCount(out); got != 2 {
+	verdict := pol.CheckModelResponse(resp, policy.Usage{})
+	out := trimResponseCalls(resp, verdict)
+	countCalls := func(r *model.LLMResponse) int {
+		n := 0
+		for _, p := range r.Content.Parts {
+			if p.FunctionCall != nil {
+				n++
+			}
+		}
+		return n
+	}
+	if got := countCalls(out); got != 2 {
 		t.Fatalf("kept %d calls, want 2", got)
 	}
-	if got := parallelCallCount(resp); got != 4 {
+	if got := countCalls(resp); got != 4 {
 		t.Fatalf("input response was mutated: %d calls", got)
 	}
 	var notice string

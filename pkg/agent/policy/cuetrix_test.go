@@ -23,15 +23,17 @@ import (
 // testCase is one CUE test entry, decoded into the real policy config plus
 // extra fields describing the check to run and what to expect.
 type testCall struct {
-	Op       string    `json:"op"`
-	Tool     string    `json:"tool,omitempty"`
-	Resource string    `json:"resource,omitempty"`
-	Text     string    `json:"text,omitempty"`
-	N        int       `json:"n"`
-	Calls    int       `json:"calls"`
-	Cand     int       `json:"candidatesTokens"`
-	Thought  int       `json:"thoughtTokens"`
-	Usage    testUsage `json:"usage"`
+	Op        string    `json:"op"`
+	Tool      string    `json:"tool,omitempty"`
+	Resource  string    `json:"resource,omitempty"`
+	Resources []string  `json:"resources"`
+	ArgsKind  string    `json:"argsKind,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	N         int       `json:"n"`
+	Calls     int       `json:"calls"`
+	Cand      int       `json:"candidatesTokens"`
+	Thought   int       `json:"thoughtTokens"`
+	Usage     testUsage `json:"usage"`
 }
 
 type testUsage struct {
@@ -39,38 +41,50 @@ type testUsage struct {
 	Turn    testScopeUsage `json:"turn"`
 }
 
+func (u testUsage) usage() Usage {
+	return Usage{Session: u.Session.usage(), Turn: u.Turn.usage()}
+}
+
 type testScopeUsage struct {
-	Turns        int `json:"turns"`
-	Steps        int `json:"steps"`
-	Calls        int `json:"calls"`
-	OutputTokens int `json:"outputTokens"`
+	Turns        int            `json:"turns"`
+	Steps        int            `json:"steps"`
+	Calls        int            `json:"calls"`
+	OutputTokens int            `json:"outputTokens"`
+	ToolCalls    map[string]int `json:"toolCalls"`
 }
 
 func (u testScopeUsage) usage() ScopeUsage {
+	tc := make(map[string]int, len(u.ToolCalls))
+	for k, v := range u.ToolCalls {
+		tc[k] = v
+	}
 	return ScopeUsage{
 		Turns:        u.Turns,
 		Steps:        u.Steps,
 		Calls:        u.Calls,
 		OutputTokens: u.OutputTokens,
-		ToolCalls:    map[string]int{},
+		ToolCalls:    tc,
 	}
 }
 
-// expectations: empty strings and false mean "not asserted". rule: "" on a
-// permission case means no configured rule should be matched.
+// expectations: empty strings and false mean "not asserted". rule is a
+// pointer: omit it to leave Rule.Pattern unchecked, or set rule: "" to assert
+// no configured rule matched.
 type testExpect struct {
-	Kind      string `json:"kind,omitempty"`
-	Scope     string `json:"scope,omitempty"`
-	Limit     string `json:"limit,omitempty"`
-	Rule      string `json:"rule,omitempty"`
-	Resource  string `json:"resource,omitempty"`
-	BatchSize *int   `json:"batchSize"`
-	Err       bool   `json:"err"`
-	DetailHas string `json:"detailHas,omitempty"`
-	NoticeHas string `json:"noticeHas,omitempty"`
-	NoticeNo  string `json:"noticeNo,omitempty"`
-	Keep      *int   `json:"keep"`
-	Remaining *int   `json:"remaining"`
+	Kind        string  `json:"kind,omitempty"`
+	Scope       string  `json:"scope,omitempty"`
+	Limit       string  `json:"limit,omitempty"`
+	Rule        *string `json:"rule,omitempty"`
+	Resource    string  `json:"resource,omitempty"`
+	BatchSize   *int    `json:"batchSize"`
+	Err         bool    `json:"err"`
+	DetailHas   string  `json:"detailHas,omitempty"`
+	NoticeHas   string  `json:"noticeHas,omitempty"`
+	NoticeNo    string  `json:"noticeNo,omitempty"`
+	Keep        *int    `json:"keep"`
+	Remaining   *int    `json:"remaining"`
+	KeptCount   *int    `json:"keptCount"`
+	DeniedCount *int    `json:"deniedCount"`
 }
 
 type testCase struct {
@@ -125,11 +139,11 @@ func TestCuetrixMatrix(t *testing.T) {
 	cases := loadCueMatrix(t)
 	seen := map[string]bool{}
 	for _, tc := range cases {
+		if seen[tc.Name] {
+			t.Fatalf("duplicate case name %q", tc.Name)
+		}
+		seen[tc.Name] = true
 		t.Run(tc.Name, func(t *testing.T) {
-			if seen[tc.Name] {
-				t.Fatalf("duplicate case name %q", tc.Name)
-			}
-			seen[tc.Name] = true
 			runCase(t, tc)
 		})
 	}
@@ -139,20 +153,20 @@ func runCase(t *testing.T, tc testCase) {
 	p := compileCase(t, tc.Policy)
 	ctx := context.Background()
 	call, exp := tc.Call, tc.Expect
+	u := call.Usage.usage()
 
 	var v Verdict
 	switch call.Op {
 	case "authorize":
 		v = p.Authorize(call.Tool, call.Resource)
 	case "checkBatch":
-		bv := p.CheckBatch(call.Tool, call.N)
-		if bv.Allowed() == exp.Err {
-			t.Fatalf("CheckBatch verdict = %+v, want err=%v", bv, exp.Err)
+		v = p.CheckBatch(call.Tool, call.N, u)
+		if v.Allowed() == exp.Err {
+			t.Fatalf("CheckBatch verdict = %+v, want err=%v", v, exp.Err)
 		}
-		if !bv.Allowed() {
-			checkStrings(t, exp, bv.Notice, bv.Notice)
+		if v.Allowed() {
+			return
 		}
-		return
 	case "batchSize":
 		got := p.BatchSize(call.Tool, call.N)
 		if exp.BatchSize != nil && got != *exp.BatchSize {
@@ -160,21 +174,30 @@ func runCase(t *testing.T, tc testCase) {
 		}
 		return
 	case "checkParallelCalls":
-		v = checkParallelCallsFor(p, call.N)
+		v = checkParallelCallsFor(p, call.N, u)
 	case "checkSession":
-		v = p.CheckSession(Usage{Session: call.Usage.Session.usage(), Turn: call.Usage.Turn.usage()})
+		v = p.CheckSession(u)
 	case "checkModelResponse":
-		v = p.CheckModelResponse(makeResponse(call), Usage{Session: call.Usage.Session.usage(), Turn: call.Usage.Turn.usage()})
-	case "checkToolResult":
+		v = p.CheckModelResponse(makeResponse(call), u)
+	case "checkToolLimits":
+		v = p.CheckToolLimits(call.Tool, call.N, u)
+	case "checkToolCall":
+		var plan *BatchPlan
+		v, plan = p.CheckToolCall(call.Tool, batchArgs(call), u)
+		if exp.KeptCount != nil {
+			if plan == nil || len(plan.Kept) != *exp.KeptCount {
+				t.Fatalf("plan kept = %+v, want %d", plan, *exp.KeptCount)
+			}
+		}
+		if exp.DeniedCount != nil {
+			if plan == nil || len(plan.Denied) != *exp.DeniedCount {
+				t.Fatalf("plan denied = %+v, want %d", plan, *exp.DeniedCount)
+			}
+		}
+	case "checkToolResult", "limitItemOutput":
 		v = p.CheckToolResult(ctx, call.Tool, call.Text)
-	case "limitItemOutput":
-		v = p.CheckToolResult(ctx, call.Tool, call.Text)
-		checkStrings(t, exp, v.Notice, v.Notice)
-		return
 	case "limitText":
 		v = p.OutputTokens(ctx, "step", "", call.Text)
-		checkStrings(t, exp, v.Notice, v.Notice)
-		return
 	default:
 		t.Fatalf("unknown op %q", call.Op)
 	}
@@ -182,15 +205,35 @@ func runCase(t *testing.T, tc testCase) {
 	checkVerdict(t, exp, v)
 }
 
+func batchArgs(call testCall) map[string]any {
+	if call.ArgsKind == "notList" {
+		return map[string]any{"requests": "x"}
+	}
+	field := "path"
+	if call.Tool == "exec" {
+		field = "script"
+	} else if call.Tool == "fs_glob" {
+		field = "glob"
+	}
+	reqs := make([]any, 0, len(call.Resources))
+	for _, r := range call.Resources {
+		reqs = append(reqs, map[string]any{field: r})
+	}
+	if call.ArgsKind == "badItem" && len(reqs) > 0 {
+		reqs[0] = "not-an-object"
+	}
+	return map[string]any{"requests": reqs}
+}
+
 // checkParallelCallsFor runs the step-scope row of the response check on a
 // bare response that requests exactly n calls.
-func checkParallelCallsFor(p *Policy, n int) Verdict {
+func checkParallelCallsFor(p *Policy, n int, u Usage) Verdict {
 	parts := make([]*genai.Part, 0, n)
 	for i := 0; i < n; i++ {
 		parts = append(parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprintf("%d", i), Name: "fs_read"}})
 	}
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
-	return p.CheckModelResponse(resp, Usage{})
+	return p.CheckModelResponse(resp, u)
 }
 
 // makeResponse builds a complete LLMResponse: text parts plus any function
@@ -224,10 +267,8 @@ func checkVerdict(t *testing.T, exp testExpect, v Verdict) {
 	if exp.Limit != "" && v.Limit != exp.Limit {
 		t.Fatalf("limit = %q, want %q", v.Limit, exp.Limit)
 	}
-	// On permission cases rule "" means no configured rule matched; limit
-	// cases carry no rule at all.
-	if v.Rule.Pattern != exp.Rule {
-		t.Fatalf("rule = %q, want %q (verdict = %+v)", v.Rule.Pattern, exp.Rule, v)
+	if exp.Rule != nil && v.Rule.Pattern != *exp.Rule {
+		t.Fatalf("rule = %q, want %q (verdict = %+v)", v.Rule.Pattern, *exp.Rule, v)
 	}
 	if exp.Resource != "" && v.Resource != exp.Resource {
 		t.Fatalf("resource = %q, want %q", v.Resource, exp.Resource)

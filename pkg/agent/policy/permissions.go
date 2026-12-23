@@ -287,6 +287,8 @@ func (p *Policy) authorizeExec(command string) Verdict {
 				if rule.effect == config.PermissionDenyStrict {
 					v.Kind = Deny
 					v.Rule = rule.PermissionRule
+					v.Rule.Effect = rule.effect
+					v.Detail = fmt.Sprintf("matched selector %q rule %q", rule.Tool, rule.Pattern)
 					return v
 				}
 				matchedRule = rule
@@ -321,13 +323,22 @@ func (p *Policy) EnforceFSPermissions() bool {
 // DenialMessage formats the model-facing text for a refused resource. The
 // verdict's own reason and the caller's context are both included.
 func DenialMessage(v Verdict, detail string) string {
-	msg := fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", v.Tool, v.Resource, v.Rule.Effect, v.Rule.Pattern)
+	var msg string
+	if v.Rule.Pattern == "<unmatched>" {
+		msg = fmt.Sprintf("permission denied: %s resource %q matched no configured pattern", v.Tool, v.Resource)
+	} else if strings.HasPrefix(v.Rule.Pattern, "<") && strings.HasSuffix(v.Rule.Pattern, ">") {
+		msg = fmt.Sprintf("permission denied: %s resource %q refused by policy (%s)", v.Tool, v.Resource, v.Rule.Pattern)
+	} else {
+		msg = fmt.Sprintf("permission denied: %s resource %q matched %s rule %q", v.Tool, v.Resource, v.Rule.Effect, v.Rule.Pattern)
+	}
 	for _, reason := range []string{v.Detail, detail} {
-		if reason != "" {
+		if reason != "" && !strings.Contains(msg, reason) {
 			msg += "; " + reason
 		}
 	}
-	msg += "; choose an allowed resource or ask the user to change the policy"
+	if !strings.HasPrefix(v.Rule.Pattern, "<") {
+		msg += "; choose an allowed resource or ask the user to change the policy"
+	}
 	return msg
 }
 
@@ -416,17 +427,15 @@ func (b *BatchPlan) verdict(toolName string) Verdict {
 		v.Kind = Deny
 		v.Scope = "permission"
 		v.Rule = config.PermissionRule{Pattern: "<malformed arguments>", Effect: config.PermissionDenyStrict}
-		v.Detail = fmt.Sprintf("%s: expected a batch request object with a string value", b.Malformed)
-		v.Detail = DenialMessage(v, "malformed batch arguments")
-		v.Notice = v.Detail
+		v.Detail = fmt.Sprintf("%s: expected a batch request object with a string value (malformed batch arguments)", b.Malformed)
+		v.Notice = DenialMessage(v, "")
 		return v
 	}
 	v := *b.Strict
 	v.Tool = toolName
 	v.Kind = Deny
 	v.Scope = "permission"
-	v.Detail = DenialMessage(v, b.Detail)
-	v.Notice = v.Detail
+	v.Notice = DenialMessage(v, b.Detail)
 	return v
 }
 

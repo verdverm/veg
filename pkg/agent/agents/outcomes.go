@@ -56,20 +56,6 @@ func terminalResponse(text string) *model.LLMResponse {
 	return &model.LLMResponse{Content: genai.NewContentFromText(text, genai.RoleModel), TurnComplete: true}
 }
 
-// parallelCallCount reports how many tool calls a model response requests.
-func parallelCallCount(resp *model.LLMResponse) int {
-	if resp == nil || resp.Content == nil {
-		return 0
-	}
-	n := 0
-	for _, part := range resp.Content.Parts {
-		if part != nil && part.FunctionCall != nil {
-			n++
-		}
-	}
-	return n
-}
-
 // trimResponseParts bounds every text part of a model response to the step
 // output limit, so one oversized part cannot reach the session history or the
 // next request whole. Each shortened part is followed by the limit notice. The
@@ -85,7 +71,7 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 			parts = append(parts, part)
 			continue
 		}
-		limited := pol.OutputTokens(ctx, "step", "", part.Text)
+		limited := pol.OutputTokens(ctx, "step", "model", part.Text)
 		if limited.Kind != policy.Trim {
 			parts = append(parts, part)
 			continue
@@ -106,9 +92,10 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 }
 
 // trimResponseCalls keeps the first keep tool calls of a model response and
-// replaces the dropped ones with a notice part. The response is copied, never
-// mutated in place.
-func trimResponseCalls(ctx context.Context, pol *policy.Policy, resp *model.LLMResponse, keep int) *model.LLMResponse {
+// replaces the dropped ones with the verdict's notice part. The response is
+// copied, never mutated in place.
+func trimResponseCalls(resp *model.LLMResponse, verdict policy.Verdict) *model.LLMResponse {
+	keep := verdict.Keep
 	if resp == nil || resp.Content == nil {
 		return resp
 	}
@@ -125,9 +112,8 @@ func trimResponseCalls(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 		}
 		parts = append(parts, part)
 	}
-	if dropped > 0 {
-		detail := fmt.Sprintf("kept %d of %d tool calls, %d dropped", keep, seen, dropped)
-		parts = append(parts, &genai.Part{Text: pol.Notice("step", "maxToolCalls", "", detail)})
+	if dropped > 0 && verdict.Notice != "" {
+		parts = append(parts, &genai.Part{Text: verdict.Notice})
 	}
 	content := *resp.Content
 	content.Parts = parts
@@ -182,7 +168,7 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 				if verdict.Kind != policy.Trim {
 					continue
 				}
-				copy[field] = pol.TrimTokens(ctx, text, verdict.Keep)
+				copy[field] = verdict.Text
 				copy["truncated"] = true
 				copy["note"] = verdict.Notice
 				if field == "content" {
@@ -302,8 +288,8 @@ func asInt(value any) (int, bool) {
 // applyResultTrim shortens a flat result with no results array: the trimmed
 // JSON is re-decoded when it still parses, otherwise the text lands in content.
 // The original result is never mutated.
-func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
-	trimmed := pol.TrimTokens(ctx, out, v.Keep)
+func applyResultTrim(_ context.Context, _ *policy.Policy, _ string, result map[string]any, v policy.Verdict, _ string) map[string]any {
+	trimmed := v.Text
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {
 		decoded["truncated"] = true

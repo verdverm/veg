@@ -48,11 +48,11 @@ func TestBatchHierarchyAndUnlimited(t *testing.T) {
 	p := compileLimits(t, config.Limits{
 		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(1)}},
 	})
-	if v := p.CheckBatch("fs_read", 2); v.Allowed() {
+	if v := p.CheckBatch("fs_read", 2, Usage{}); v.Allowed() {
 		t.Fatal("tool batch limit should apply")
 	}
 	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(-1)}}})
-	if v := p.CheckBatch("fs_read", 10000); !v.Allowed() {
+	if v := p.CheckBatch("fs_read", 10000, Usage{}); !v.Allowed() {
 		t.Fatalf("-1 must disable limit: %+v", v)
 	}
 }

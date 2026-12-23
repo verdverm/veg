@@ -50,11 +50,25 @@ type Verdict struct {
 	Resource  string                // path, command, ... for permissions
 	Rule      config.PermissionRule // matched rule for permission outcomes
 	Detail    string                // human-readable reason
-	Notice    string                // Detail + guidance suffix
-	Keep      int    // for Trim: tokens to retain; -1 = unchanged
-	Remaining int    // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
-	Offset    int    // where the next page starts (tokens consumed so far)
-	Text      string // for output Trim: the kept prefix the caller should use
+	Notice    string                // Detail + guidance suffix (for limits); formatted message (for permission refusals)
+	Keep      int                   // for Trim: tokens to retain; -1 = unchanged
+	Remaining int                   // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
+	Offset    int                   // where the next page starts (tokens consumed so far)
+	Text      string                // for output Trim: the kept prefix the caller should use
+}
+
+// VerdictError carries a non-Allow Verdict through Go's error return for
+// callers (such as tool handlers run outside callbacks) whose signature
+// requires an error. Callers can recover the full verdict with errors.As.
+type VerdictError struct {
+	Verdict Verdict
+}
+
+func (e *VerdictError) Error() string {
+	if e.Verdict.Notice != "" {
+		return e.Verdict.Notice
+	}
+	return e.Verdict.Detail
 }
 
 // Allowed reports whether the verdict permits the operation.

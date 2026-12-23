@@ -41,21 +41,17 @@ func (p *Policy) toolLimits(tool string) config.LimitSet {
 	return out
 }
 
-// CheckBatch reports whether a batch of n elements is permitted. It is the
-// handler-side recheck of the same tool-scope limits the BeforeTool callback
-// already applied (defense in depth for handlers invoked without the
-// callback). Callers that need a Go error wrap it themselves.
-func (p *Policy) CheckBatch(tool string, n int) Verdict {
-	return p.CheckToolLimits(tool, n, Usage{})
+// CheckBatch reports whether a batch of n elements is permitted for the
+// supplied usage snapshot. Callers that need a Go error wrap it themselves.
+func (p *Policy) CheckBatch(tool string, n int, u Usage) Verdict {
+	return p.CheckToolLimits(tool, n, u)
 }
 
-// BatchSize reports how many of n batch elements may run under the tool scope.
-// It is the derived count from the same check: n when unlimited, otherwise the
-// resolved cap. Kept on the verdict's Keep for any caller that wants it from
-// the check itself.
+// BatchSize reports how many of n batch elements may run under the tool scope:
+// n when unlimited, otherwise the resolved cap.
 func (p *Policy) BatchSize(tool string, n int) int {
 	max := limitValue(p.toolLimits(tool).MaxBatchSize)
-	if max < 0 || n < max {
+	if allowed(n, &max) {
 		return n
 	}
 	return max
@@ -65,39 +61,36 @@ func (p *Policy) batchDetail(tool string, n, max int) string {
 	return fmt.Sprintf("%s received %d requests, max is %d", tool, n, max)
 }
 
-// OutputResult is kept only for any straggler references; the payload lives
-// on Verdict.
-type OutputResult = Verdict
-
 // OutputTokens is the one output-size check: it bounds `text` to the output
 // limit of the given scope ("tools" resolves the tool's selector, "step" is
-// the model response part cap), applying any configured trim spec. The verdict
-// carries the kept prefix in Text, the retained token count in Keep, and the
-// discarded token count in Remaining.
+// the model response part cap; any other scope returns Allow), applying any
+// configured trim spec. The verdict carries the kept prefix in Text, the
+// retained token count in Keep, and the discarded token count in Remaining.
 func (p *Policy) OutputTokens(ctx context.Context, scope, tool, text string) Verdict {
-	var max *int
-	if scope == "step" {
-		max = p.limits.limits.Step.MaxOutputTokens
-		tool = "model"
-		return p.truncate(ctx, "step", tool, text, max, "step")
+	switch scope {
+	case "step":
+		return p.truncate(ctx, "step", "model", text, p.limits.limits.Step.MaxOutputTokens, "step")
+	case "tools":
+	default:
+		return allowVerdict()
 	}
-	// tools scope: maxOutputTokens cap and trim spec, more aggressive wins.
 	limits := p.toolLimits(tool)
 	keptTokens, original := -1, 0
+	var keptText string
 	capApplied, trimApplied := "", ""
-	max = limits.MaxOutputTokens
+	max := limits.MaxOutputTokens
 	if p.truncator != nil && max != nil && *max >= 0 {
-		_, count, total, err := p.truncator.Truncate(ctx, text, *max)
+		kept, count, total, err := p.truncator.Truncate(ctx, text, *max)
 		if err == nil && total > count {
-			keptTokens, original = count, total
+			keptTokens, original, keptText = count, total, kept
 			capApplied = fmt.Sprintf("maxOutputTokens=%d", *max)
 		}
 	}
 	if spec, ok := p.TrimSpec("tools"); ok && p.truncator != nil {
-		_, count, total, err := p.truncator.Truncate(ctx, text, spec.First)
+		kept, count, total, err := p.truncator.Truncate(ctx, text, spec.First)
 		if err == nil && total > count {
 			if keptTokens < 0 || count < keptTokens {
-				keptTokens, original = count, total
+				keptTokens, original, keptText = count, total, kept
 				capApplied, trimApplied = "", fmt.Sprintf("trim.first=%d", spec.First)
 			} else {
 				trimApplied = fmt.Sprintf("trim.first=%d", spec.First)
@@ -113,17 +106,19 @@ func (p *Policy) OutputTokens(ctx context.Context, scope, tool, text string) Ver
 			applied = append(applied, a)
 		}
 	}
-	v := p.deny("tools", "maxOutputTokens", tool, "")
-	v.Kind = Trim
-	v.Keep = keptTokens
-	v.Offset = keptTokens
-	v.Remaining = original - keptTokens
-	v.Detail = fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining (%s)", tool, v.Keep, original, v.Remaining, strings.Join(applied, ", "))
-	v.Notice = p.notice("tools", "maxOutputTokens", tool, v.Detail)
-	if kept, _, _, err := p.truncator.Truncate(ctx, text, keptTokens); err == nil {
-		v.Text = kept
+	detail := fmt.Sprintf("%s tool result kept %d of %d tokens, %d tokens remaining (%s)", tool, keptTokens, original, original-keptTokens, strings.Join(applied, ", "))
+	return Verdict{
+		Kind:      Trim,
+		Scope:     "tools",
+		Limit:     "maxOutputTokens",
+		Tool:      tool,
+		Detail:    detail,
+		Notice:    p.notice("tools", "maxOutputTokens", tool, detail),
+		Keep:      keptTokens,
+		Offset:    keptTokens,
+		Remaining: original - keptTokens,
+		Text:      keptText,
 	}
-	return v
 }
 
 // truncate is the shared output-size check: it applies the tool's
@@ -149,7 +144,6 @@ func (p *Policy) truncate(ctx context.Context, scope, tool, output string, max *
 	v.Text = kept
 	return v
 }
-
 
 // CountTokens measures text in tokens. It returns 0 when no
 // truncator is configured, so callers that budget by count treat the text as
@@ -219,8 +213,9 @@ func callCount(resp *model.LLMResponse) int {
 // committed so far: session and turn admission first, then the step scope
 // (how many tool calls one response may request). A response that requests
 // too many calls is not refused — it is trimmed — so this check can return
-// Kind == Trim with the number to keep. The AfterModel hook applies that
-// instead of running the model's response forward.
+// Kind == Trim with the number to keep, and the call it produces no Trim
+// alongside a Stop. The AfterModel hook applies a Trim by reducing the
+// response to the kept count and continuing with it.
 func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict {
 	if resp == nil || resp.Partial {
 		return allowVerdict()
@@ -231,7 +226,7 @@ func (p *Policy) CheckModelResponse(resp *model.LLMResponse, u Usage) Verdict {
 		return p.stop("session", "maxSteps", "", fmt.Sprintf("session steps would reach %d, max is %d (checked at model response admission)", u.Session.Steps+delta.Steps, limitValue(l.Session.MaxSteps)))
 	}
 	if !allowed(u.Turn.Steps+delta.Steps, l.Turn.MaxSteps) {
-		return p.stop("turn", "maxSteps", "", fmt.Sprintf("invocation reached %d steps, max is %d", u.Turn.Steps+delta.Steps, limitValue(l.Turn.MaxSteps)))
+		return p.stop("turn", "maxSteps", "", fmt.Sprintf("turn invocation reached %d steps, max is %d", u.Turn.Steps+delta.Steps, limitValue(l.Turn.MaxSteps)))
 	}
 	if !allowed(u.Session.OutputTokens+delta.OutputTokens, l.Session.MaxOutputTokens) {
 		return p.stop("session", "maxOutputTokens", "", fmt.Sprintf("session output would reach %d tokens, max is %d (step added %d)", u.Session.OutputTokens+delta.OutputTokens, limitValue(l.Session.MaxOutputTokens), delta.OutputTokens))

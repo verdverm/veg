@@ -93,18 +93,25 @@ func execResultsFromResponse(resp environ.ExecBatchResponse) ExecResults {
 	}
 	return results
 }
-func Exec(name, description string, pol *policy.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
-	return execWithRunner(name, description, pol, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
+func Exec(name, description string, pol *policy.Policy, usage func() policy.Usage, progress func(string, int, int, string)) (tool.Tool, error) {
+	return execWithRunner(name, description, pol, usage, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.Client().ExecBatch(ctx, env, scripts, progress)
 	})
 }
 
+func batchUsage(f func() policy.Usage) policy.Usage {
+	if f != nil {
+		return f()
+	}
+	return policy.Usage{}
+}
+
 type batchRunner func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error)
 
-func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+func execWithRunner(name, description string, pol *policy.Policy, usage func() policy.Usage, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if v := pol.CheckBatch(name, len(input.Requests)); !v.Allowed() {
-			return ExecResults{}, fmt.Errorf("%s", v.Notice)
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return ExecResults{}, &policy.VerdictError{Verdict: v}
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
