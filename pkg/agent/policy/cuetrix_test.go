@@ -172,6 +172,12 @@ func runCase(t *testing.T, tc testCase) {
 		if exp.BatchSize != nil && got != *exp.BatchSize {
 			t.Fatalf("BatchSize = %d, want %d", got, *exp.BatchSize)
 		}
+		if exp.Kind != "" {
+			t.Fatalf("batchSize case set expect.kind %q: BatchSize returns an int, not a Verdict", exp.Kind)
+		}
+		if exp.DetailHas != "" || exp.NoticeHas != "" || exp.NoticeNo != "" || exp.Rule != nil || exp.Resource != "" || exp.Keep != nil || exp.Remaining != nil || exp.KeptCount != nil || exp.DeniedCount != nil {
+			t.Fatalf("batchSize case set verdict-only expect fields, which are silently ignored: %+v", exp)
+		}
 		return
 	case "checkParallelCalls":
 		v = checkParallelCallsFor(p, call.N, u)
