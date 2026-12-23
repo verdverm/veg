@@ -3,20 +3,18 @@ package cmd
 import (
 	"fmt"
 	"os"
-	"sync"
 	"time"
 
 	"cuelang.org/go/cue"
 	"github.com/fatih/color"
 
 	flowcontext "github.com/verdverm/veg/pkg/flow/context"
+	"github.com/verdverm/veg/pkg/flow/flow"
 	"github.com/verdverm/veg/pkg/flow/middleware"
 	"github.com/verdverm/veg/pkg/flow/tasks"
-	"github.com/verdverm/veg/pkg/flow/flow"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/gen"
-	"github.com/verdverm/veg/pkg/watch"
 )
 
 // this function needs to be broken down and split around ./runtime.go and lib/gen/*.go
@@ -46,61 +44,21 @@ func (R *Runtime) runGen() (err error) {
 
 	// everything above is about the --diff3 flag
 
-
 	// First time code gen & output
 	err = R.genOnce()
 	if err != nil {
 		return err
 	}
 
-	// return if we are not going into watch mode
-	doWatch := shouldWatch(R.GenFlags)
-	if !doWatch {
-		return nil
+	// Watch mode is temporarily disabled during runtime cleanup. Run once
+	// above and exit rather than spawning Reload loops that contend with
+	// live consumers of the runtime.
+	if shouldWatch(R.GenFlags) {
+		fmt.Println("warning: gen watch mode is temporarily disabled; ran once and exiting")
 	}
-
-	// find our full & fast files
-	wfiles, xfiles, err := R.buildWatchLists()
-	if err != nil {
-		return err
-	}
-
-	// reduce code below with this Runner builder
-	genRunner := func(fast bool) watch.Runner {
-		return func() error {
-			var err error
-			R.Lock()
-			defer R.Unlock()
-
-			err = R.Reload(fast)
-			if err != nil {
-				return err
-			}
-			return R.genOnce()
-		}
-	}
-
-	// start up our watchers
-	quit := make(chan bool, 3)
-	wait := time.Millisecond * 50
-	watch.Watch(genRunner(false), wfiles, "runGen.wGen(full)", wait, quit, true)
-	watch.Watch(genRunner(true),  xfiles, "runGen.xGen(fast)", wait, quit, true)
-
-	fmt.Println("watching for changes...")
-
-	// main process waits here for ctrl-c
-	// this is hacky, do this right
-	var wg sync.WaitGroup
-	wg.Add(1)
-	wg.Wait()
-
-	// send twice, once for each runner
-	quit <- true
-	quit <- true
 
 	return nil
 }
-
 
 func (R *Runtime) genOnce() error {
 	verystart := time.Now()
@@ -198,12 +156,10 @@ func (R *Runtime) genOnce() error {
 
 	}
 
-
 	if R.Flags.Stats {
 		R.PrintStats()
 		fmt.Printf("\nTotal Elapsed Time: %s\n\n", elapsed)
 	}
-
 
 	if hasErr {
 		return fmt.Errorf("ERROR: while running generators")
@@ -251,4 +207,3 @@ func (R *Runtime) CleanupRemainingShadow() (errs []error) {
 
 	return errs
 }
-

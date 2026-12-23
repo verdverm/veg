@@ -4,8 +4,11 @@ import (
 	"fmt"
 )
 
-// Clears and reloads a runtime, rereading inputs and reprocessing everything
-// fast determines if the CUE code is reloaded and evaluated or not (fast will skip CUE).
+// Reload clears and reloads a runtime, rereading inputs and reprocessing everything.
+//
+// Deprecated: kept only as a non-watch compatibility shim for gen initial load
+// and create's in-memory re-decode. Watch mode is disabled; do not use Reload
+// for hot-reloading a shared live runtime.
 func (R *Runtime) Reload(fast bool) (err error) {
 	R.Lock()
 	defer R.Unlock()
@@ -79,18 +82,17 @@ func (R *Runtime) Initialize() error {
 	}
 
 	/*
-	for _, G := range R.Generators {
-		errs := G.Initialize()
-		if len(errs) != 0 {
-			var emsg string
-			for _, err := range errs {
-				emsg += fmt.Sprintf("%s\n", err.Error())
+		for _, G := range R.Generators {
+			errs := G.Initialize()
+			if len(errs) != 0 {
+				var emsg string
+				for _, err := range errs {
+					emsg += fmt.Sprintf("%s\n", err.Error())
+				}
+				return fmt.Errorf("while initializing %s:\n%s", G.Veg.Path, emsg)
 			}
-			return fmt.Errorf("while initializing %s:\n%s", G.Veg.Path, emsg)
 		}
-	}
 	*/
 
 	return nil
 }
-

@@ -254,13 +254,13 @@ Plan:
 
 Each slice is independently mergeable, keeps the old TUI working at the UI level, and keeps `go build ./...` green (including mechanical-only touch-ups in `pkg/extension` when signatures change). Validation per PR: `veg env sync veg-cli-local` plus focused `go test` runs noted below.
 
-### PR-1 — Hygiene, vet fixes, and `hr` → `vr` cleanup (independent)
+### PR-1 — Hygiene, vet fixes, and `hr` → `vr` cleanup (DONE)
 - Fix vet failures: `pkg/runtime/load.go:207` literal `%` → `%%`; `:302` `got none`, `l` → `got %d` (or drop unused arg; prefer `got %d`, `l` so the count is reported).
 - Delete fully commented-out `pkg/runtime/chat.go` and unused `daggerInceptFlags`/`daggerInceptOpts` in `pkg/agent/cmd/runtime.go:218-244` (and its now-unused `pkg/env/incept` import — verify `env` package's own `incept` import in `pkg/env/cmd` is untouched). Fix `RuntimeStats.String()` (`pkg/runtime/stats.go`) to include recorded `files/load`, `enrich/agent`, `enrich/env`, `enrich/flow` keys if straightforward.
 - Rename `hr` → `vr` anywhere a core runtime variable remains during transition (if PR-3 immediately removes the parameter entirely, this rename naturally lands there — whichever lands first avoids leaving `hr` behind). Update stale doc comments touched in these files only.
 - Done when: plain `go test ./pkg/runtime` passes with vet enabled.
 
-### PR-2 — Disable gen watch/reload loop (independent)
+### PR-2 — Disable gen watch/reload loop (DONE)
 - `pkg/gen/cmd/gen.go`: make watch mode run once (or return explicit disabled error — recommended: run once and print a clear `watch is temporarily disabled` notice) and comment out/disable `watch.Watch` startup and the indefinite `wg.Wait()`. Remove the watch-closure `Reload(fast)` loop from active execution.
 - Leave `Reload` as a non-watch helper for `gen/cmd/runtime.go:47` and `create.go:196,351` only; document on `Reload` that it is deprecated and must not be used for hot-reload of a live runtime. Do not touch the embedded `sync.Mutex` contract in this PR.
 - Done when: `veg gen` with default flags still runs once; watch flags do not spawn file watchers or hang. Verify manually or with a focused command test that `gen` returns after `genOnce`.
