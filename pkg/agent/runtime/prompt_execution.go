@@ -12,11 +12,13 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/platform"
 	"google.golang.org/adk/v2/runner"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/agents"
+	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
@@ -128,6 +130,18 @@ func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, p
 	finalizedPartials := make(map[string]struct{})
 	var runErr error
 	userMessage := genai.NewContentFromText(payload.Text, genai.RoleUser)
+	parallel := payload.ParallelToolCalls
+	if !parallel {
+		agt := prepared.Config.Agents[prepared.AgentName]
+		parallel = agentconfig.ResolvePolicy(prepared.Config.Policy, agt.Policy).ParallelEnabled()
+	}
+	if !parallel {
+		ctx = platform.WithTaskRunner(ctx, func(ctx context.Context, tasks []func(context.Context)) {
+			for _, task := range tasks {
+				task(ctx)
+			}
+		})
+	}
 	for event, iterErr := range adkRunner.Run(ctx, payload.User, payload.Sid, userMessage, agent.RunConfig{StreamingMode: agent.StreamingModeSSE}, runner.WithYieldUserMessage()) {
 		if iterErr != nil {
 			runErr = errors.Join(runErr, iterErr)

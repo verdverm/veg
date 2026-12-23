@@ -150,7 +150,7 @@ func TestAfterModelCallbackStopsOnStepLimit(t *testing.T) {
 	}
 }
 
-func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
+func TestAfterModelCallbackKeepsExcessToolCallsAsCalls(t *testing.T) {
 	one := 1
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
 		Step: config.StepLimits{MaxToolCalls: &one},
@@ -174,8 +174,13 @@ func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
 			calls++
 		}
 	}
-	if calls != 1 {
-		t.Fatalf("calls = %d, want 1", calls)
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 intact FunctionCalls", calls)
+	}
+	for _, part := range out.Content.Parts {
+		if part.FunctionResponse != nil {
+			t.Fatalf("unexpected FunctionResponse in model event: %+v", part)
+		}
 	}
 	if len(resp.Content.Parts) != 2 {
 		t.Fatal("original response was mutated")
@@ -243,28 +248,58 @@ func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	}
 }
 
-// A dropped parallel tool call is a Trim on the step scope. Each excess call
-// receives its verdict as a FunctionResponse reporting how many were dropped.
-func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
-	pol := trimPolicy(t, 500)
+// A dropped parallel tool call is a Trim on the step scope. Excess calls stay
+// FunctionCalls and are answered through BeforeTool with the verdict notice.
+func TestBeforeToolRefusesTrimmedExcessCall(t *testing.T) {
+	one := 1
+	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: &one}}}), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &llmagent.Config{}
+	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
 		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
-	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Notice: pol.Notice("step", "maxToolCalls", "", "response requested 3 tool calls, max is 1; kept 1, 2 dropped")}
-	out := trimResponseCalls(resp, v)
-	for _, part := range out.Content.Parts[1:] {
-		fr := part.FunctionResponse
-		if fr == nil {
-			t.Fatalf("excess call did not get a FunctionResponse: %+v", part)
-		}
-		note, _ := fr.Response["error"].(string)
-		if !strings.Contains(note, "kept 1, 2 dropped") {
-			t.Fatalf("notice does not report how many calls were dropped: %q", note)
+	out, err := c.AfterModelCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, resp, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if countFuncCalls(out) != 3 {
+		t.Fatalf("model event calls = %d, want 3 intact FunctionCalls", countFuncCalls(out))
+	}
+	for _, part := range out.Content.Parts {
+		if part.FunctionResponse != nil {
+			t.Fatalf("model event contains FunctionResponse: %+v", part)
 		}
 	}
+
+	before, err := c.BeforeToolCallbacks[0](&idContext{contextTestAgentContext: &contextTestAgentContext{ContextMock: &agent.ContextMock{}}, id: "2"}, namedTool("fs_read"), map[string]any{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before == nil || before["status"] != "limited" || before["limit"] != "maxToolCalls" {
+		t.Fatalf("before = %#v", before)
+	}
+	note, _ := before["error"].(string)
+	if !strings.Contains(note, "kept 1, 2 dropped") {
+		t.Fatalf("notice = %q", note)
+	}
+	// One-shot: a second call with the same ID is not a marked excess call.
+	beforeAgain, err := c.BeforeToolCallbacks[0](&idContext{contextTestAgentContext: &contextTestAgentContext{ContextMock: &agent.ContextMock{}}, id: "2"}, namedTool("fs_read"), map[string]any{})
+	if err != nil || beforeAgain != nil {
+		t.Fatalf("second lookup consumed map entry but ran tool check: %#v, %v", beforeAgain, err)
+	}
 }
+
+type idContext struct {
+	*contextTestAgentContext
+	id string
+}
+
+func (c *idContext) FunctionCallID() string { return c.id }
 
 var _ tool.Tool = namedTool("")
 

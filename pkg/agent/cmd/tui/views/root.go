@@ -125,13 +125,14 @@ type Model struct {
 	alerts *alerts.Alerts
 
 	// preset / options bookkeeping
-	currPreset  string
-	currAgent   string
-	currModel   string
-	currEnvName string
-	currEnv     string
-	currOrigEnv string
-	currDir     string
+	currPreset        string
+	currAgent         string
+	currModel         string
+	currEnvName       string
+	currEnv           string
+	currOrigEnv       string
+	currDir           string
+	parallelToolCalls bool
 
 	// git branch + dagger diff summaries, keyed by environ version pair.
 	// Fetches run in background cmds; results are immutable per pair.
@@ -182,10 +183,11 @@ func (m *Model) SetProgram(p *tea.Program) {
 var pageNames = []string{"list", "chat", "info"}
 
 type ChatOptions struct {
-	Agent string
-	Model string
-	Env   string
-	Src   string
+	Agent             string
+	Model             string
+	Env               string
+	Src               string
+	ParallelToolCalls bool
 }
 
 func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *ChatOptions) (*Model, error) {
@@ -260,6 +262,7 @@ func InitialModel(R *runtime.Runtime, AR *aruntime.Runtime, view string, opts *C
 			m.currEnvName = opts.Env
 		}
 		m.currDir = opts.Src
+		m.parallelToolCalls = opts.ParallelToolCalls
 	}
 
 	return m, nil
@@ -971,11 +974,12 @@ type sendResultMsg struct {
 
 func (m *Model) sendMessage(text string) tea.Cmd {
 	p := &common.ChatPayload{
-		User:  consts.VEG_DEFAULT_USER,
-		Sid:   m.currSid,
-		Agent: m.currAgent,
-		Model: m.currModel,
-		Text:  text,
+		User:              consts.VEG_DEFAULT_USER,
+		Sid:               m.currSid,
+		Agent:             m.currAgent,
+		Model:             m.currModel,
+		Text:              text,
+		ParallelToolCalls: m.parallelToolCalls,
 		OnActivity: func(activity agents.Activity) {
 			if m.program != nil {
 				m.program.Send(activityMsg{Activity: activity})

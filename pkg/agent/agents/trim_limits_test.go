@@ -10,7 +10,6 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
-	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
@@ -165,43 +164,39 @@ func fourParallelCalls() *model.LLMResponse {
 	return &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
 }
 
-// trimResponseCalls must keep the calls it reports and give each excess call
-// its own refusal FunctionResponse, without mutating the input response.
-func TestTrimResponseCallsKeepsAndReports(t *testing.T) {
+// refuseExcessCalls must keep all FunctionCalls in the model event (no
+// FunctionResponse parts mixed in) and mark excess calls for BeforeTool refusal.
+func TestRefuseExcessCallsKeepsCallsAndMarksExcess(t *testing.T) {
 	pol, err := policy.Compile(config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp := fourParallelCalls()
 	verdict := pol.CheckModelResponse(resp, policy.Usage{})
-	out := trimResponseCalls(resp, verdict)
-	if got := countFuncCalls(out); got != 2 {
-		t.Fatalf("kept %d calls, want 2", got)
+	out, excess := refuseExcessCalls(resp, verdict)
+	if got := countFuncCalls(out); got != 4 {
+		t.Fatalf("kept %d FunctionCalls in model event, want all 4", got)
 	}
 	if got := countFuncCalls(resp); got != 4 {
 		t.Fatalf("input response was mutated: %d calls", got)
 	}
-	refusals := 0
+	if len(excess) != 2 {
+		t.Fatalf("got %d marked excess calls, want 2", len(excess))
+	}
 	for _, part := range out.Content.Parts {
 		if part.FunctionResponse != nil {
-			refusals++
-			if part.FunctionResponse.ID == "" || part.FunctionResponse.Name != "fs_read" {
-				t.Fatalf("refusal missing call identity: %+v", part.FunctionResponse)
-			}
-			if part.FunctionResponse.Response["status"] != consts.StatusLimited {
-				t.Fatalf("refusal result = %#v", part.FunctionResponse.Response)
-			}
-			note, _ := part.FunctionResponse.Response["error"].(string)
-			if !strings.Contains(note, "2 dropped") {
-				t.Fatalf("notice does not report the dropped count: %q", note)
+			t.Fatalf("model event must not contain FunctionResponse: %+v", part)
+		}
+		if part.FunctionCall != nil {
+			if v, ok := excess[part.FunctionCall.ID]; ok {
+				if part.FunctionCall.ID == "1" || part.FunctionCall.ID == "2" {
+					t.Fatalf("kept call %q marked for refusal", part.FunctionCall.ID)
+				}
+				if v.Notice == "" || !strings.Contains(v.Notice, "2 dropped") {
+					t.Fatalf("refusal notice = %q", v.Notice)
+				}
 			}
 		}
-		if part.Text != "" && part.Text != "thinking" {
-			t.Fatalf("unexpected model text part %q", part.Text)
-		}
-	}
-	if refusals != 2 {
-		t.Fatalf("got %d refusals, want 2", refusals)
 	}
 }
 

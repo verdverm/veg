@@ -32,10 +32,11 @@ func Chat(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole
 	}
 
 	opts := &tui.ChatOptions{
-		Agent: cflags.Agent,
-		Model: cflags.Model,
-		Env:   cflags.Env,
-		Src:   srcUri,
+		Agent:             cflags.Agent,
+		Model:             cflags.Model,
+		Env:               cflags.Env,
+		Src:               srcUri,
+		ParallelToolCalls: cflags.ParallelToolCalls,
 	}
 
 	m, err := tui.InitialModel(R, AR, "chat", opts)

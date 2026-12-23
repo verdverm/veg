@@ -9,11 +9,12 @@ var _ *pflag.FlagSet
 var Agent__ChatFlagSet *pflag.FlagSet
 
 type Agent__ChatPflagpole struct {
-	Sid   string
-	Agent string
-	Model string
-	Env   string
-	Src   string
+	Sid               string
+	Agent             string
+	Model             string
+	Env               string
+	Src               string
+	ParallelToolCalls bool
 }
 
 func SetupAgent__ChatPflags(fset *pflag.FlagSet, fpole *Agent__ChatPflagpole) {
@@ -24,6 +25,7 @@ func SetupAgent__ChatPflags(fset *pflag.FlagSet, fpole *Agent__ChatPflagpole) {
 	fset.StringVarP(&(fpole.Model), "model", "", "", "override the default model")
 	fset.StringVarP(&(fpole.Env), "env", "", "", "override the default environ")
 	fset.StringVarP(&(fpole.Src), "src", "", "", "override the default source, a dir or a repo ref: github.com/org/repo[@branch|tag|hash|ref]")
+	fset.BoolVarP(&(fpole.ParallelToolCalls), "parallel-tool-calls", "", false, "run tool calls in a response concurrently instead of sequentially (can race on dependent calls)")
 }
 
 var Agent__ChatPflags Agent__ChatPflagpole

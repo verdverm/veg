@@ -25,19 +25,19 @@ AgentCommand: schema.Command & {
 	Body: "err = libagentcmd.Main(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
 
 	Commands: [{
-		Name:  "list"
-		Usage: "list [...target] [% ...cue]"
-		Short: "list agentic components"
-		Long:  "list agentic components"
+		Name:    "list"
+		Usage:   "list [...target] [% ...cue]"
+		Short:   "list agentic components"
+		Long:    "list agentic components"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-		Body: "err = libagentcmd.List(args, flags.RootPflags, flags.AgentPflags)"
-	},{
-		Name:  "chat"
-		Usage: "chat"
-		Short: "chat with an agent"
-		Long:  "chat with an agent, uses configured defaults unless overridden"
+		Body:    "err = libagentcmd.List(args, flags.RootPflags, flags.AgentPflags)"
+	}, {
+		Name:    "chat"
+		Usage:   "chat"
+		Short:   "chat with an agent"
+		Long:    "chat with an agent, uses configured defaults unless overridden"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-		Body: "err = libagentcmd.Chat(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+		Body:    "err = libagentcmd.Chat(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
 
 		Pflags: [{
 			Name:    "Sid"
@@ -69,51 +69,57 @@ AgentCommand: schema.Command & {
 			Type:    "string"
 			Default: "\"\""
 			Help:    "override the default source, a dir or a repo ref: github.com/org/repo[@branch|tag|hash|ref]"
+		}, {
+			Name:    "ParallelToolCalls"
+			Long:    "parallel-tool-calls"
+			Type:    "bool"
+			Default: "false"
+			Help:    "run tool calls in a response concurrently instead of sequentially (can race on dependent calls)"
 		}]
 
 		Commands: [{
-			Name:  "info"
-			Usage: "info [...target] [% ...cue]"
-			Short: "get info for session"
-			Long:  "get info for session"
+			Name:    "info"
+			Usage:   "info [...target] [% ...cue]"
+			Short:   "get info for session"
+			Long:    "get info for session"
 			Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-			Body: "err = libagentcmd.ChatInfo(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
-		},{
-			Name:  "list"
-			Usage: "list [...target] [% ...cue]"
-			Short: "list sessions for given targets"
-			Long:  "list sessions for given targets"
+			Body:    "err = libagentcmd.ChatInfo(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+		}, {
+			Name:    "list"
+			Usage:   "list [...target] [% ...cue]"
+			Short:   "list sessions for given targets"
+			Long:    "list sessions for given targets"
 			Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-			Body: "err = libagentcmd.ChatList(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
-		},{
-			Name:  "delete"
-			Usage: "delete [...target] [% ...cue]"
-			Short: "delete sessions for given targets"
-			Long:  "delete sessions for given targets"
+			Body:    "err = libagentcmd.ChatList(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+		}, {
+			Name:    "delete"
+			Usage:   "delete [...target] [% ...cue]"
+			Short:   "delete sessions for given targets"
+			Long:    "delete sessions for given targets"
 			Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-			Body: "err = libagentcmd.ChatList(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+			Body:    "err = libagentcmd.ChatList(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
 		}]
-	},{
-		Name:  "serve"
-		Usage: "serve [...target] [% ...cue]"
-		Short: "serve agentic components"
-		Long:  "serve agentic components"
+	}, {
+		Name:    "serve"
+		Usage:   "serve [...target] [% ...cue]"
+		Short:   "serve agentic components"
+		Long:    "serve agentic components"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-		Body: "err = libagentcmd.Serve(args, flags.RootPflags, flags.AgentPflags)"
-	},{
-		Name:  "bulk"
-		Usage: "bulk [...target] [% ...cue]"
-		Short: "bulk process with agents"
-		Long:  "bulk process with agents"
+		Body:    "err = libagentcmd.Serve(args, flags.RootPflags, flags.AgentPflags)"
+	}, {
+		Name:    "bulk"
+		Usage:   "bulk [...target] [% ...cue]"
+		Short:   "bulk process with agents"
+		Long:    "bulk process with agents"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-		Body: "err = libagentcmd.Bulk(args, flags.RootPflags, flags.AgentPflags)"
-	},{
-		Name:  "eval"
-		Usage: "eval [...target] [% ...cue]"
-		Short: "eval agents over parameters"
-		Long:  "eval agents over parameters"
+		Body:    "err = libagentcmd.Bulk(args, flags.RootPflags, flags.AgentPflags)"
+	}, {
+		Name:    "eval"
+		Usage:   "eval [...target] [% ...cue]"
+		Short:   "eval agents over parameters"
+		Long:    "eval agents over parameters"
 		Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-		Body: "err = libagentcmd.Eval(args, flags.RootPflags, flags.AgentPflags)"
+		Body:    "err = libagentcmd.Eval(args, flags.RootPflags, flags.AgentPflags)"
 	}]
 
 	Pflags: [...schema.Flag] & [{
@@ -156,7 +162,7 @@ AgentCommand: schema.Command & {
 		Long:    "sort"
 		Short:   "S"
 		Type:    "[]string"
-		Default: "nil"                       // todo, support special options like git-tag or git-commit
+		Default: "nil"                                      // todo, support special options like git-tag or git-commit
 		Help:    "sort columns, can be used multiple times" // todo, support +/- prefix for asc/desc
 	}, {
 		Name:    "EnvVar"

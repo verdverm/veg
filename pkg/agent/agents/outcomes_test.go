@@ -145,7 +145,7 @@ func TestVerdictResultStatusVocabulary(t *testing.T) {
 	}
 }
 
-func TestTrimResponseCallsKeepsOrderAndAddsNotice(t *testing.T) {
+func TestRefuseExcessCallsKeepsOrderAndMarksExcess(t *testing.T) {
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
 		{Text: "thinking"},
 		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
@@ -153,24 +153,20 @@ func TestTrimResponseCallsKeepsOrderAndAddsNotice(t *testing.T) {
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
 	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Remaining: 2, Notice: "kept 1 of 3 tool calls"}
-	out := trimResponseCalls(resp, v)
+	out, excess := refuseExcessCalls(resp, v)
 	if out == resp {
 		t.Fatal("response not copied")
 	}
-	calls, refusals := 0, 0
+	if len(excess) != 2 || excess["2"].Notice != "kept 1 of 3 tool calls" || excess["3"].Notice != "kept 1 of 3 tool calls" {
+		t.Fatalf("excess = %#v", excess)
+	}
 	for _, part := range out.Content.Parts {
-		if part.FunctionCall != nil {
-			calls++
-		}
 		if part.FunctionResponse != nil {
-			refusals++
-			if part.FunctionResponse.Response["error"] != "kept 1 of 3 tool calls" {
-				t.Fatalf("refusal = %#v", part.FunctionResponse.Response)
-			}
+			t.Fatalf("unexpected FunctionResponse in model event: %+v", part)
 		}
 	}
-	if calls != 1 || refusals != 2 {
-		t.Fatalf("calls=%d refusals=%d parts=%#v", calls, refusals, out.Content.Parts)
+	if calls := countFuncCalls(out); calls != 3 {
+		t.Fatalf("calls=%d, want 3", calls)
 	}
 	if len(resp.Content.Parts) != 4 {
 		t.Fatal("original response mutated")

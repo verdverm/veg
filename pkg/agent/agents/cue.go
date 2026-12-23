@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
@@ -313,6 +314,11 @@ func buildTools(cfg *config.Config, agt config.Agent, models map[string]model.LL
 }
 
 func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]string, sess *Session, pol *policy.Policy, c *llmagent.Config) {
+	// Excess tool calls from a Trim verdict stay FunctionCalls in the model
+	// event and are refused here in BeforeTool, so ADK emits normal
+	// FunctionResponse events and never mixes calls and responses in one event.
+	var refusedMx sync.Mutex
+	refusedCalls := make(map[string]policy.Verdict)
 	c.OnModelErrorCallbacks = []llmagent.OnModelErrorCallback{
 		func(ctx agent.Context, llmRequest *model.LLMRequest, llmResponseError error) (*model.LLMResponse, error) {
 			// if llmResponseError != nil {
@@ -360,6 +366,16 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 
 	c.BeforeToolCallbacks = []llmagent.BeforeToolCallback{
 		func(ctx agent.Context, t tool.Tool, args map[string]any) (map[string]any, error) {
+			callID := ctx.FunctionCallID()
+			refusedMx.Lock()
+			refusal, isRefused := refusedCalls[callID]
+			if isRefused {
+				delete(refusedCalls, callID)
+			}
+			refusedMx.Unlock()
+			if isRefused {
+				return verdictResult(refusal), nil
+			}
 			verdict, plan := pol.CheckToolCall(t.Name(), args, sessionUsage(sess))
 			if verdict.Kind != policy.Allow {
 				return verdictResult(verdict), nil
@@ -418,11 +434,16 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if trimmed := trimResponseParts(ctx, pol, res); trimmed != nil {
 				res = trimmed
 			}
-			// Replace excess tool calls with refusal responses before the flow
-			// runs any of them, so they never execute and each call has a
-			// matching tool response in the session history.
+			// Mark excess tool calls to be refused in BeforeTool, leaving the
+			// model call event untouched so every call pairs with a tool event.
 			if verdict.Kind == policy.Trim {
-				return trimResponseCalls(res, verdict), nil
+				out, excess := refuseExcessCalls(res, verdict)
+				refusedMx.Lock()
+				for id, v := range excess {
+					refusedCalls[id] = v
+				}
+				refusedMx.Unlock()
+				return out, nil
 			}
 			return res, nil
 		},

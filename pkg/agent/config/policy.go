@@ -10,10 +10,11 @@ import (
 // configuration. The groups are peers; a scope is always ordered session,
 // turn, step, tools (biggest scope to smallest).
 type Policy struct {
-	Limits      Limits      `json:"limits"`
-	Permissions Permissions `json:"permissions,omitempty"`
-	Guidance    Guidance    `json:"guidance"`
-	Trim        Trim        `json:"trim"`
+	ParallelToolCalls *bool       `json:"parallelToolCalls,omitempty"`
+	Limits            Limits      `json:"limits"`
+	Permissions       Permissions `json:"permissions,omitempty"`
+	Guidance          Guidance    `json:"guidance"`
+	Trim              Trim        `json:"trim"`
 }
 
 // --- limits: per-scope caps; nil inherits a default, -1 disables a limit ----
@@ -169,6 +170,12 @@ func DefaultLimits() Limits {
 			Limits: LimitSet{MaxOutputTokens: intp(5000), MaxBatchSize: intp(10)},
 		},
 	}
+}
+
+// ParallelEnabled reports whether parallel tool execution is enabled;
+// sequential execution is the default when unset.
+func (p Policy) ParallelEnabled() bool {
+	return p.ParallelToolCalls != nil && *p.ParallelToolCalls
 }
 
 // ResolvePolicy picks the agent policy (which replaces the project policy

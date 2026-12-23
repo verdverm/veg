@@ -91,38 +91,41 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 	return &out
 }
 
-// trimResponseCalls keeps the first keep tool calls of a model response and
-// answers each excess tool call with a refusal FunctionResponse in its place,
-// so every call keeps a matching tool response and the notice travels as a
-// standard tool result rather than a model text part. The response is copied,
-// never mutated in place.
-func trimResponseCalls(resp *model.LLMResponse, verdict policy.Verdict) *model.LLMResponse {
-	keep := verdict.Keep
+// refuseExcessCalls keeps every tool call of a model response as a
+// FunctionCall so the call event stays pure calls (ADK's history builder
+// drops call events that also contain FunctionResponse parts). It returns
+// a copied response plus the verdict refusal keyed by call ID for the
+// excess calls beyond verdict.Keep, which BeforeTool answers without
+// executing the tool. The response is copied, never mutated in place.
+func refuseExcessCalls(resp *model.LLMResponse, verdict policy.Verdict) (*model.LLMResponse, map[string]policy.Verdict) {
+	refusals := make(map[string]policy.Verdict)
 	if resp == nil || resp.Content == nil {
-		return resp
+		return resp, refusals
 	}
+	keep := verdict.Keep
 	out := *resp
 	parts := make([]*genai.Part, len(resp.Content.Parts))
 	copy(parts, resp.Content.Parts)
-	refusal := verdictResult(verdict)
 	seen := 0
 	for i, part := range parts {
 		if part != nil && part.FunctionCall != nil {
 			seen++
 			if seen > keep {
-				fc := part.FunctionCall
-				parts[i] = &genai.Part{FunctionResponse: &genai.FunctionResponse{
-					ID:       fc.ID,
-					Name:     fc.Name,
-					Response: refusal,
-				}}
+				fc := *part.FunctionCall
+				if fc.ID == "" {
+					fc.ID = fmt.Sprintf("refused-%d", i)
+				}
+				cp := *part
+				cp.FunctionCall = &fc
+				parts[i] = &cp
+				refusals[fc.ID] = verdict
 			}
 		}
 	}
 	content := *resp.Content
 	content.Parts = parts
 	out.Content = &content
-	return &out
+	return &out, refusals
 }
 
 // toolResultText returns the JSON encoding of a tool result, the text the
