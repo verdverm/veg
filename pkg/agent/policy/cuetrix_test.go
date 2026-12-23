@@ -15,9 +15,10 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-// The cuetrix driver runs the CUE-generated matrix in testdata/first.cue.
-// Cases are written there as data (axes + comprehensions); this file only maps
-// each case's op onto a policy method and compares the returned verdict.
+// The cuetrix driver runs the CUE-generated matrix in testdata/. Cases are
+// written there as data (axes + comprehensions) split across files by policy
+// method; this file only maps each case's op onto a policy method and
+// compares the returned verdict.
 
 // caseIn is one decoded entry from the CUE `tests` list.
 type caseIn struct {
@@ -84,17 +85,17 @@ func (u caseUsage) usage() Usage {
 	return Usage{Session: u.Session.usage(), Turn: u.Turn.usage()}
 }
 
-// loadCases evaluates testdata/first.cue and decodes its `tests` list.
+// loadCases evaluates the testdata package and decodes its `tests` list.
 func loadCases(t *testing.T) []caseIn {
 	t.Helper()
 	ctx := cuecontext.New()
-	bi := load.Instances([]string{"testdata/first.cue"}, nil)[0]
+	bi := load.Instances([]string{"./testdata"}, nil)[0]
 	if bi.Err != nil {
-		t.Fatalf("loading testdata/first.cue: %v", bi.Err)
+		t.Fatalf("loading testdata: %v", bi.Err)
 	}
 	val := ctx.BuildInstance(bi)
 	if val.Err() != nil {
-		t.Fatalf("building testdata/first.cue: %v", val.Err())
+		t.Fatalf("building testdata: %v", val.Err())
 	}
 	tests := val.LookupPath(cue.ParsePath("tests"))
 	if tests.Err() != nil {
@@ -105,7 +106,7 @@ func loadCases(t *testing.T) []caseIn {
 		t.Fatalf("decoding cases: %v", err)
 	}
 	if len(cases) == 0 {
-		t.Fatal("testdata/first.cue produced no cases")
+		t.Fatal("testdata produced no cases")
 	}
 	return cases
 }
