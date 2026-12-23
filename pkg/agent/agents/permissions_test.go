@@ -243,8 +243,8 @@ func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	}
 }
 
-// A dropped parallel tool call is a Trim on the step scope. The notice must
-// tell the model how many calls were dropped and that it can re-request them.
+// A dropped parallel tool call is a Trim on the step scope. Each excess call
+// receives its verdict as a FunctionResponse reporting how many were dropped.
 func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
 	pol := trimPolicy(t, 500)
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
@@ -254,14 +254,15 @@ func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
 	}}}
 	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Notice: pol.Notice("step", "maxToolCalls", "", "response requested 3 tool calls, max is 1; kept 1, 2 dropped")}
 	out := trimResponseCalls(resp, v)
-	var note string
-	for _, part := range out.Content.Parts {
-		if part.FunctionCall == nil {
-			note = part.Text
+	for _, part := range out.Content.Parts[1:] {
+		fr := part.FunctionResponse
+		if fr == nil {
+			t.Fatalf("excess call did not get a FunctionResponse: %+v", part)
 		}
-	}
-	if !strings.Contains(note, "kept 1, 2 dropped") {
-		t.Fatalf("notice does not report how many calls were dropped: %q", note)
+		note, _ := fr.Response["error"].(string)
+		if !strings.Contains(note, "kept 1, 2 dropped") {
+			t.Fatalf("notice does not report how many calls were dropped: %q", note)
+		}
 	}
 }
 

@@ -418,8 +418,9 @@ func addCallbacks(cfg *config.Config, agt config.Agent, environMDs map[string]st
 			if trimmed := trimResponseParts(ctx, pol, res); trimmed != nil {
 				res = trimmed
 			}
-			// Drop excess tool calls before the flow runs any of them, so they
-			// neither execute nor land in the session history.
+			// Replace excess tool calls with refusal responses before the flow
+			// runs any of them, so they never execute and each call has a
+			// matching tool response in the session history.
 			if verdict.Kind == policy.Trim {
 				return trimResponseCalls(res, verdict), nil
 			}

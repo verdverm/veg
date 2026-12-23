@@ -157,17 +157,20 @@ func TestTrimResponseCallsKeepsOrderAndAddsNotice(t *testing.T) {
 	if out == resp {
 		t.Fatal("response not copied")
 	}
-	calls := 0
-	hasNotice := false
+	calls, refusals := 0, 0
 	for _, part := range out.Content.Parts {
 		if part.FunctionCall != nil {
 			calls++
-		} else if part.Text != "" && part.Text != "thinking" {
-			hasNotice = true
+		}
+		if part.FunctionResponse != nil {
+			refusals++
+			if part.FunctionResponse.Response["error"] != "kept 1 of 3 tool calls" {
+				t.Fatalf("refusal = %#v", part.FunctionResponse.Response)
+			}
 		}
 	}
-	if calls != 1 || !hasNotice {
-		t.Fatalf("calls=%d notice=%v parts=%#v", calls, hasNotice, out.Content.Parts)
+	if calls != 1 || refusals != 2 {
+		t.Fatalf("calls=%d refusals=%d parts=%#v", calls, refusals, out.Content.Parts)
 	}
 	if len(resp.Content.Parts) != 4 {
 		t.Fatal("original response mutated")

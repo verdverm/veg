@@ -92,28 +92,32 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 }
 
 // trimResponseCalls keeps the first keep tool calls of a model response and
-// replaces the dropped ones with the verdict's notice part. The response is
-// copied, never mutated in place.
+// answers each excess tool call with a refusal FunctionResponse in its place,
+// so every call keeps a matching tool response and the notice travels as a
+// standard tool result rather than a model text part. The response is copied,
+// never mutated in place.
 func trimResponseCalls(resp *model.LLMResponse, verdict policy.Verdict) *model.LLMResponse {
 	keep := verdict.Keep
 	if resp == nil || resp.Content == nil {
 		return resp
 	}
 	out := *resp
-	parts := make([]*genai.Part, 0, len(resp.Content.Parts)+1)
-	seen, dropped := 0, 0
-	for _, part := range resp.Content.Parts {
+	parts := make([]*genai.Part, len(resp.Content.Parts))
+	copy(parts, resp.Content.Parts)
+	refusal := verdictResult(verdict)
+	seen := 0
+	for i, part := range parts {
 		if part != nil && part.FunctionCall != nil {
 			seen++
 			if seen > keep {
-				dropped++
-				continue
+				fc := part.FunctionCall
+				parts[i] = &genai.Part{FunctionResponse: &genai.FunctionResponse{
+					ID:       fc.ID,
+					Name:     fc.Name,
+					Response: refusal,
+				}}
 			}
 		}
-		parts = append(parts, part)
-	}
-	if dropped > 0 && verdict.Notice != "" {
-		parts = append(parts, &genai.Part{Text: verdict.Notice})
 	}
 	content := *resp.Content
 	content.Parts = parts

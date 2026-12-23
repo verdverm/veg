@@ -10,6 +10,7 @@ import (
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/config"
+	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/policy"
 )
 
@@ -164,8 +165,8 @@ func fourParallelCalls() *model.LLMResponse {
 	return &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
 }
 
-// trimResponseCalls must keep the calls it reports and report exactly how many
-// were dropped, without mutating the input response.
+// trimResponseCalls must keep the calls it reports and give each excess call
+// its own refusal FunctionResponse, without mutating the input response.
 func TestTrimResponseCallsKeepsAndReports(t *testing.T) {
 	pol, err := policy.Compile(config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}}}, nil)
 	if err != nil {
@@ -174,28 +175,42 @@ func TestTrimResponseCallsKeepsAndReports(t *testing.T) {
 	resp := fourParallelCalls()
 	verdict := pol.CheckModelResponse(resp, policy.Usage{})
 	out := trimResponseCalls(resp, verdict)
-	countCalls := func(r *model.LLMResponse) int {
-		n := 0
-		for _, p := range r.Content.Parts {
-			if p.FunctionCall != nil {
-				n++
-			}
-		}
-		return n
-	}
-	if got := countCalls(out); got != 2 {
+	if got := countFuncCalls(out); got != 2 {
 		t.Fatalf("kept %d calls, want 2", got)
 	}
-	if got := countCalls(resp); got != 4 {
+	if got := countFuncCalls(resp); got != 4 {
 		t.Fatalf("input response was mutated: %d calls", got)
 	}
-	var notice string
+	refusals := 0
 	for _, part := range out.Content.Parts {
+		if part.FunctionResponse != nil {
+			refusals++
+			if part.FunctionResponse.ID == "" || part.FunctionResponse.Name != "fs_read" {
+				t.Fatalf("refusal missing call identity: %+v", part.FunctionResponse)
+			}
+			if part.FunctionResponse.Response["status"] != consts.StatusLimited {
+				t.Fatalf("refusal result = %#v", part.FunctionResponse.Response)
+			}
+			note, _ := part.FunctionResponse.Response["error"].(string)
+			if !strings.Contains(note, "2 dropped") {
+				t.Fatalf("notice does not report the dropped count: %q", note)
+			}
+		}
 		if part.Text != "" && part.Text != "thinking" {
-			notice = part.Text
+			t.Fatalf("unexpected model text part %q", part.Text)
 		}
 	}
-	if !strings.Contains(notice, "2 dropped") {
-		t.Fatalf("notice does not report the dropped count: %q", notice)
+	if refusals != 2 {
+		t.Fatalf("got %d refusals, want 2", refusals)
 	}
+}
+
+func countFuncCalls(r *model.LLMResponse) int {
+	n := 0
+	for _, p := range r.Content.Parts {
+		if p.FunctionCall != nil {
+			n++
+		}
+	}
+	return n
 }
