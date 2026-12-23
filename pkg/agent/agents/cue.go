@@ -521,6 +521,7 @@ func PrepareDataWithNameAndState(cfg *config.Config, agt config.Agent, agentName
 	}
 	data["config"] = cfg
 	data["agent"] = agt
+	data["policy"] = config.ResolvePolicy(cfg.Policy, agt.Policy)
 
 	agtmd := make(map[string]string)
 	// root agent files, debatable if always needed

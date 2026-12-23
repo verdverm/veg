@@ -17,7 +17,7 @@ defaults: {
 
 agents: [string]~(n,_): agentic.Agent & {
 	@agentic(agent)
-	name:        string | *n
+	name: string | *n
 }
 
 agents: veggie: {
