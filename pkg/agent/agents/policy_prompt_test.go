@@ -18,6 +18,7 @@ func TestPolicyFragmentRendersResolvedPolicy(t *testing.T) {
 	cfg.Policy = config.Policy{
 		Limits: config.Limits{Turn: config.TurnLimits{MaxSteps: intPtr(42)}},
 		Permissions: config.Permissions{
+			"exec": {Features: config.ExecFeatures{AllowPipelines: true}},
 			"fs_*": {Patterns: []config.PermissionPattern{{Pattern: "docs/**", Effect: config.PermissionAllow}}},
 		},
 	}
@@ -37,6 +38,9 @@ func TestPolicyFragmentRendersResolvedPolicy(t *testing.T) {
 	}
 	if !strings.Contains(out, "`docs/**` -\u003e allow") {
 		t.Fatalf("permissions missing:\n%s", out)
+	}
+	if !strings.Contains(out, "allowPipelines=true") || !strings.Contains(out, "allowHeredocs=false") || !strings.Contains(out, "enforceFSPermissions=true") {
+		t.Fatalf("exec features missing:\n%s", out)
 	}
 }
 

@@ -17,6 +17,10 @@ A value of -1 means that limit is disabled.
 ### Permissions
 {{ range $tool, $perm := .policy.Permissions }}
 - {{ $tool }}:{{ range $p := $perm.Patterns }} `{{ $p.Pattern }}` -> {{ $p.Effect }};{{ end }}
+{{- if eq $tool "exec" }}
+  - enforceFSPermissions={{ with $perm.EnforceFS }}{{ . }}{{ else }}true{{ end }} (checks exec-touched paths against fs_write, fs_edit, fs_del rules)
+  - features: allowHeredocs={{ $perm.Features.AllowHeredocs }}, allowCommandSubstitution={{ $perm.Features.AllowCommandSubstitution }}, allowProcessSubstitution={{ $perm.Features.AllowProcessSubstitution }}, allowSubshells={{ $perm.Features.AllowSubshells }}, allowControlFlow={{ $perm.Features.AllowControlFlow }}, allowFunctions={{ $perm.Features.AllowFunctions }}, allowBackground={{ $perm.Features.AllowBackground }}, allowPipelines={{ $perm.Features.AllowPipelines }}, allowAndOr={{ $perm.Features.AllowAndOr }}, allowSequences={{ $perm.Features.AllowSequences }}, allowArithmetic={{ $perm.Features.AllowArithmetic }}, allowRedirections={{ $perm.Features.AllowRedirections }}, allowInputRedirects={{ $perm.Features.AllowInputRedirects }}, allowOutputRedirects={{ $perm.Features.AllowOutputRedirects }}, allowExpansions={{ $perm.Features.AllowExpansions }}, allowEvaluation={{ $perm.Features.AllowEvaluation }}
+{{- end }}
 {{- else }}
 - No tool permission rules configured.
 {{- end }}
