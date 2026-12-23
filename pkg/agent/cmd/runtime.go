@@ -15,7 +15,6 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/ws"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -57,7 +56,10 @@ func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, *
 
 	ar.BackfillAgentic()
 
-	ws.SetupHandlers(r, ar)
+	// TODO(runtime-cleanup): WS handlers and server startup are disabled;
+	// the TUIs call common.SessionChat directly in-process. Delete the ws
+	// wiring when veg server supersedes extension serving.
+	// ws.SetupHandlers(ar)
 	return r, ar, nil
 }
 

@@ -6,7 +6,6 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/ws"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -44,9 +43,11 @@ func Run(args []string, rflags flags.RootPflagpole) error {
 	ar.BackfillAgentic()
 
 	// fmt.Println("BR.Agentics:", len(ar.Agentics))
-	ws.SetupHandlers(r, ar)
-
-	return ar.Run()
+	// TODO(runtime-cleanup): extension/API/WS serving is unused and disabled.
+	// Delete the ws/ar.Run block when veg server supersedes pkg/extension.
+	// ws.SetupHandlers(ar)
+	// return ar.Run()
+	return nil
 }
 
 func AgenticEnricher(R *runtime.Runtime, e *agent.Agentic) error {

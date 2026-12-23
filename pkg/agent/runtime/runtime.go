@@ -202,10 +202,12 @@ func (R *Runtime) init() (err error) {
 		return fmt.Errorf("while init'n services: %w", err)
 	}
 
-	err = R.initServer()
-	if err != nil {
-		return fmt.Errorf("while init'n server: %w", err)
-	}
+	// TODO(runtime-cleanup): API/WS server init is intentionally disabled.
+	// Future veg server composition will mount Echo/WS routes explicitly;
+	// remove initServer once server composition replaces it.
+	// if err := R.initServer(); err != nil {
+	// 	return fmt.Errorf("while init'n server: %w", err)
+	// }
 
 	return nil
 }
@@ -372,8 +374,9 @@ func (r *Runtime) BackfillAgentic() error {
 	// missing.
 	r.fetchModelInfos()
 
-	// TODO, this needs to be per client / session / workspace
-	r.ApiRuntime.Agentic = cfg
+	// TODO(runtime-cleanup): initServer is commented out until veg server owns
+	// route mounting; ApiRuntime is only set by initServer. Remove with it.
+	// r.ApiRuntime.Agentic = cfg
 	r.ResumeQueuedPrompts()
 
 	// fmt.Printf("%#+v\n", pretty.Formatter(cfg))

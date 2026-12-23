@@ -265,7 +265,7 @@ Each slice is independently mergeable, keeps the old TUI working at the UI level
 - Leave `Reload` as a non-watch helper for `gen/cmd/runtime.go:47` and `create.go:196,351` only; document on `Reload` that it is deprecated and must not be used for hot-reload of a live runtime. Do not touch the embedded `sync.Mutex` contract in this PR.
 - Done when: `veg gen` with default flags still runs once; watch flags do not spawn file watchers or hang. Verify manually or with a focused command test that `gen` returns after `genOnce`.
 
-### PR-3 — Handlers drop `pkg/runtime` (independent)
+### PR-3 — Handlers drop `pkg/runtime` (DONE)
 - `handlers/common/chat.go:34`: `SessionChat(ctx context.Context, cr ChatRuntime, p *ChatPayload)` using `ctx` in `EnqueuePrompt`.
 - `handlers/ws/chat.go`, `handlers/ws/index.go`: `SetupHandlers(ar *aruntime.Runtime)` and `makeChatUserMessageHandler()` calling `common.SessionChat(ar.Ctx, ar, &p)`. (If WS handlers are only wired for server use, old callers still compile and pass `ar`.)
 - Mechanical call-site updates: `pkg/agent/cmd/runtime.go:63` → `ws.SetupHandlers(ar)` (or remove from non-server path once verified unused), `pkg/extension/cmd.go:47` (compile-only), `pkg/agent/cmd/tui/views/root.go:986` → `common.SessionChat(m.R.Ctx, m.AR, p)`.
