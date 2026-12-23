@@ -150,29 +150,38 @@ strict-deny regex rules print `deny` while filesystem rules normalized through
 rule.effect` if consistency is wanted) in the early-return branch of
 `authorizeExec`.
 
-### 3.3 `CheckBatch` now enforces per-tool and per-turn call-count limits as batch errors (Medium)
+### 3.3 `CheckBatch` passes stubbed `Usage{}` into `CheckToolLimits`, and handlers return lossy errors (Medium)
 
-Previously `CheckBatch` checked only `MaxBatchSize`. It now delegates to
-`CheckToolLimits(tool, n, Usage{})` (`pkg/agent/policy/limits.go:48-50`), which
-also checks:
+`CheckBatch(tool, n)` delegates to `CheckToolLimits(tool, n, Usage{})`
+(`pkg/agent/policy/limits.go:48-50`). Consolidating onto `CheckToolLimits` is
+intended — one check covering `maxBatchSize`, per-tool `maxToolCalls`, and
+`turn.maxToolCalls` — but `CheckBatch` supplies an empty `Usage{}` instead of
+real usage from its caller:
 
 - `u.Turn.ToolCalls[tool]+1` (= 1 with empty `Usage{}`) against
   `limits.MaxToolCalls` — so `tools.maxToolCalls: 0` (valid under
   `schemas/agentic/policy.cue`, `int & >=-1`) makes `CheckBatch` deny a
   1-item batch with the detail `<tool> call 1 exceeds the 0 per-tool limit
   (0 completed in this turn)`.
-- `u.Turn.Calls+1` (= 1) against `turn.maxToolCalls` — `turn.maxToolCalls: 0`
-  likewise denies via `CheckBatch`.
+- `u.Turn.Calls+1` (= 1) is checked against `turn.maxToolCalls` —
+  `turn.maxToolCalls: 0` likewise falsely denies, and for any cap above 0
+  the check passes regardless of how many calls already ran in the turn.
 
-The seven tool handlers (`pkg/agent/tools/filesys/filesys.go:263,276,326,374,428,460,560`,
-`pkg/agent/tools/exec/exec.go:106`) turn any non-`Allow` `CheckBatch` verdict into
-a bare Go error containing `v.Notice`. So a per-tool call-count misconfiguration
-surfaces as a handler batch failure with the wrong shape (no `status: limited`,
-`limit`, `scope` map) instead of the `BeforeTool` callback's structured refusal.
-It also contradicts `CheckBatch`'s own doc comment (`limits.go:43-46`), which
-claims it checks "the same tool-scope limits" for batch-size defense in depth.
-`CheckBatch` should check `MaxBatchSize` directly (reusing `batchDetail`) and
-leave call-count checks to `CheckToolLimits`.
+Policy should evaluate the `Usage` its caller passes rather than fabricating
+it internally; sourcing `Usage` belongs to the caller in each context.
+This cannot be left to ADK's `BeforeTool` hook alone, because tool handlers
+also run outside ADK (or directly via `tool.Run`), where no callback fires.
+
+Separately, the eight batch handlers
+(`pkg/agent/tools/filesys/filesys.go:263,276,326,374,428,460,560`,
+`pkg/agent/tools/exec/exec.go:106`) reduce a non-`Allow` `Verdict` to
+`fmt.Errorf("%s", v.Notice)`, discarding `Kind`, `Limit`, `Scope`, `Detail`,
+and the other verdict fields and producing a bare error string.
+
+Recommended fix: pass real `Usage` explicitly into `CheckBatch` and
+`CheckToolLimits` (never stubbing `Usage{}` inside policy), and change the
+batch handlers to return the full `Verdict` instead of an `error` so no
+limit or permission information is lost.
 
 ### 3.4 `OutputTokens` trims against the configured token count, not the actual prefix kept (Medium)
 
@@ -302,9 +311,9 @@ In `OutputTokens` (`pkg/agent/policy/limits.go:77-126`):
   aggressive). When both caps trim equally (`count == keptTokens`), `trimApplied`
   is appended in the `else` branch (`:108`) alongside `capApplied`, yielding
   `(maxOutputTokens=N, trim.first=N)` — verified by reading lines 102-110.
-- **Handler batch error carrier**: handlers still convert `v.Notice` to a Go
-  `fmt.Errorf` string, so the two-carrier split (structured map from `BeforeTool`
-  vs bare `error` string from handler) remains.
+- **Handler batch return type**: handlers should return the full `Verdict`
+  rather than converting `v.Notice` into a `fmt.Errorf` string, which drops
+  `Kind`, `Limit`, `Scope`, `Detail`, and other fields (§3.3).
 
 ---
 
@@ -327,8 +336,11 @@ runtime, matching the request recorded in `TASKS.md`. Concerns:
      field assertions.
    - `"checkBatch"` checks `bv.Allowed() == exp.Err` (inverted logic is correct
      for pass/fail: `Allowed()==false` when `Err==true`), then calls
-     `checkStrings(t, exp, bv.Notice, bv.Notice)` and returns, so `Scope`,
-     `Limit`, and `Detail` cannot be asserted for batches.
+     `checkStrings(t, exp, bv.Notice, bv.Notice)` — passing `Notice` as both
+     detail and notice — and returns early, leaving `Scope`, `Limit`, and
+     `Detail` unchecked. It also only covers zero-usage cases matching the
+     current `Usage{}` stub; once `Usage` is passed explicitly, add non-zero
+     `Usage` and `maxToolCalls: 0` cases.
    - `"batchSize"` returns early without checking `Kind` etc. (fine, since it
      returns an `int`, but `expect` fields set on a batchSize case would be
      silently ignored).
@@ -444,7 +456,9 @@ field support, since guidance only covers limit names via `guidanceForLimit` /
    `v.Notice` holds `DenialMessage` (§3.1).
 2. Populate `v.Detail` (and consistent `Rule.Effect`) on `authorizeExec`
    early-return strict denials to eliminate `"in script: ;"` (§3.2, §4.2).
-3. Restore `CheckBatch` to checking only `MaxBatchSize` (§3.3).
+3. Pass real `Usage` explicitly into `CheckBatch` / `CheckToolLimits` instead of
+   stubbing `Usage{}`, and change the batch handlers to return the full
+   `Verdict` instead of `fmt.Errorf(v.Notice)` (§3.3).
 4. Clean up `OutputTokens` to keep the `kept` string returned by its first
    `Truncate` pass (no second truncation, never an empty `Text` on `Trim`),
    delete the `OutputResult` alias, remove or test-use `parallelCallCount`, and
