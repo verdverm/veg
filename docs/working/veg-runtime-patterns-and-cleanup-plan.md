@@ -215,6 +215,8 @@ Each item lists scope/files, dependencies, and done-when criteria.
 - Dependencies: A1 recommended first (one clean boundary change).
 - Done when: `go list -deps ./pkg/agent/runtime/...` contains zero `github.com/verdverm/veg/pkg/runtime` packages.
 
+<!-- side note, hr -> vr (hof->veg that was missed) -->
+
 **A3. Guard the import boundary and fix pre-existing vet failures**
 - In `pkg/runtime/deps_test.go` add a deny-loop check (using `yagu.TransitiveDeps("./pkg/agent/runtime/...")` and `yagu.HasAnyPrefix` with prefixes `github.com/verdverm/veg/pkg/runtime` and `github.com/verdverm/veg/cmd/veg` excluding `cmd/veg/flags`) so the upward edge cannot return. Also assert `pkg/enrich` does not depend on `pkg/runtime` once that package exists.
 - Fix `pkg/runtime/load.go:207` (`%%`) and `load.go:302` (`%d`, `l`).
@@ -383,6 +385,40 @@ Track E service wrappers / Track F flags                                        
 ## 8. Decisions to confirm with owner when those branches are reached (non-blocking for PR-1..PR-8)
 
 1. **Cross-process prompt recovery/resume defaults:** `RecoverPrompts` fails `running` prompts in the shared sqlite DB and `ResumeQueuedPrompts` starts claiming queued prompts (`prompt.go:161-183`, `prompt_queue.go:215-251`). Confirm `veg tui` should start without auto-recover/auto-resume (running only prompts initiated in that TUI process via `NotifyPrompt`), while `veg extension` (and legacy `veg agent` paths as needed) retain recovery/resume.
+
+<!--
+1. we do not care at all about the extension, eventually we will (a) have a `veg server` command (b) update the extension - neither the api or the extension are currently being used
+2. There is something going on wrong here, if a failure happens, we should not start processing the queue afterwards. 
+-->
+
 2. **`veg tui` Dagger/infra policy:** ensure Dagger + registry containers during TUI runtime prep (via `Needs.Infra`) so environ Dagger dial and environment-backed session operations work reliably vs. deferring Dagger connect until first environment action. Impacts C3; either way `environ.Initialize` must become once-per-process and not panic the TUI on startup.
+
+<!-- yes, I generally think the Needs.Infra is something that should fit into the isolated changes that help the bigger tasks -->
+
 3. **`Enrich()` and `gen` decoding:** how to reconcile eager unfiltered `Enrich()` over all features with `gen` enrichment's dependence on `pkg/gen/cmd` flag fields and `R.Value.FillPath` (`pkg/gen/cmd/enrich.go:14-48`). Keep `gen` on `Reload` until `gen` is migrated, or extract pure decode with explicit options into `pkg/enrich`.
+
+<!--
+The only reason we do Reload in gen is because of the watch feature.
+Another piece of possible future work is redoing the config system loading
+(Enrich helps prepare us for that).
+For example, `veg server` ought to be able to hot-reload config,
+which is basically the same as watch.
+
+It is probably best to disable or comment out any watch/reload for the time being,
+to simplify things into new shapes before reconsidering how to bring that back
+properly under the new architecture(s)
+
+-->
+
 4. **Storing decoded `agentconfig.Config` pre-`AR`:** enrichment result struct passed to core constructor vs. config-only field on core `Runtime` (`AgenticConfig`). Both avoid agent runtime state on core; choose one in PR-6.
+
+<!--
+
+do we possibly have this all backwards?
+- shared services across subsystems live on the core runtime
+- each subsystem should have access to the core runtime
+- each subsystem, when the entrypoint through the CLI, may need other subsystem runtimes
+- ./pkg/agent is just a little tangled because of the old TUI
+- the new TUI will need every subsystem eventually, but for now primarily `env` and `agent` (which also needs `env` - two subsystems sharing the same dagger client from the core runtime)
+
+ -->
