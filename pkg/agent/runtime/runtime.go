@@ -82,17 +82,17 @@ type Runtime struct {
 type Handler func(*Runtime, *Client, *Message)
 
 func NewRuntime(
-	hr *vegruntime.Runtime,
+	vr *vegruntime.Runtime,
 ) (*Runtime, error) {
 	ctx := context.Background()
 
 	R := &Runtime{
 		AppName:    "veg",
 		Ctx:        ctx,
-		db:         hr.DB,
-		Envs:       hr.Envs,
-		Agentics:   hr.Agentics,
-		VegRuntime: hr,
+		db:         vr.DB,
+		Envs:       vr.Envs,
+		Agentics:   vr.Agentics,
+		VegRuntime: vr,
 		Models:     make(map[string]model.LLM),
 		Handlers:   make(map[string]Handler),
 		clients:    make(map[*Client]bool),
