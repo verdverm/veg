@@ -37,9 +37,10 @@ type SelectMsg struct {
 // Entry is one configured model with its fetched upstream metadata,
 // resolved when the dialog opens. Info may be nil (not fetched / unknown).
 type Entry struct {
-	Name string
-	ID   string
-	Info *models.ModelInfo
+	Name   string
+	ID     string
+	Info   *models.ModelInfo
+	Hidden bool
 }
 
 type modelsDialogModel struct {
@@ -52,8 +53,14 @@ type modelsDialogModel struct {
 }
 
 func NewModelsDialog(entries []Entry, currModel string) *modelsDialogModel {
+	shown := []Entry{}
+	for _, e := range entries {
+		if !e.Hidden {
+			shown = append(shown, e)
+		}
+	}
 	d := &modelsDialogModel{
-		entries: entries,
+		entries: shown,
 		table: table.New(
 			table.WithFocused(true),
 		),
@@ -78,8 +85,8 @@ func NewModelsDialog(entries []Entry, currModel string) *modelsDialogModel {
 	// "name (id)" is the first column; context/cost details are the next
 	// two. All use per-entry widths so nothing is hand-indented.
 	nameW, ctxW, costW := len("model"), len("context/max-out"), len("in/cache/out $/M")
-	rows := make([]table.Row, 0, len(entries))
-	for _, e := range entries {
+	rows := make([]table.Row, 0, len(shown))
+	for _, e := range shown {
 		name := e.Name
 		if e.ID != "" && e.ID != e.Name {
 			name += " (" + e.ID + ")"
@@ -98,7 +105,7 @@ func NewModelsDialog(entries []Entry, currModel string) *modelsDialogModel {
 	d.table.SetRows(rows)
 
 	// highlight the current model
-	for i, e := range entries {
+	for i, e := range shown {
 		if e.Name == currModel {
 			d.table.SetCursor(i)
 			break

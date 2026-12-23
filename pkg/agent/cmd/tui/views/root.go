@@ -1283,7 +1283,7 @@ func (m *Model) modelEntries() []dialogs.Entry {
 		if upstream, ok := infos[base]; ok {
 			info = upstream[id]
 		}
-		entries = append(entries, dialogs.Entry{Name: name, ID: mc.Id, Info: info})
+		entries = append(entries, dialogs.Entry{Name: name, ID: mc.Id, Info: info, Hidden: mc.Hidden})
 	}
 	return entries
 }

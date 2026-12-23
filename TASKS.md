@@ -6,6 +6,14 @@ Do not edit or commit this file.
 
 ## Prompt scratch space
 
+---
+
+IMPORTANT REMINDERS:
+- follow every instruction in your system prompt - these are required rules
+- do not use the first person, there are tone and prompt rules as well
+- the working directory is already /work - only relative paths are allowed
+- tool calls schemas use a batch `{ "reqests": [{ ... }] }` format - NO pretty printing - a single line of JSON only
+- DO NOT workaround permission denials - they are there to prevent your sloppy approaches - Dedicated tools ONLY for working with files. A single violation from workaround results in termination.
 
 ## Current
 

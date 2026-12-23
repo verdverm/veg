@@ -35,21 +35,25 @@ models: {
 	"nemochonk": {id: "nemochonk"}
 
 	// vendors
-	"qwen": {id: "opencode_go/qwen4-max"}
-	"glm":  {id: "opencode_go/glm-5.3"}
-	"glmf": {id: "opencode_go/glm-5.3-flash"}
-	"kimi": {id: "opencode_go/kimi-k3.1-pro"}
-	"ds4f": {id: "opencode_go/deepseek-v4.1-flash"}
+	"ds4f":  {id: "opencode_go/deepseek-v4.1-flash"}
+	"glm":   {id: "opencode_go/glm-5.3"}
+	"glmf":  {id: "opencode_go/glm-5.3-flash"}
+	"kimi":  {id: "opencode_go/kimi-k3.1-pro"}
+	"kimif": {id: "opencode_go/kimi-k3.2-flash"}
+	"mmax":  {id: "opencode_go/minimax-m4"}
+	"mmaxf": {id: "opencode_go/minimax-m3.1-flash"}
+	"qwen":  {id: "opencode_go/qwen4-max"}
+	"qwenf": {id: "opencode_go/qwen3.8-flash"}
 
 	// legacy names for session stata / metadata
-	"qwen-flash":         {id: "qwen-flash"}
-	"primary":            {id: "primary"}
-	"qwen4-35b":          {id: "qwen4-35b"}
-	"qwen-max":           {id: "opencode_go/qwen4-max"}
-	"glm-5.3":            {id: "opencode_go/glm-5.3"}
-	"glm-5.4":            {id: "opencode_go/glm-5.4"}
-	"glm-5.3-flash":      {id: "opencode_go/glm-5.3-flash"}
-	"kimi-k3.1-pro":      {id: "opencode_go/kimi-k3.1-pro"}
-	"deepseek-4.1-flash": {id: "opencode_go/deepseek-v4.1-flash"}
+	"qwen-flash":         {id: "qwen-flash", hidden: true}
+	"primary":            {id: "primary", hidden: true}
+	"qwen4-35b":          {id: "qwen4-35b", hidden: true}
+	"qwen-max":           {id: "opencode_go/qwen4-max", hidden: true}
+	"glm-5.3":            {id: "opencode_go/glm-5.3", hidden: true}
+	"glm-5.4":            {id: "opencode_go/glm-5.4", hidden: true}
+	"glm-5.3-flash":      {id: "opencode_go/glm-5.3-flash", hidden: true}
+	"kimi-k3.1-pro":      {id: "opencode_go/kimi-k3.1-pro", hidden: true}
+	"deepseek-4.1-flash": {id: "opencode_go/deepseek-v4.1-flash", hidden: true}
 
 }

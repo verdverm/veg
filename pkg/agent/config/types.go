@@ -185,6 +185,7 @@ type Model struct {
 	SessionHeader string            `json:"sessionHeader"`
 	AuthPrefix    string            `json:"authPrefix"`
 	Headers       map[string]string `json:"headers"`
+	Hidden        bool              `json:"hidden"`
 }
 
 type Tool struct {

@@ -56,25 +56,49 @@ policy: agentic.#Policy & {
 	}
 
 	permissions: {
-		fs_rw: {
+		"fs_*": {
 			patterns: [
-				["**", "allow"]
-				[".git/**", "deny"]
+				// project dir
+				["**", "allow"] // relative
+				["/work/**", "allow"] // absolute
 				[".extern/**", "deny"]
+				["extensions/**", "deny"]
+
+				// everything else outside or with an absolute path
+				["/tmp/**", "deny"]
+				// probably need to wory about go path here?
 			]
 		}
+		// fs_rw: {
+		// 	patterns: [
+		// 		// project dir
+		// 		["**", "allow"] // relative
+		// 		["/work/**", "allow"] // absolute
+		// 		[".extern/**", "deny"]
+		// 		["extensions/**", "deny"]
+
+		// 		// everything else outside or with an absolute path
+		// 		["/tmp/**", "deny"]
+		// 		// probably need to wory about go path here?
+		// 	]
+		// }
 		exec: {
 			patterns: [
-				// deny inline Node evaluation used to bypass dedicated tools
-				["^node .* ?(-e|--eval)(=| )", "deny"]
 
 				// deny dedicated tool workarounds commonly used
+				["^sh ", "deny"]
 				["^awk ", "deny"]
 				["^cat ", "deny"]
+				["^nl ", "deny"]
+				["^ln ", "deny"]
 				["^sed ", "deny"]
 				["^perl ", "deny"]
-				["^python3 .* -c [\"']", "deny"]
-				["^node .* (-e|--eval) [\"']", "deny"]
+				["^python ", "deny"]
+				["^python3 ", "deny"]
+				["^node ", "deny"]
+				// deny inline evaluation used to bypass dedicated tools and shell permissions
+				// ["^python3 .* -c [\"']", "deny"]
+				// ["^node .* ?(-e|--eval)(=| )", "deny"]
 
 				// generally allow things
 				[".*", "allow"]
