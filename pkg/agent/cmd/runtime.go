@@ -1,12 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -19,7 +17,6 @@ import (
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/ws"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/env/incept"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
@@ -213,31 +210,6 @@ func commonStart(
 	}
 
 	return R, AR, matches, err
-}
-
-func daggerInceptFlags(rflags flags.RootPflagpole, eflags flags.EnvPflagpole) (bool, error) {
-	return daggerInceptOpts(&incept.InceptOptions{
-		Verbose:     rflags.Verbosity,
-		Progress:    eflags.Renderer,
-		Interactive: eflags.OnFailure,
-		NoExit:      eflags.NoExit,
-		Stdout:      os.Stdout,
-		Stderr:      os.Stderr,
-		Stdin:       os.Stdin,
-	})
-}
-
-func daggerInceptOpts(opts *incept.InceptOptions) (bool, error) {
-	dst := os.Getenv("DAGGER_SESSION_TOKEN")
-	if dst == "" {
-		err := incept.Incept(context.Background(), os.Args, opts)
-		if err != nil {
-			return true, err
-		}
-
-		return true, nil
-	}
-	return false, nil
 }
 
 func extractMeta(a *agent.Agentic) (aname, akind, mname string) {
