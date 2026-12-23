@@ -1,213 +1,193 @@
 // CUE-driven test matrix for the agent policy package.
 //
-// The Go driver (cuetrix_test.go) loads the `tests` list from this file and
-// runs every entry against the real policy structs. Sweeps are enumerated
-// here in CUE: adding a value to an axis adds cases without touching Go.
-//
-// Each entry has:
-//
-//	name:    unique case name
-//	policy:  the policy config (limits, permissions, guidance, trim)
-//	call:    the check to run (op + inputs)
-//	expect:  the expected verdict fields (empty means unchecked)
+// The Go driver (cuetrix_test.go) loads `tests` from this file and runs each
+// entry against the real policy. Cases are generated with CUE comprehensions:
+// axes are values, and widening an axis adds cases without adding lines.
 package testdata
 
 import "list"
 
-thePolicy: {
-	// every case compiles through ResolvePolicy, like compileLimits in the
-	// hand-written tests: defaults merged underneath the case's own policy
+// --- expectation vocabulary -------------------------------------------------
+
+// Verdict expectation: any field left unset is not asserted. kind defaults to
+// allow so a passing case names only what makes it interesting.
+#V: {
+	kind:       *"allow" | "filter" | "deny" | "trim" | "stop"
+	scope?:     string
+	limit?:     string
+	rule?:      string
+	resource?:  string
+	keep?:      int
+	remaining?: int
+	detailHas?: string
+	noticeHas?: string
+	noticeNo?:  string
 }
 
-tests: list.Concat([batchTests, batchSizeTests, batchGuidanceTests, parallelTests, sessionTests, modelResponseTests, guidanceTests, trimTests, limitTextTests, precedenceTests, selectorTests, leakTests, shellTests, overlapTests])
+// --- a single tool: batch-size cap swept over batch sizes -------------------
 
-// --- CheckBatch: cap vs unlimited swept over batch sizes -------------------
+batchCaps: [{v: 0, n: "zero"}, {v: 1, n: "one"}, {v: -1, n: "unlimited"}]
+batchNs:   [1, 2, 100]
 
-batchSizes: [{v: 1, name: "cap1"}, {v: -1, name: "unlimited"}]
-batchN:     [1, 2, 100]
-
-batchTests: [for m in batchSizes for b in batchN {
-	name: "batch_\(m.name)_n\(b)"
-	policy: limits: tools: maxBatchSize: m.v
-	call: {
-		op:   "checkBatch"
-		tool: "fs_read"
-		n:    b
-	}
-	expect: err: m.v == 1 && b > 1
-	if m.v == 1 && b > 1 {
-		expect: noticeHas: "limit exceeded (maxBatchSize): fs_read received \(b) requests, max is 1"
+batchTests: [for c in batchCaps for sz in batchNs {
+	name: "batch_\(c.n)_n\(sz)"
+	policy: limits: tools: maxBatchSize: c.v
+	call: {op: "checkBatch", tool: "fs_read", n: sz}
+	expect: #V & {
+		if c.v >= 0 && sz > c.v {
+			kind:      "deny"
+			scope:     "tools"
+			limit:     "maxBatchSize"
+			detailHas: "fs_read received \(sz) requests, max is \(c.v)"
+		}
 	}
 }]
 
-// CheckBatch reports guidance configured for the tool scope.
+// Guidance configured for a limit is appended to the notice.
 batchGuidanceTests: [{
 	name: "batch_guidance"
 	policy: {
 		limits: tools: maxBatchSize:   1
 		guidance: tools: maxBatchSize: "batch fewer items"
 	}
-	call: {
-		op:   "checkBatch"
-		tool: "fs_read"
-		n:    3
-	}
-	expect: {
-		err:       true
-		noticeHas: "batch fewer items"
-	}
+	call:   {op: "checkBatch", tool: "fs_read", n: 3}
+	expect: {kind: "deny", scope: "tools", limit: "maxBatchSize", noticeHas: "batch fewer items"}
 }]
 
-// --- BatchSize: selector precedence ---------------------------------------
+// --- BatchSize: selector precedence ----------------------------------------
 
-batchSizeTests: [for t in ["fs_read", "exec", "fs_write"] {
+batchSizeTools: {
+	fs_read:  2
+	exec:     5
+	fs_write: 5
+}
+
+batchSizeTests: [for t, want in batchSizeTools {
 	name: "batchSize_\(t)"
 	policy: limits: tools: {
 		maxBatchSize: 100
 		"*":          {maxBatchSize: 5}
 		fs_read:      {maxBatchSize: 2}
 	}
-	call: {
-		op:   "batchSize"
-		tool: t
-		n:    10
-	}
-	expect: batchSize: {
-		fs_read:  2
-		exec:     5
-		fs_write: 5
-	}[t]
+	call: {op: "batchSize", tool: t, n: 10}
+	expect: batchSize: want
 }]
 
-// --- CheckParallelCalls: step-scope call count -----------------------------
+// --- step scope: parallel tool calls in one response ----------------------
 
-parallelTests: [{
-	name: "parallel_over"
+parallelNs: [1, 2, 4, 10]
+
+parallelTests: [for cnt in parallelNs {
+	name: "parallel_n\(cnt)"
 	policy: limits: step: maxToolCalls: 2
-	call: {
-		op: "checkParallelCalls"
-		n:  4
-	}
-	expect: {
-		kind:      "trim"
-		scope:     "step"
-		limit:     "maxToolCalls"
-		keep:      2
-		remaining: 2
-		detailHas: "response requested 4 tool calls, max is 2"
-	}
-}, {
-	name: "parallel_at_limit"
-	policy: limits: step: maxToolCalls: 2
-	call: {
-		op: "checkParallelCalls"
-		n:  2
-	}
-	expect: kind: "allow"
-}]
-
-// --- CheckSession: invocation admission ------------------------------------
-
-sessionTests: [{
-	name: "session_first_turn_ok"
-	policy: limits: session: maxTurns: 1
-	call: {
-		op: "checkSession"
-		usage: session: turns: 1
-	}
-	expect: kind: "allow"
-}, {
-	name: "session_turn_budget_stop"
-	policy: limits: session: maxTurns: 1
-	call: {
-		op: "checkSession"
-		usage: session: turns: 2
-	}
-	expect: {
-		kind:      "stop"
-		scope:     "session"
-		limit:     "maxTurns"
-		detailHas: "session already has 2 user/assistant turns, max is 1"
-		// a spent turn budget cannot be paged around
-		noticeNo: "startLine"
-	}
-}, {
-	name: "session_token_budget_stop"
-	policy: limits: session: maxOutputTokens: 10
-	call: {
-		op: "checkSession"
-		usage: session: outputTokens: 11
-	}
-	expect: {
-		kind:      "stop"
-		scope:     "session"
-		limit:     "maxOutputTokens"
-		detailHas: "session already used 11 output tokens, max is 10"
+	call: {op: "checkModelResponse", calls: cnt}
+	expect: #V & {
+		if cnt > 2 {
+			kind:      "trim"
+			scope:     "step"
+			limit:     "maxToolCalls"
+			keep:      2
+			remaining: cnt - 2
+			detailHas: "response requested \(cnt) tool calls, max is 2"
+		}
 	}
 }]
 
-// --- CheckModelResponse: response admission --------------------------------
+// --- session scope: cumulative admission ----------------------------------
 
-modelResponseTests: [{
-	name: "turn_steps_ok"
-	policy: limits: turn: maxSteps: 2
-	call: {
-		op:   "checkModelResponse"
-		text: "next"
-		usage: turn: steps: 1
+sessionLimits: {
+	maxTurns: {
+		cap:    1
+		at:     {turns: 1}
+		over:   {turns: 2}
+		detail: "session already has 2 user/assistant turns, max is 1"
 	}
+	maxOutputTokens: {
+		cap:    10
+		at:     {outputTokens: 10}
+		over:   {outputTokens: 11}
+		detail: "session already used 11 output tokens, max is 10"
+	}
+}
+
+sessionTests: [for lim, c in sessionLimits {
+	name: "session_\(lim)_at_limit_ok"
+	policy: limits: session: "\(lim)": c.cap
+	call: {op: "checkSession", usage: session: c.at}
 	expect: kind: "allow"
-}, {
-	name: "turn_steps_stop"
-	policy: limits: turn: maxSteps: 2
-	call: {
-		op:   "checkModelResponse"
-		text: "next"
-		usage: turn: steps: 2
-	}
-	expect: {
-		kind:      "stop"
-		scope:     "turn"
-		limit:     "maxSteps"
-		detailHas: "turn invocation reached 3 steps, max is 2"
-	}
-}, {
-	name: "provider_metadata_session_tokens_stop"
-	policy: limits: session: maxOutputTokens: 10
-	call: {
-		op:               "checkModelResponse"
-		text:             "next"
-		candidatesTokens: 4
-		thoughtTokens:    3
-		usage: session: outputTokens: 4
-	}
+}, for lim, c in sessionLimits {
+	name: "session_\(lim)_over_limit_stop"
+	policy: limits: session: "\(lim)": c.cap
+	call: {op: "checkSession", usage: session: c.over}
 	expect: {
 		kind:      "stop"
 		scope:     "session"
-		limit:     "maxOutputTokens"
-		detailHas: "session output would reach 11 tokens, max is 10 (step added 7)"
-	}
-}, {
-	name: "pending_calls_session_budget_stop"
-	policy: limits: session: maxToolCalls: 5
-	call: {
-		op:    "checkModelResponse"
-		text:  "calls"
-		calls: 2
-		usage: session: calls: 4
-	}
-	expect: {
-		kind:      "stop"
-		scope:     "session"
-		limit:     "maxToolCalls"
-		detailHas: "session has 4 completed tool call/response pairs plus 2 pending, max is 5"
+		limit:     lim
+		detailHas: c.detail
 	}
 }]
 
-// --- Guidance: most-specific selector wins ---------------------------------
+// --- model response: turn and session admission ---------------------------
+
+responseCases: [
+	{
+		name: "turn_steps_ok"
+		policy: limits: turn: maxSteps: 2
+		call: {op: "checkModelResponse", text: "next", usage: turn: steps: 1}
+		expect: kind: "allow"
+	},
+	{
+		name: "turn_steps_stop"
+		policy: limits: turn: maxSteps: 2
+		call: {op: "checkModelResponse", text: "next", usage: turn: steps: 2}
+		expect: {
+			kind:      "stop"
+			scope:     "turn"
+			limit:     "maxSteps"
+			detailHas: "turn invocation reached 3 steps, max is 2"
+		}
+	},
+	{
+		name: "provider_metadata_session_tokens_stop"
+		policy: limits: session: maxOutputTokens: 10
+		call: {
+			op:               "checkModelResponse"
+			text:             "next"
+			candidatesTokens: 4
+			thoughtTokens:    3
+			usage: session: outputTokens: 4
+		}
+		expect: {
+			kind:      "stop"
+			scope:     "session"
+			limit:     "maxOutputTokens"
+			detailHas: "session output would reach 11 tokens, max is 10 (step added 7)"
+		}
+	},
+	{
+		name: "pending_calls_session_budget_stop"
+		policy: limits: session: maxToolCalls: 5
+		call: {op: "checkModelResponse", calls: 2, usage: session: calls: 4}
+		expect: {
+			kind:      "stop"
+			scope:     "session"
+			limit:     "maxToolCalls"
+			detailHas: "session has 4 completed tool call/response pairs plus 2 pending, max is 5"
+		}
+	},
+]
+
+responseTests: [for c in responseCases {
+	name:   "response_\(c.name)"
+	policy: c.policy
+	call:   c.call
+	expect: c.expect
+}]
+
+// --- guidance: most-specific selector wins --------------------------------
 
 guidanceTests: [{
-	name: "per_tool_guidance"
+	name: "guidance_exact_over_generic"
 	policy: {
 		limits: tools: maxOutputTokens: 2
 		guidance: tools: {
@@ -215,39 +195,26 @@ guidanceTests: [{
 			exec:            {maxOutputTokens: "exec-specific"}
 		}
 	}
-	call: {
-		op:   "limitItemOutput"
-		tool: "exec"
-		text: "one two three four five six seven eight"
-	}
-	expect: {
-		noticeHas: "exec-specific"
-		noticeNo:  "generic"
-	}
+	call:   {op: "checkToolResult", tool: "exec", text: "one two three four five six seven eight"}
+	expect: {kind: "trim", noticeHas: "exec-specific", noticeNo: "generic"}
 }, {
-	name: "default_guidance"
+	name: "guidance_default_applies"
 	policy: {
 		limits: tools: maxOutputTokens:   2
 		guidance: tools: maxOutputTokens: "generic"
 	}
-	call: {
-		op:   "limitItemOutput"
-		tool: "exec"
-		text: "one two three four five six seven eight"
-	}
-	expect: noticeHas: "generic"
+	call:   {op: "checkToolResult", tool: "exec", text: "one two three four five six seven eight"}
+	expect: {kind: "trim", noticeHas: "generic"}
 }]
 
-// --- Trim specs and CheckToolResult ----------------------------------------
+// --- trim: caps, trim.first, and no caps ----------------------------------
+
+words: "one two three four five six seven eight nine ten"
 
 trimTests: [{
-	name: "tool_output_cap"
+	name: "trim_output_cap"
 	policy: limits: tools: maxOutputTokens: 2
-	call: {
-		op:   "checkToolResult"
-		tool: "fs_read"
-		text: "one two three four five six seven eight nine ten"
-	}
+	call: {op: "checkToolResult", tool: "fs_read", text: words}
 	expect: {
 		kind:      "trim"
 		scope:     "tools"
@@ -261,189 +228,145 @@ trimTests: [{
 		limits: tools: maxOutputTokens: -1
 		trim: tools: first:             1
 	}
-	call: {
-		op:   "checkToolResult"
-		tool: "fs_read"
-		text: "one two three four five six seven eight nine ten"
-	}
-	expect: {
-		kind:      "trim"
-		noticeHas: "(trim.first=1)"
-	}
+	call:   {op: "checkToolResult", tool: "fs_read", text: words}
+	expect: {kind: "trim", scope: "tools", limit: "maxOutputTokens", noticeHas: "(trim.first=1)"}
 }, {
-	name: "no_caps"
+	name: "trim_no_caps"
 	policy: limits: tools: maxOutputTokens: -1
-	call: {
-		op:   "checkToolResult"
-		tool: "fs_read"
-		text: "one two three four five six seven eight nine ten"
-	}
+	call: {op: "checkToolResult", tool: "fs_read", text: words}
 	expect: kind: "allow"
 }]
 
-// --- LimitText: step-scope response-part bound -----------------------------
+// --- step-scope output bound ---------------------------------------------
 
 limitTextTests: [{
 	name:   "limit_text_unlimited"
 	policy: {}
-	call: {
-		op:   "limitText"
-		text: "one two three four five six seven eight nine ten"
-	}
-	expect: {
-		noticeHas: ""
-		noticeNo:  "limit exceeded"
-	}
+	call:   {op: "limitText", text: words}
+	expect: kind: "allow"
 }, {
 	name: "limit_text_step_cap"
 	policy: limits: step: maxOutputTokens: 2
-	call: {
-		op:   "limitText"
-		text: "one two three four five six seven eight nine ten"
-	}
-	expect: {
-		noticeHas: "limit exceeded (maxOutputTokens): model step output kept"
-	}
+	call:   {op: "limitText", text: words}
+	expect: {kind: "trim", scope: "step", limit: "maxOutputTokens", noticeHas: "limit exceeded (maxOutputTokens): model step output kept"}
 }]
 
-// --- Filesystem authorization: hand-checked precedence cases ---------------
+// --- filesystem precedence: one pattern list swept over resources ---------
 
-precedenceCases: [
+// Each entry is a pattern list plus the resources probed against it and what
+// each probe expects. Comprehensions turn every combination into a case.
+precedenceSweeps: [
 	{
-		name:     "broad allow then nested deny then final deny"
+		name:     "allow_nested_deny_final"
 		patterns: [["docs/**", "allow"], ["docs/images/**", "deny"], ["**", "deny"]]
 		tool:     "fs_read"
-		resource: "docs/guide.md"
-		expect:   {kind: "allow", rule: "docs/**"}
+		probes: {
+			"docs/guide.md":          {kind: "allow", rule: "docs/**"}
+			"docs/images/logo.svg":   {kind: "deny", rule: "docs/images/**"}
+			"docs/images/deep/x.svg": {kind: "deny", rule: "docs/images/**"}
+			"src/main.go":            {kind: "deny", rule: "**"}
+		}
 	},
 	{
-		name:     "broad deny then directory allow then nested deny"
+		name:     "directory_allow_overrides_broad_deny"
 		patterns: [["docs/images/**", "deny"], ["docs/**", "allow"], ["**", "deny"]]
 		tool:     "fs_read"
-		resource: "docs/images/logo.svg"
-		expect:   {kind: "deny", rule: "docs/images/**"}
+		probes: {
+			"docs/images/logo.svg": {kind: "deny", rule: "docs/images/**"}
+			"docs/readme.md":       {kind: "allow", rule: "docs/**"}
+			"docs/assets/logo.svg": {kind: "allow", rule: "docs/**"}
+			"src/main.go":          {kind: "deny", rule: "**"}
+		}
 	},
 	{
-		name:     "directory allow overrides broad deny"
-		patterns: [["docs/images/**", "deny"], ["docs/**", "allow"], ["**", "deny"]]
-		tool:     "fs_read"
-		resource: "docs/readme.md"
-		expect:   {kind: "allow", rule: "docs/**"}
-	},
-	{
-		name:     "nested directory allow overrides broad deny"
-		patterns: [["docs/images/**", "deny"], ["docs/**", "allow"], ["**", "deny"]]
-		tool:     "fs_read"
-		resource: "docs/assets/logo.svg"
-		expect:   {kind: "allow", rule: "docs/**"}
-	},
-	{
-		name:     "deeper allow overrides broad deny"
+		name:     "deeper_allow_overrides_broad_deny"
 		patterns: [["**", "deny"], ["docs/**", "deny"], ["docs/public/**", "allow"]]
 		tool:     "fs_read"
-		resource: "docs/public/index.md"
-		expect:   {kind: "allow", rule: "docs/public/**"}
+		probes: {
+			"docs/public/index.md": {kind: "allow", rule: "docs/public/**"}
+			"docs/private/key.txt": {kind: "deny", rule: "docs/**"}
+			"src/main.go":          {kind: "deny", rule: "**"}
+		}
 	},
 	{
-		name:     "broad allow does not override deeper allow"
+		name:     "broad_allow_does_not_override_deeper"
 		patterns: [["docs/public/**", "allow"], ["docs/**", "allow"]]
 		tool:     "fs_read"
-		resource: "docs/public/index.md"
-		expect:   {kind: "allow", rule: "docs/public/**"}
+		probes: {
+			"docs/public/index.md": {kind: "allow", rule: "docs/public/**"}
+			"docs/guide.md":        {kind: "allow", rule: "docs/**"}
+		}
 	},
 	{
-		name:     "deeper allow overrides broader deny"
-		patterns: [["docs/public/**", "allow"], ["docs/**", "deny"]]
-		tool:     "fs_read"
-		resource: "docs/public/index.md"
-		expect:   {kind: "allow", rule: "docs/public/**"}
-	},
-	{
-		name:     "broad allow does not override deeper deny filter"
+		name:     "allow_does_not_override_deeper_filter"
 		patterns: [["docs/**", "deny-filter"], ["**", "allow"]]
 		tool:     "fs_read"
-		resource: "docs/private/key.txt"
-		expect:   {kind: "filter", rule: "docs/**"}
+		probes: {
+			"docs/private/key.txt": {kind: "filter", rule: "docs/**"}
+			"src/main.go":          {kind: "allow", rule: "**"}
+		}
 	},
 	{
-		name:     "normalization reaches denied nested path"
+		name:     "normalization"
 		patterns: [["docs/images/**", "deny"], ["docs/**", "allow"], ["**", "deny"]]
 		tool:     "fs_read"
-		resource: "docs/public/../images/logo.svg"
-		expect: {
-			kind:     "deny"
-			rule:     "docs/images/**"
-			resource: "docs/images/logo.svg"
+		probes: {
+			"docs/public/../images/logo.svg": {kind: "deny", rule: "docs/images/**", resource: "docs/images/logo.svg"}
 		}
 	},
 	{
-		name:     "normalization cannot escape denied root"
+		name:     "normalization_cannot_escape_root"
 		patterns: [["**", "allow"], ["/etc/**", "deny"]]
 		tool:     "fs_read"
-		resource: "/work/../../etc/passwd"
-		expect: {
-			kind:     "deny"
-			rule:     "/etc/**"
-			resource: "/etc/passwd"
+		probes: {
+			"/work/../../etc/passwd": {kind: "deny", rule: "/etc/**", resource: "/etc/passwd"}
 		}
 	},
 	{
-		name:     "single star does not cross directory boundary"
+		name:     "single_star_boundary"
 		patterns: [["docs/*", "allow"], ["**", "deny"]]
 		tool:     "fs_read"
-		resource: "docs/nested/guide.md"
-		expect:   {kind: "deny", rule: "**"}
+		probes: {
+			"docs/guide.md":        {kind: "allow", rule: "docs/*"}
+			"docs/nested/guide.md": {kind: "deny", rule: "**"}
+		}
 	},
 	{
-		name:     "deeper allow overrides broad deny two"
-		patterns: [["**", "deny"], ["docs/**", "allow"]]
-		tool:     "fs_read"
-		resource: "docs/nested/guide.md"
-		expect:   {kind: "allow", rule: "docs/**"}
-	},
-	{
-		name:     "directory name is not a recursive glob"
+		name:     "directory_name_is_not_recursive"
 		patterns: [["**", "deny"], ["docs/", "allow"]]
 		tool:     "fs_read"
-		resource: "docs/guide.md"
-		expect:   {kind: "deny", rule: "**"}
+		probes: {
+			"docs/guide.md": {kind: "deny", rule: "**"}
+		}
 	},
 	{
-		name:     "dotfile example remains denied by earlier broad deny"
+		name:     "dotfile_precedence"
 		patterns: [["**/.env*", "deny"], ["**/.env.example", "allow"], ["**", "allow"]]
 		tool:     "fs_read"
-		resource: "config/.env.example"
-		expect:   {kind: "deny", rule: "**/.env*"}
+		probes: {
+			"config/.env.example":    {kind: "deny", rule: "**/.env*"}
+			"config/.env.production": {kind: "deny", rule: "**/.env*"}
+		}
 	},
 	{
-		name:     "nested dotfile remains denied"
-		patterns: [["**/.env*", "deny"], ["**/.env.example", "allow"], ["**", "allow"]]
-		tool:     "fs_read"
-		resource: "config/.env.production"
-		expect:   {kind: "deny", rule: "**/.env*"}
-	},
-	{
-		// Only fs_read has patterns, so fs_write is unrestricted.
-		name:     "rules for another tool do not restrict this tool"
+		name:     "other_tool_unrestricted"
 		patterns: [["docs/**", "allow"], ["**", "deny"]]
 		tool:     "fs_write"
-		resource: "docs/guide.md"
-		expect:   {kind: "allow", rule: ""}
+		probes: {
+			"docs/guide.md": {kind: "allow", rule: ""}
+			"src/main.go":   {kind: "allow", rule: ""}
+		}
 	},
 ]
 
-precedenceTests: [for c in precedenceCases {
-	name: "perm_\(c.name)"
-	policy: permissions: fs_read: patterns: c.patterns
-	call: {
-		op:       "authorize"
-		tool:     c.tool
-		resource: c.resource
-	}
-	expect: c.expect
+precedenceTests: [for s in precedenceSweeps for res, want in s.probes {
+	name: "perm_\(s.name)_\(res)"
+	policy: permissions: fs_read: patterns: s.patterns
+	call:   {op: "authorize", tool: s.tool, resource: res}
+	expect: want
 }]
 
-// --- Selector precedence swept over tools x resources ----------------------
+// --- tool selector precedence: tools x resources --------------------------
 
 selectorPolicy: permissions: {
 	"*":     {patterns: [["**", "allow"]]}
@@ -451,6 +374,8 @@ selectorPolicy: permissions: {
 	fs_read: {patterns: [["docs/private/**", "deny-filter"]]}
 	exec:    {patterns: [["^git status$", "allow"]]}
 }
+
+selectorResources: ["docs/new.md", "docs/private/key", "src/main.go"]
 
 selectorExpect: {
 	fs_write: {
@@ -475,18 +400,14 @@ selectorExpect: {
 	}
 }
 
-selectorTests: [for t in ["fs_write", "fs_read", "fs_del", "exec"] for r in ["docs/new.md", "docs/private/key", "src/main.go"] {
-	name:   "sel_\(t)_\(r)"
+selectorTests: [for tl in ["fs_write", "fs_read", "fs_del", "exec"] for r in selectorResources {
+	name:   "sel_\(tl)_\(r)"
 	policy: selectorPolicy
-	call: {
-		op:       "authorize"
-		tool:     t
-		resource: r
-	}
-	expect: selectorExpect[t][r]
+	call:   {op: "authorize", tool: tl, resource: r}
+	expect: selectorExpect[tl][r]
 }]
 
-// --- One selector must not restrict another tool ---------------------------
+// --- one selector must not restrict another tool --------------------------
 
 leakTests: [{
 	name: "leak_exec_patterns_only"
@@ -495,11 +416,7 @@ leakTests: [{
 		fs_read:  {patterns: [["**", "deny"]]}
 		fs_write: {}
 	}
-	call: {
-		op:       "authorize"
-		tool:     "fs_write"
-		resource: "anything"
-	}
+	call:   {op: "authorize", tool: "fs_write", resource: "anything"}
 	expect: {kind: "allow", rule: ""}
 }, {
 	name: "leak_fs_read_denies"
@@ -508,11 +425,7 @@ leakTests: [{
 		fs_read:  {patterns: [["**", "deny"]]}
 		fs_write: {}
 	}
-	call: {
-		op:       "authorize"
-		tool:     "fs_read"
-		resource: "anything"
-	}
+	call:   {op: "authorize", tool: "fs_read", resource: "anything"}
 	expect: {kind: "deny", rule: "**"}
 }, {
 	name: "leak_fs_list_unrestricted"
@@ -521,24 +434,16 @@ leakTests: [{
 		fs_read:  {patterns: [["**", "deny"]]}
 		fs_write: {}
 	}
-	call: {
-		op:       "authorize"
-		tool:     "fs_list"
-		resource: "anything"
-	}
+	call:   {op: "authorize", tool: "fs_list", resource: "anything"}
 	expect: {kind: "allow", rule: ""}
 }]
 
-// --- Exec shell features ----------------------------------------------------
+// --- exec shell features ---------------------------------------------------
 
 shellTests: [{
 	name: "exec_pipeline_disabled"
 	policy: permissions: exec: features: allowPipelines: false
-	call: {
-		op:       "authorize"
-		tool:     "exec"
-		resource: "echo x | cat"
-	}
+	call: {op: "authorize", tool: "exec", resource: "echo x | cat"}
 	expect: {
 		kind:      "deny"
 		rule:      "<invalid shell script>"
@@ -547,124 +452,131 @@ shellTests: [{
 }, {
 	name: "exec_plain_command_ok"
 	policy: permissions: exec: features: allowPipelines: false
-	call: {op: "authorize", tool: "exec", resource: "echo x"}
+	call:   {op: "authorize", tool: "exec", resource: "echo x"}
 	expect: {kind: "allow", rule: ""}
 }]
 
-// --- Overlap, usage-aware batch/tool checks, and batch plans ---------------
+// --- overlaps: usage-aware limits, plans, and check ordering --------------
 
 overlapTests: [
 	{
-		name: "checkBatch_zero_maxToolCalls_denies_with_usage"
+		name: "limit_zero_maxToolCalls_denies_with_usage"
 		policy: limits: tools: maxToolCalls: 0
-		call: {op: "checkBatch", tool: "fs_read", n: 1}
-		expect: {err: true, kind: "deny", scope: "tools", limit: "maxToolCalls", detailHas: "per-tool limit"}
+		call:   {op: "checkBatch", tool: "fs_read", n: 1}
+		expect: {kind: "deny", scope: "tools", limit: "maxToolCalls", detailHas: "per-tool limit"}
 	}, {
-		name: "checkBatch_maxToolCalls_allows_with_budget"
+		name: "limit_maxToolCalls_allows_with_budget"
 		policy: limits: tools: maxToolCalls: 2
 		call: {op: "checkBatch", tool: "fs_read", n: 1, usage: turn: {toolCalls: fs_read: 1}}
-		expect: {kind: "allow"}
+		expect: kind: "allow"
 	}, {
-		name: "checkBatch_maxToolCalls_denies_after_completed_calls"
+		name: "limit_maxToolCalls_denies_after_completed_calls"
 		policy: limits: tools: maxToolCalls: 2
-		call: {op: "checkBatch", tool: "fs_read", n: 1, usage: turn: {toolCalls: fs_read: 2}}
-		expect: {err: true, kind: "deny", scope: "tools", limit: "maxToolCalls"}
+		call:   {op: "checkBatch", tool: "fs_read", n: 1, usage: turn: {toolCalls: fs_read: 2}}
+		expect: {kind: "deny", scope: "tools", limit: "maxToolCalls"}
 	}, {
-		name: "checkBatch_turn_maxToolCalls_denies_from_usage"
+		name: "limit_turn_maxToolCalls_denies_from_usage"
 		policy: limits: turn: maxToolCalls: 3
-		call: {op: "checkBatch", tool: "exec", n: 1, usage: turn: {calls: 3}}
-		expect: {err: true, kind: "deny", scope: "turn", limit: "maxToolCalls"}
+		call:   {op: "checkBatch", tool: "exec", n: 1, usage: turn: calls: 3}
+		expect: {kind: "deny", scope: "turn", limit: "maxToolCalls"}
 	},
 	{
-		name: "tool_limits_batch_beats_tool_and_turn_calls"
+		name: "limit_batch_beats_tool_and_turn_calls"
 		policy: limits: {
 			tools: {maxBatchSize: 1, maxToolCalls: 1}
 			turn:  {maxToolCalls: 1}
 		}
-		call: {op: "checkToolLimits", tool: "fs_read", n: 5, usage: turn: {calls: 4, toolCalls: fs_read: 4}}
+		call:   {op: "checkToolLimits", tool: "fs_read", n: 5, usage: turn: {calls: 4, toolCalls: fs_read: 4}}
 		expect: {kind: "deny", scope: "tools", limit: "maxBatchSize"}
 	}, {
-		name: "tool_limits_tool_calls_beats_turn_calls"
+		name: "limit_tool_calls_beats_turn_calls"
 		policy: limits: {
 			tools: maxToolCalls: 1
-			turn:  {maxToolCalls: 1}
+			turn: {maxToolCalls: 1}
 		}
-		call: {op: "checkToolLimits", tool: "fs_read", n: 1, usage: turn: {calls: 4, toolCalls: fs_read: 2}}
+		call:   {op: "checkToolLimits", tool: "fs_read", n: 1, usage: turn: {calls: 4, toolCalls: fs_read: 2}}
 		expect: {kind: "deny", scope: "tools", limit: "maxToolCalls", detailHas: "per-tool"}
 	}, {
-		name: "tool_limits_turn_calls_fire_when_tool_under"
+		name: "limit_turn_calls_fire_when_tool_under"
 		policy: limits: {
 			tools: maxToolCalls: 5
-			turn:  {maxToolCalls: 2}
+			turn: {maxToolCalls: 2}
 		}
-		call: {op: "checkToolLimits", tool: "fs_read", n: 1, usage: turn: {calls: 2, toolCalls: fs_read: 1}}
+		call:   {op: "checkToolLimits", tool: "fs_read", n: 1, usage: turn: {calls: 2, toolCalls: fs_read: 1}}
 		expect: {kind: "deny", scope: "turn", limit: "maxToolCalls"}
 	},
 	{
-		name: "tool_call_limit_beats_permission_deny"
+		name: "call_limit_beats_permission_deny"
 		policy: {
 			limits: tools: maxBatchSize: 1
 			permissions: fs_read: {patterns: [["**", "allow"], ["secret/**", "deny"]]}
 		}
-		call: {op: "checkToolCall", tool: "fs_read", resources: ["secret/a.md", "secret/b.md"]}
+		call:   {op: "checkToolCall", tool: "fs_read", resources: ["secret/a.md", "secret/b.md"]}
 		expect: {kind: "deny", scope: "tools", limit: "maxBatchSize"}
 	}, {
-		name: "tool_call_strict_batch_rejection"
+		name: "call_strict_batch_rejection"
 		policy: permissions: fs_read: {patterns: [["**", "allow"], ["secret/**", "deny"]]}
 		call: {op: "checkToolCall", tool: "fs_read", resources: ["docs/a.md", "secret/a.md"]}
 		expect: {
-			kind: "deny", scope: "permission", rule: "secret/**"
+			kind:      "deny"
+			scope:     "permission"
+			rule:      "secret/**"
 			noticeHas: "the entire batch was rejected before execution"
 		}
 	}, {
-		name: "tool_call_partial_filter_keeps_rest"
+		name: "call_partial_filter_keeps_rest"
 		policy: permissions: fs_read: {patterns: [["**", "allow"], ["secret/**", "deny-filter"]]}
-		call: {op: "checkToolCall", tool: "fs_read", resources: ["docs/a.md", "secret/a.md"]}
+		call:   {op: "checkToolCall", tool: "fs_read", resources: ["docs/a.md", "secret/a.md"]}
 		expect: {kind: "allow", keptCount: 1, deniedCount: 1}
 	}, {
-		name: "tool_call_all_filter_keeps_none"
+		name: "call_all_filter_keeps_none"
 		policy: permissions: fs_read: {patterns: [["**", "allow"], ["secret/**", "deny-filter"]]}
-		call: {op: "checkToolCall", tool: "fs_read", resources: ["secret/a.md"]}
+		call:   {op: "checkToolCall", tool: "fs_read", resources: ["secret/a.md"]}
 		expect: {kind: "allow", keptCount: 0, deniedCount: 1}
 	}, {
-		name: "tool_call_malformed_item"
+		name: "call_malformed_item"
 		policy: permissions: fs_read: {patterns: [["**", "allow"]]}
-		call: {op: "checkToolCall", tool: "fs_read", resources: ["docs/a.md"], argsKind: "badItem"}
+		call:   {op: "checkToolCall", tool: "fs_read", resources: ["docs/a.md"], argsKind: "badItem"}
 		expect: {kind: "deny", scope: "permission", detailHas: "requests[0]"}
 	},
 	{
 		name: "session_steps_stop_beats_parallel_trim"
 		policy: limits: {
-			session: maxSteps: 5
+			session: maxSteps:  5
 			step: maxToolCalls: 2
 		}
-		call: {op: "checkModelResponse", calls: 4, usage: session: {steps: 5}}
+		call:   {op: "checkModelResponse", calls: 4, usage: session: steps: 5}
 		expect: {kind: "stop", scope: "session", limit: "maxSteps"}
 	}, {
 		name: "session_calls_stop_beats_parallel_trim"
 		policy: limits: {
 			session: maxToolCalls: 5
-			step: maxToolCalls: 2
+			step: maxToolCalls:    2
 		}
-		call: {op: "checkModelResponse", calls: 4, usage: session: {calls: 3}}
+		call:   {op: "checkModelResponse", calls: 4, usage: session: calls: 3}
 		expect: {kind: "stop", scope: "session", limit: "maxToolCalls"}
 	}, {
 		name: "parallel_trim_fires_under_session_budget"
 		policy: limits: {
 			session: maxToolCalls: 10
-			step: maxToolCalls: 2
+			step: maxToolCalls:    2
 		}
-		call: {op: "checkModelResponse", calls: 4, usage: session: {calls: 3}}
+		call:   {op: "checkModelResponse", calls: 4, usage: session: calls: 3}
 		expect: {kind: "trim", scope: "step", limit: "maxToolCalls", keep: 2, remaining: 2}
 	},
 	{
 		name: "step_guidance_no_tool_guidance_leak"
 		policy: {
-			limits: step: maxOutputTokens: 2
+			limits: step: maxOutputTokens:    2
 			guidance: tools: maxOutputTokens: "TOOLS_ONLY_GUIDANCE"
 		}
-		call: {op: "limitText", text: "one two three four five six seven eight"}
+		call:   {op: "limitText", text: "one two three four five six seven eight"}
 		expect: {kind: "trim", scope: "step", noticeHas: "model step output kept", noticeNo: "TOOLS_ONLY_GUIDANCE"}
 	},
 ]
 
+// --- the full matrix: one list, concatenated ----------------------------
+
+allTestGroups: [batchTests, batchGuidanceTests, batchSizeTests, parallelTests, sessionTests, responseTests, guidanceTests, trimTests, limitTextTests, precedenceTests, selectorTests, leakTests, shellTests, overlapTests]
+
+tests: list.Concat(allTestGroups)

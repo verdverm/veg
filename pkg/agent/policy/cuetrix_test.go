@@ -15,37 +15,38 @@ import (
 	"github.com/verdverm/veg/pkg/agent/config"
 )
 
-// cuetrix is the CUE-driven matrix driver: the case list lives in
-// testdata/first.cue and is enumerated there, so adding a CUE value to a sweep
-// adds cases without touching this file. The loader is used directly, without
-// the veg runtime.
+// The cuetrix driver runs the CUE-generated matrix in testdata/first.cue.
+// Cases are written there as data (axes + comprehensions); this file only maps
+// each case's op onto a policy method and compares the returned verdict.
 
-// testCase is one CUE test entry, decoded into the real policy config plus
-// extra fields describing the check to run and what to expect.
-type testCall struct {
+// caseIn is one decoded entry from the CUE `tests` list.
+type caseIn struct {
+	Name   string        `json:"name"`
+	Policy config.Policy `json:"policy"`
+	Call   caseCall      `json:"call"`
+	Expect caseExpect    `json:"expect"`
+}
+
+type caseCall struct {
 	Op        string    `json:"op"`
-	Tool      string    `json:"tool,omitempty"`
-	Resource  string    `json:"resource,omitempty"`
+	Tool      string    `json:"tool"`
+	Resource  string    `json:"resource"`
 	Resources []string  `json:"resources"`
-	ArgsKind  string    `json:"argsKind,omitempty"`
-	Text      string    `json:"text,omitempty"`
+	ArgsKind  string    `json:"argsKind"`
+	Text      string    `json:"text"`
 	N         int       `json:"n"`
 	Calls     int       `json:"calls"`
 	Cand      int       `json:"candidatesTokens"`
 	Thought   int       `json:"thoughtTokens"`
-	Usage     testUsage `json:"usage"`
+	Usage     caseUsage `json:"usage"`
 }
 
-type testUsage struct {
-	Session testScopeUsage `json:"session"`
-	Turn    testScopeUsage `json:"turn"`
+type caseUsage struct {
+	Session caseScope `json:"session"`
+	Turn    caseScope `json:"turn"`
 }
 
-func (u testUsage) usage() Usage {
-	return Usage{Session: u.Session.usage(), Turn: u.Turn.usage()}
-}
-
-type testScopeUsage struct {
+type caseScope struct {
 	Turns        int            `json:"turns"`
 	Steps        int            `json:"steps"`
 	Calls        int            `json:"calls"`
@@ -53,56 +54,41 @@ type testScopeUsage struct {
 	ToolCalls    map[string]int `json:"toolCalls"`
 }
 
-func (u testScopeUsage) usage() ScopeUsage {
-	tc := make(map[string]int, len(u.ToolCalls))
-	for k, v := range u.ToolCalls {
-		tc[k] = v
-	}
-	return ScopeUsage{
-		Turns:        u.Turns,
-		Steps:        u.Steps,
-		Calls:        u.Calls,
-		OutputTokens: u.OutputTokens,
-		ToolCalls:    tc,
-	}
-}
-
-// expectations: empty strings and false mean "not asserted". rule is a
-// pointer: omit it to leave Rule.Pattern unchecked, or set rule: "" to assert
-// no configured rule matched.
-type testExpect struct {
-	Kind        string  `json:"kind,omitempty"`
-	Scope       string  `json:"scope,omitempty"`
-	Limit       string  `json:"limit,omitempty"`
-	Rule        *string `json:"rule,omitempty"`
-	Resource    string  `json:"resource,omitempty"`
+// caseExpect is a verdict expectation. Just like the CUE #V definition, an
+// unset field is not asserted; Rule is a pointer so "" can assert "no pattern".
+type caseExpect struct {
+	Kind        string  `json:"kind"`
+	Scope       string  `json:"scope"`
+	Limit       string  `json:"limit"`
+	Rule        *string `json:"rule"`
+	Resource    string  `json:"resource"`
 	BatchSize   *int    `json:"batchSize"`
-	Err         bool    `json:"err"`
-	DetailHas   string  `json:"detailHas,omitempty"`
-	NoticeHas   string  `json:"noticeHas,omitempty"`
-	NoticeNo    string  `json:"noticeNo,omitempty"`
 	Keep        *int    `json:"keep"`
 	Remaining   *int    `json:"remaining"`
 	KeptCount   *int    `json:"keptCount"`
 	DeniedCount *int    `json:"deniedCount"`
+	DetailHas   string  `json:"detailHas"`
+	NoticeHas   string  `json:"noticeHas"`
+	NoticeNo    string  `json:"noticeNo"`
 }
 
-type testCase struct {
-	Name   string        `json:"name"`
-	Policy config.Policy `json:"policy"`
-	Call   testCall      `json:"call"`
-	Expect testExpect    `json:"expect"`
+func (s caseScope) usage() ScopeUsage {
+	calls := make(map[string]int, len(s.ToolCalls))
+	for name, n := range s.ToolCalls {
+		calls[name] = n
+	}
+	return ScopeUsage{Turns: s.Turns, Steps: s.Steps, Calls: s.Calls, OutputTokens: s.OutputTokens, ToolCalls: calls}
 }
 
-// loadCueMatrix decodes the `tests` list straight from the CUE source.
-func loadCueMatrix(t *testing.T) []testCase {
+func (u caseUsage) usage() Usage {
+	return Usage{Session: u.Session.usage(), Turn: u.Turn.usage()}
+}
+
+// loadCases evaluates testdata/first.cue and decodes its `tests` list.
+func loadCases(t *testing.T) []caseIn {
 	t.Helper()
 	ctx := cuecontext.New()
-	bis := load.Instances([]string{"testdata/first.cue"}, &load.Config{})
-	if len(bis) != 1 {
-		t.Fatalf("expected one build instance, got %d", len(bis))
-	}
-	bi := bis[0]
+	bi := load.Instances([]string{"testdata/first.cue"}, nil)[0]
 	if bi.Err != nil {
 		t.Fatalf("loading testdata/first.cue: %v", bi.Err)
 	}
@@ -112,113 +98,114 @@ func loadCueMatrix(t *testing.T) []testCase {
 	}
 	tests := val.LookupPath(cue.ParsePath("tests"))
 	if tests.Err() != nil {
-		t.Fatalf("no tests list in testdata/first.cue: %v", tests.Err())
+		t.Fatalf("no tests list: %v", tests.Err())
 	}
-	cases := []testCase{}
+	cases := []caseIn{}
 	if err := tests.Decode(&cases); err != nil {
-		t.Fatalf("decoding test cases: %v", err)
+		t.Fatalf("decoding cases: %v", err)
 	}
 	if len(cases) == 0 {
-		t.Fatal("no test cases decoded from testdata/first.cue")
+		t.Fatal("testdata/first.cue produced no cases")
 	}
 	return cases
 }
 
-// compileCase compiles the case's policy with defaults merged underneath, like
-// compileLimits and compilePerms do for the hand-written tests.
-func compileCase(t *testing.T, c config.Policy) *Policy {
-	t.Helper()
-	p, err := Compile(config.ResolvePolicy(config.Policy{}, &c), localTokens(t))
-	if err != nil {
-		t.Fatalf("compiling policy: %v", err)
-	}
-	return p
-}
-
 func TestCuetrixMatrix(t *testing.T) {
-	cases := loadCueMatrix(t)
+	cases := loadCases(t)
 	seen := map[string]bool{}
 	for _, tc := range cases {
 		if seen[tc.Name] {
 			t.Fatalf("duplicate case name %q", tc.Name)
 		}
 		seen[tc.Name] = true
-		t.Run(tc.Name, func(t *testing.T) {
-			runCase(t, tc)
-		})
+		t.Run(tc.Name, func(t *testing.T) { runCase(t, tc) })
 	}
 }
 
-func runCase(t *testing.T, tc testCase) {
-	p := compileCase(t, tc.Policy)
-	ctx := context.Background()
-	call, exp := tc.Call, tc.Expect
-	u := call.Usage.usage()
-
-	var v Verdict
-	switch call.Op {
-	case "authorize":
-		v = p.Authorize(call.Tool, call.Resource)
-	case "checkBatch":
-		v = p.CheckBatch(call.Tool, call.N, u)
-		if v.Allowed() == exp.Err {
-			t.Fatalf("CheckBatch verdict = %+v, want err=%v", v, exp.Err)
-		}
-		if v.Allowed() {
-			return
-		}
-	case "batchSize":
-		got := p.BatchSize(call.Tool, call.N)
-		if exp.BatchSize != nil && got != *exp.BatchSize {
-			t.Fatalf("BatchSize = %d, want %d", got, *exp.BatchSize)
-		}
-		if exp.Kind != "" {
-			t.Fatalf("batchSize case set expect.kind %q: BatchSize returns an int, not a Verdict", exp.Kind)
-		}
-		if exp.DetailHas != "" || exp.NoticeHas != "" || exp.NoticeNo != "" || exp.Rule != nil || exp.Resource != "" || exp.Keep != nil || exp.Remaining != nil || exp.KeptCount != nil || exp.DeniedCount != nil {
-			t.Fatalf("batchSize case set verdict-only expect fields, which are silently ignored: %+v", exp)
+// runCase compiles the case policy and dispatches its op. Every op returns a
+// Verdict except batchSize, which returns an int.
+func runCase(t *testing.T, tc caseIn) {
+	t.Helper()
+	p, err := Compile(config.ResolvePolicy(config.Policy{}, &tc.Policy), localTokens(t))
+	if err != nil {
+		t.Fatalf("compiling policy: %v", err)
+	}
+	u := tc.Call.Usage.usage()
+	if tc.Call.Op == "batchSize" {
+		got := p.BatchSize(tc.Call.Tool, tc.Call.N)
+		if tc.Expect.BatchSize == nil || got != *tc.Expect.BatchSize {
+			t.Fatalf("BatchSize = %d, want %v", got, tc.Expect.BatchSize)
 		}
 		return
-	case "checkParallelCalls":
-		v = checkParallelCallsFor(p, call.N, u)
-	case "checkSession":
-		v = p.CheckSession(u)
-	case "checkModelResponse":
-		v = p.CheckModelResponse(makeResponse(call), u)
-	case "checkToolLimits":
-		v = p.CheckToolLimits(call.Tool, call.N, u)
-	case "checkToolCall":
-		var plan *BatchPlan
-		v, plan = p.CheckToolCall(call.Tool, batchArgs(call), u)
-		if exp.KeptCount != nil {
-			if plan == nil || len(plan.Kept) != *exp.KeptCount {
-				t.Fatalf("plan kept = %+v, want %d", plan, *exp.KeptCount)
-			}
-		}
-		if exp.DeniedCount != nil {
-			if plan == nil || len(plan.Denied) != *exp.DeniedCount {
-				t.Fatalf("plan denied = %+v, want %d", plan, *exp.DeniedCount)
-			}
-		}
-	case "checkToolResult", "limitItemOutput":
-		v = p.CheckToolResult(ctx, call.Tool, call.Text)
-	case "limitText":
-		v = p.OutputTokens(ctx, "step", "", call.Text)
-	default:
-		t.Fatalf("unknown op %q", call.Op)
 	}
-
-	checkVerdict(t, exp, v)
+	v, plan := apply(t, p, tc.Call, u)
+	checkVerdict(t, tc.Expect, v)
+	if plan != nil {
+		if tc.Expect.KeptCount != nil && len(plan.Kept) != *tc.Expect.KeptCount {
+			t.Fatalf("plan kept = %v, want %d", plan.Kept, *tc.Expect.KeptCount)
+		}
+		if tc.Expect.DeniedCount != nil && len(plan.Denied) != *tc.Expect.DeniedCount {
+			t.Fatalf("plan denied = %v, want %d", plan.Denied, *tc.Expect.DeniedCount)
+		}
+	}
 }
 
-func batchArgs(call testCall) map[string]any {
+// apply invokes the policy method named by the case op.
+func apply(t *testing.T, p *Policy, call caseCall, u Usage) (Verdict, *BatchPlan) {
+	t.Helper()
+	switch call.Op {
+	case "authorize":
+		return p.Authorize(call.Tool, call.Resource), nil
+	case "checkBatch":
+		return p.CheckBatch(call.Tool, call.N, u), nil
+	case "checkSession":
+		return p.CheckSession(u), nil
+	case "checkModelResponse":
+		return p.CheckModelResponse(response(call), u), nil
+	case "checkToolLimits":
+		return p.CheckToolLimits(call.Tool, call.N, u), nil
+	case "checkToolCall":
+		return p.CheckToolCall(call.Tool, batchArgs(call), u)
+	case "checkToolResult":
+		return p.CheckToolResult(context.Background(), call.Tool, call.Text), nil
+	case "limitText":
+		return p.OutputTokens(context.Background(), "step", "", call.Text), nil
+	default:
+		t.Fatalf("unknown op %q", call.Op)
+		return Verdict{}, nil
+	}
+}
+
+// response builds an LLMResponse with text, requested calls, and provider
+// usage metadata when the case supplies them.
+func response(call caseCall) *model.LLMResponse {
+	parts := []*genai.Part{}
+	if call.Text != "" {
+		parts = append(parts, &genai.Part{Text: call.Text})
+	}
+	for i := 0; i < call.Calls; i++ {
+		parts = append(parts, callPart(fmt.Sprintf("%d", i), "fs_read"))
+	}
+	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
+	if call.Cand > 0 || call.Thought > 0 {
+		resp.UsageMetadata = &genai.GenerateContentResponseUsageMetadata{
+			CandidatesTokenCount: int32(call.Cand),
+			ThoughtsTokenCount:   int32(call.Thought),
+		}
+	}
+	return resp
+}
+
+// batchArgs builds the tool call arguments for one batch of resources.
+func batchArgs(call caseCall) map[string]any {
 	if call.ArgsKind == "notList" {
 		return map[string]any{"requests": "x"}
 	}
 	field := "path"
-	if call.Tool == "exec" {
+	switch call.Tool {
+	case "exec":
 		field = "script"
-	} else if call.Tool == "fs_glob" {
+	case "fs_glob":
 		field = "glob"
 	}
 	reqs := make([]any, 0, len(call.Resources))
@@ -231,72 +218,36 @@ func batchArgs(call testCall) map[string]any {
 	return map[string]any{"requests": reqs}
 }
 
-// checkParallelCallsFor runs the step-scope row of the response check on a
-// bare response that requests exactly n calls.
-func checkParallelCallsFor(p *Policy, n int, u Usage) Verdict {
-	parts := make([]*genai.Part, 0, n)
-	for i := 0; i < n; i++ {
-		parts = append(parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprintf("%d", i), Name: "fs_read"}})
-	}
-	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
-	return p.CheckModelResponse(resp, u)
-}
-
-// makeResponse builds a complete LLMResponse: text parts plus any function
-// calls, with provider usage metadata when the case supplies counts.
-func makeResponse(call testCall) *model.LLMResponse {
-	parts := []*genai.Part{}
-	if call.Text != "" && call.Text != "calls" {
-		parts = append(parts, &genai.Part{Text: call.Text})
-	}
-	for i := 0; i < call.Calls; i++ {
-		parts = append(parts, &genai.Part{FunctionCall: &genai.FunctionCall{ID: fmt.Sprintf("%d", i), Name: "fs_read"}})
-	}
-	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
-	if call.Cand > 0 || call.Thought > 0 {
-		resp.UsageMetadata = &genai.GenerateContentResponseUsageMetadata{
-			CandidatesTokenCount: int32(call.Cand),
-			ThoughtsTokenCount:   int32(call.Thought),
-		}
-	}
-	return resp
-}
-
-func checkVerdict(t *testing.T, exp testExpect, v Verdict) {
+func checkVerdict(t *testing.T, exp caseExpect, v Verdict) {
 	t.Helper()
-	if exp.Kind != "" && v.Kind.String() != exp.Kind {
+	if v.Kind.String() != exp.Kind {
 		t.Fatalf("kind = %s, want %s (verdict = %+v)", v.Kind, exp.Kind, v)
 	}
 	if exp.Scope != "" && v.Scope != exp.Scope {
-		t.Fatalf("scope = %q, want %q", v.Scope, exp.Scope)
+		t.Fatalf("scope = %q, want %q (verdict = %+v)", v.Scope, exp.Scope, v)
 	}
 	if exp.Limit != "" && v.Limit != exp.Limit {
-		t.Fatalf("limit = %q, want %q", v.Limit, exp.Limit)
+		t.Fatalf("limit = %q, want %q (verdict = %+v)", v.Limit, exp.Limit, v)
 	}
 	if exp.Rule != nil && v.Rule.Pattern != *exp.Rule {
 		t.Fatalf("rule = %q, want %q (verdict = %+v)", v.Rule.Pattern, *exp.Rule, v)
 	}
 	if exp.Resource != "" && v.Resource != exp.Resource {
-		t.Fatalf("resource = %q, want %q", v.Resource, exp.Resource)
+		t.Fatalf("resource = %q, want %q (verdict = %+v)", v.Resource, exp.Resource, v)
 	}
 	if exp.Keep != nil && v.Keep != *exp.Keep {
-		t.Fatalf("keep = %d, want %d", v.Keep, *exp.Keep)
+		t.Fatalf("keep = %d, want %d (verdict = %+v)", v.Keep, *exp.Keep, v)
 	}
 	if exp.Remaining != nil && v.Remaining != *exp.Remaining {
-		t.Fatalf("remaining = %d, want %d", v.Remaining, *exp.Remaining)
+		t.Fatalf("remaining = %d, want %d (verdict = %+v)", v.Remaining, *exp.Remaining, v)
 	}
-	checkStrings(t, exp, v.Detail, v.Notice)
-}
-
-func checkStrings(t *testing.T, exp testExpect, detail, notice string) {
-	t.Helper()
-	if exp.DetailHas != "" && !strings.Contains(detail, exp.DetailHas) {
-		t.Fatalf("detail = %q missing %q (notice = %q)", detail, exp.DetailHas, notice)
+	if exp.DetailHas != "" && !strings.Contains(v.Detail, exp.DetailHas) {
+		t.Fatalf("detail = %q missing %q", v.Detail, exp.DetailHas)
 	}
-	if exp.NoticeHas != "" && !strings.Contains(notice, exp.NoticeHas) {
-		t.Fatalf("notice = %q missing %q", notice, exp.NoticeHas)
+	if exp.NoticeHas != "" && !strings.Contains(v.Notice, exp.NoticeHas) {
+		t.Fatalf("notice = %q missing %q", v.Notice, exp.NoticeHas)
 	}
-	if exp.NoticeNo != "" && strings.Contains(notice, exp.NoticeNo) {
-		t.Fatalf("notice = %q contains forbidden %q", notice, exp.NoticeNo)
+	if exp.NoticeNo != "" && strings.Contains(v.Notice, exp.NoticeNo) {
+		t.Fatalf("notice = %q contains forbidden %q", v.Notice, exp.NoticeNo)
 	}
 }
