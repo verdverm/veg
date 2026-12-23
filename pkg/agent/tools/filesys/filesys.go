@@ -114,8 +114,8 @@ type GlobResults struct {
 }
 
 type GrepRequest struct {
-	Path   string `json:"path"`
-	Glob   string `json:"glob"`
+	Path   string `json:"path,omitempty"`
+	Glob   string `json:"glob,omitempty"`
 	Regexp string `json:"regexp"`
 }
 
