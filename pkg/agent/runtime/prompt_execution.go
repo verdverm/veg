@@ -352,7 +352,7 @@ func (r *Runtime) finalizeInterruptedCalls(ctx context.Context, prompt *vegsessi
 			ID: uuid.NewString(), InvocationID: group.invocationID, Author: group.event.Author,
 			Branch: group.event.Branch, IsolationScope: group.event.IsolationScope, Timestamp: time.Now().UTC(),
 			LLMResponse: model.LLMResponse{
-				Content:      &genai.Content{Role: genai.RoleUser, Parts: group.parts},
+				Content:      &genai.Content{Role: genai.RoleModel, Parts: group.parts},
 				Interrupted:  true,
 				TurnComplete: true,
 			},

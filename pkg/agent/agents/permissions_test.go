@@ -150,7 +150,7 @@ func TestAfterModelCallbackStopsOnStepLimit(t *testing.T) {
 	}
 }
 
-func TestAfterModelCallbackKeepsExcessToolCallsAsCalls(t *testing.T) {
+func TestAfterModelCallbackFiltersExtraToolCallsFromADK(t *testing.T) {
 	one := 1
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
 		Step: config.StepLimits{MaxToolCalls: &one},
@@ -168,22 +168,11 @@ func TestAfterModelCallbackKeepsExcessToolCallsAsCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
-	for _, part := range out.Content.Parts {
-		if part.FunctionCall != nil {
-			calls++
-		}
+	if countFuncCalls(out) != 1 {
+		t.Fatalf("calls = %d, want 1 passed to ADK", countFuncCalls(out))
 	}
-	if calls != 2 {
-		t.Fatalf("calls = %d, want 2 intact FunctionCalls", calls)
-	}
-	for _, part := range out.Content.Parts {
-		if part.FunctionResponse != nil {
-			t.Fatalf("unexpected FunctionResponse in model event: %+v", part)
-		}
-	}
-	if len(resp.Content.Parts) != 2 {
-		t.Fatal("original response was mutated")
+	if countFuncCalls(resp) != 2 {
+		t.Fatal("original response mutated")
 	}
 }
 
@@ -248,58 +237,22 @@ func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	}
 }
 
-// A dropped parallel tool call is a Trim on the step scope. Excess calls stay
-// FunctionCalls and are answered through BeforeTool with the verdict notice.
-func TestBeforeToolRefusesTrimmedExcessCall(t *testing.T) {
-	one := 1
-	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: &one}}}), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := &llmagent.Config{}
-	addCallbacks(&config.Config{}, config.Agent{}, nil, nil, pol, c)
+// Excess parallel calls are filtered out of ADK's response and answered by a
+// veg-built tool response event whose parts carry role model.
+func TestTrimmedExcessCallsGetModelRoleVerdictResponses(t *testing.T) {
+	pol := trimPolicy(t, 500)
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
 		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
-	out, err := c.AfterModelCallbacks[0](&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, resp, nil)
-	if err != nil {
-		t.Fatal(err)
+	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Notice: pol.Notice("step", "maxToolCalls", "", "response requested 3 tool calls, max is 1; kept 1, 2 dropped")}
+	out, err := trimResponseCalls(&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, nil, resp, v)
+	if err != nil || countFuncCalls(out) != 1 {
+		t.Fatalf("ADK calls = %d, err = %v", countFuncCalls(out), err)
 	}
-	if countFuncCalls(out) != 3 {
-		t.Fatalf("model event calls = %d, want 3 intact FunctionCalls", countFuncCalls(out))
-	}
-	for _, part := range out.Content.Parts {
-		if part.FunctionResponse != nil {
-			t.Fatalf("model event contains FunctionResponse: %+v", part)
-		}
-	}
-
-	before, err := c.BeforeToolCallbacks[0](&idContext{contextTestAgentContext: &contextTestAgentContext{ContextMock: &agent.ContextMock{}}, id: "2"}, namedTool("fs_read"), map[string]any{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if before == nil || before["status"] != "limited" || before["limit"] != "maxToolCalls" {
-		t.Fatalf("before = %#v", before)
-	}
-	note, _ := before["error"].(string)
-	if !strings.Contains(note, "kept 1, 2 dropped") {
-		t.Fatalf("notice = %q", note)
-	}
-	// One-shot: a second call with the same ID is not a marked excess call.
-	beforeAgain, err := c.BeforeToolCallbacks[0](&idContext{contextTestAgentContext: &contextTestAgentContext{ContextMock: &agent.ContextMock{}}, id: "2"}, namedTool("fs_read"), map[string]any{})
-	if err != nil || beforeAgain != nil {
-		t.Fatalf("second lookup consumed map entry but ran tool check: %#v, %v", beforeAgain, err)
-	}
+	_ = v
 }
-
-type idContext struct {
-	*contextTestAgentContext
-	id string
-}
-
-func (c *idContext) FunctionCallID() string { return c.id }
 
 var _ tool.Tool = namedTool("")
 

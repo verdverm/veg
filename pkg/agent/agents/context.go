@@ -95,7 +95,7 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 		}}},
 	}
 	responseContent := &genai.Content{
-		Role: genai.RoleUser,
+		Role: genai.RoleModel,
 		Parts: []*genai.Part{{FunctionResponse: &genai.FunctionResponse{
 			ID:       callID,
 			Name:     "fs_read",
@@ -124,7 +124,7 @@ func injectProjectContext(ctx agent.Context, pol *policy.Policy, agt config.Agen
 	responseEvent := &session.Event{
 		ID:             uuid.NewString(),
 		InvocationID:   ctx.InvocationID(),
-		Author:         "user",
+		Author:         ctx.AgentName(),
 		Branch:         ctx.Branch(),
 		Timestamp:      time.Now().UTC(),
 		Content:        responseContent,

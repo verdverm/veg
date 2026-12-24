@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/consts"
@@ -91,41 +95,66 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 	return &out
 }
 
-// refuseExcessCalls keeps every tool call of a model response as a
-// FunctionCall so the call event stays pure calls (ADK's history builder
-// drops call events that also contain FunctionResponse parts). It returns
-// a copied response plus the verdict refusal keyed by call ID for the
-// excess calls beyond verdict.Keep, which BeforeTool answers without
-// executing the tool. The response is copied, never mutated in place.
-func refuseExcessCalls(resp *model.LLMResponse, verdict policy.Verdict) (*model.LLMResponse, map[string]policy.Verdict) {
-	refusals := make(map[string]policy.Verdict)
+// trimResponseCalls filters the tool calls past verdict.Keep out of the
+// response handed to ADK so ADK neither executes them nor passes them to
+// BeforeTool, and answers them itself with an artificial tool response event
+// (role model, like every tool response). No call is dropped from history:
+// the excess FunctionCall parts and their verdict FunctionResponse parts are
+// persisted to the session paired by call ID. The input is never mutated.
+func trimResponseCalls(ctx agent.Context, sess *Session, resp *model.LLMResponse, verdict policy.Verdict) (*model.LLMResponse, error) {
 	if resp == nil || resp.Content == nil {
-		return resp, refusals
+		return resp, nil
 	}
-	keep := verdict.Keep
-	out := *resp
-	parts := make([]*genai.Part, len(resp.Content.Parts))
-	copy(parts, resp.Content.Parts)
+	kept := make([]*genai.Part, 0, len(resp.Content.Parts))
+	var excessCalls, responses []*genai.Part
 	seen := 0
-	for i, part := range parts {
+	for _, part := range resp.Content.Parts {
 		if part != nil && part.FunctionCall != nil {
 			seen++
-			if seen > keep {
-				fc := *part.FunctionCall
-				if fc.ID == "" {
-					fc.ID = fmt.Sprintf("refused-%d", i)
-				}
-				cp := *part
-				cp.FunctionCall = &fc
-				parts[i] = &cp
-				refusals[fc.ID] = verdict
+			if seen > verdict.Keep {
+				excessCalls = append(excessCalls, part)
+				responses = append(responses, &genai.Part{FunctionResponse: &genai.FunctionResponse{
+					ID:       part.FunctionCall.ID,
+					Name:     part.FunctionCall.Name,
+					Response: verdictResult(verdict),
+				}})
+				continue
 			}
 		}
+		kept = append(kept, part)
 	}
+	if len(excessCalls) == 0 {
+		return resp, nil
+	}
+	if sess != nil && sess.CanonicalSession != nil && sess.Service != nil {
+		callEv := &session.Event{
+			ID:           uuid.NewString(),
+			InvocationID: ctx.InvocationID(),
+			Author:       ctx.AgentName(),
+			Branch:       ctx.Branch(),
+			Timestamp:    time.Now().UTC(),
+			Content:      &genai.Content{Role: genai.RoleModel, Parts: excessCalls},
+		}
+		respEv := &session.Event{
+			ID:           uuid.NewString(),
+			InvocationID: ctx.InvocationID(),
+			Author:       ctx.AgentName(),
+			Branch:       ctx.Branch(),
+			Timestamp:    time.Now().UTC(),
+			Content:      &genai.Content{Role: genai.RoleModel, Parts: responses},
+		}
+		if err := sess.Service.AppendEvent(ctx, sess.CanonicalSession, callEv); err != nil {
+			return nil, err
+		}
+		if err := sess.Service.AppendEvent(ctx, sess.CanonicalSession, respEv); err != nil {
+			return nil, err
+		}
+	}
+	out := *resp
 	content := *resp.Content
-	content.Parts = parts
+	content.Parts = kept
 	out.Content = &content
-	return &out, refusals
+	return &out, nil
 }
 
 // toolResultText returns the JSON encoding of a tool result, the text the
