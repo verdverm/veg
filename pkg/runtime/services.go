@@ -86,7 +86,10 @@ func (R *Runtime) Close() error {
 	return firstErr
 }
 
-// Needs declares shared services to initialize on a core Runtime.
+// Needs declares shared services and infra prerequisites to initialize on a
+// core Runtime. Infra prerequisites are decomposed into independent peer
+// fields (ContainerClient, Registry, DaggerEngine) alongside Database and
+// Dagger; Dagger does not implicitly enable them.
 type Needs struct {
 	ContainerClient bool // container runtime client initialization
 	Registry        bool // managed registry container running
@@ -95,7 +98,8 @@ type Needs struct {
 	Database        bool // sqlite R.DB via idempotent InitServices
 }
 
-// Init initializes the shared services requested by needs.
+// Init initializes the shared services requested by needs, running infra
+// prerequisites before Database and Dagger.
 func (R *Runtime) Init(needs Needs) error {
 	if needs.ContainerClient {
 		if err := infra.EnsureContainerClient(); err != nil {

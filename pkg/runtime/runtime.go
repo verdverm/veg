@@ -247,10 +247,16 @@ func (R *Runtime) GetLoadedFiles() []string {
 	return files
 }
 
+// VEG_DAGGER_ENGINE_ENV_VAR is veg's own runner-host override. An external
+// _EXPERIMENTAL_DAGGER_RUNNER_HOST is deliberately ignored so Dagger and veg
+// can run side-by-side against separate engines; veg sets
+// _EXPERIMENTAL_DAGGER_RUNNER_HOST (and WithRunnerHost) from its own value.
 const VEG_DAGGER_ENGINE_ENV_VAR = "VEG_EXPERIMENTAL_DAGGER_RUNNER_HOST"
 const DAGGER_RUNNER_HOST_ENV_VAR = "_EXPERIMENTAL_DAGGER_RUNNER_HOST"
 const VEG_DAGGER_HOST = "container://veg-dagger-engine"
 
+// DaggerInit dials the shared core Dagger client once (idempotent per Runtime).
+// The runner host comes only from VEG_DAGGER_ENGINE_ENV_VAR or VEG_DAGGER_HOST.
 func (R *Runtime) DaggerInit() (err error) {
 	R.daggerMu.Lock()
 	defer R.daggerMu.Unlock()

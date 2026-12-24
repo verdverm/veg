@@ -1,4 +1,4 @@
-package runtime
+package config_test
 
 import (
 	"strings"
@@ -25,7 +25,7 @@ func TestDecodeAgenticsRejectsRetiredKinds(t *testing.T) {
 	for _, kind := range []string{"limits", "guidance", "permissions"} {
 		t.Run(kind, func(t *testing.T) {
 			cfg := agentconfig.NewConfig()
-			err := decodeAgentics(cfg, []*agent.Agentic{agenticNode(kind, "{}")})
+			err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{agenticNode(kind, "{}")})
 			if err == nil {
 				t.Fatalf("retired kind %q was silently accepted", kind)
 			}
@@ -38,7 +38,7 @@ func TestDecodeAgenticsRejectsRetiredKinds(t *testing.T) {
 
 func TestDecodeAgenticsRejectsUnknownKind(t *testing.T) {
 	cfg := agentconfig.NewConfig()
-	if err := decodeAgentics(cfg, []*agent.Agentic{agenticNode("polcy", "{}")}); err == nil {
+	if err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{agenticNode("polcy", "{}")}); err == nil {
 		t.Fatal("typo'd kind was silently dropped")
 	}
 }
@@ -50,7 +50,7 @@ func TestDecodeAgenticsDecodesPreset(t *testing.T) {
 	cfg := agentconfig.NewConfig()
 	n := agenticNode("preset", `{agent: "coding", model: "qwen-flash", env: "agent", dir: "."}`)
 	n.Veg.Agentic.Name = "default"
-	if err := decodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
+	if err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
 		t.Fatalf("preset kind rejected: %v", err)
 	}
 	p, ok := cfg.Presets["default"]
@@ -65,7 +65,7 @@ func TestDecodeAgenticsDecodesPreset(t *testing.T) {
 func TestDecodeAgenticsDecodesPolicy(t *testing.T) {
 	cfg := agentconfig.NewConfig()
 	src := `{limits: {tools: {maxBatchSize: 1}}}`
-	if err := decodeAgentics(cfg, []*agent.Agentic{agenticNode("policy", src)}); err != nil {
+	if err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{agenticNode("policy", src)}); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Policy.Limits.Tools.Limits.MaxBatchSize == nil || *cfg.Policy.Limits.Tools.Limits.MaxBatchSize != 1 {
@@ -87,7 +87,7 @@ func TestDecodeAgenticsDecodesNamedKinds(t *testing.T) {
 		agenticNode("defaults", `{agent: "coding"}`),
 		agenticNode("tokenizer", `{provider: "local"}`),
 	}
-	if err := decodeAgentics(cfg, nodes); err != nil {
+	if err := agentconfig.DecodeAgentics(cfg, nodes); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Agents["coding"].Model != "m" {
@@ -119,7 +119,7 @@ func TestDecodeAgenticsNameFallback(t *testing.T) {
 	for _, kind := range []string{"agent", "provider", "model", "tool", "environ", "preset"} {
 		n := agenticNode(kind, `{}`)
 		n.Veg.Agentic.Name = "from-meta-" + kind
-		if err := decodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
+		if err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
 	}
@@ -148,29 +148,14 @@ func keysOf[V any](m map[string]V) map[string]bool {
 func TestDecodeAgenticsEmbeds(t *testing.T) {
 	cfg := agentconfig.NewConfig()
 	n := agenticNode("embed", `{"prompt.md": "hello {{.agent.Name}}"}`)
-	if err := decodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
+	if err := agentconfig.DecodeAgentics(cfg, []*agent.Agentic{n}); err != nil {
 		t.Fatal(err)
 	}
 	if cfg.Templates["prompt.md"] == nil {
 		t.Fatalf("embed template not stored: %+v", cfg.Templates)
 	}
 	bad := agenticNode("embed", `{"bad.md": "{{broken"}`)
-	if err := decodeAgentics(agentconfig.NewConfig(), []*agent.Agentic{bad}); err == nil {
+	if err := agentconfig.DecodeAgentics(agentconfig.NewConfig(), []*agent.Agentic{bad}); err == nil {
 		t.Fatal("broken embed template was accepted")
-	}
-}
-
-func TestExtractMeta(t *testing.T) {
-	n := agenticNode("agent", `{}`)
-	n.Veg.Agentic.Name = ""
-	n.Veg.Metadata.Name = "meta-name"
-	name, kind, mname := extractMeta(n)
-	if name != "meta-name" || kind != "agent" || mname != "meta-name" {
-		t.Fatalf("extractMeta = %q %q %q", name, kind, mname)
-	}
-	n.Veg.Agentic.Name = "explicit"
-	name, _, _ = extractMeta(n)
-	if name != "explicit" {
-		t.Fatalf("agentic name should win, got %q", name)
 	}
 }

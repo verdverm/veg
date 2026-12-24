@@ -28,7 +28,6 @@ import (
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/env"
 	vegruntime "github.com/verdverm/veg/pkg/runtime"
-	"github.com/verdverm/veg/pkg/templates"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
@@ -350,10 +349,11 @@ func (r *Runtime) initServer() error {
 
 func (r *Runtime) BackfillAgentic() error {
 	cfg := agentconfig.NewConfig()
-	if err := decodeAgentics(cfg, r.Agentics); err != nil {
+	if err := agentconfig.DecodeAgentics(cfg, r.Agentics); err != nil {
 		return err
 	}
-	prepareTemplates(cfg)
+	cwd, _ := os.Getwd()
+	agentconfig.PrepareTemplates(cfg, cwd)
 
 	r.Agentic = cfg
 	if err := r.initModels(); err != nil {
@@ -380,42 +380,6 @@ func (r *Runtime) BackfillAgentic() error {
 	r.ResumeQueuedPrompts()
 
 	// fmt.Printf("%#+v\n", pretty.Formatter(cfg))
-
-	return nil
-}
-
-// TODO, we still need to do this, through probably on a per-request basis, or at least with watch/config changes
-func prepareTemplates(cfg *agentconfig.Config) error {
-
-	cwd, _ := os.Getwd()
-	// todo, also put this on the Session
-	dir := filepath.Join(cwd, cfg.EmbedDir)
-	glob := filepath.Join(dir, "**/*.*")
-	cfg.Templates = templates.NewTemplateMap()
-	// fmt.Printf("found %d templates in %q\n", len(config.Templates), dir)
-	err := cfg.Templates.ImportFromFolder(glob, dir, templates.Delims{}, nil)
-	if err != nil {
-		return fmt.Errorf("while loading instruction templates (%s,%s): %w", cwd, cfg.EmbedDir, err)
-	}
-	// fmt.Printf("found %d templates in %s\n", len(config.Templates), dir)
-
-	for _, T1 := range cfg.Templates {
-		for _, T2 := range cfg.Templates {
-			if T1.Name == T2.Name {
-				continue
-			}
-			t := T1.T.New(T2.Name)
-			_, err := t.Parse(T2.Source)
-			if err != nil {
-				return fmt.Errorf("while cross registering templates (%s,%s): %w", T1.Name, T2.Name, err)
-			}
-		}
-
-		// fmt.Println(T1.Name)
-		// for _, t := range T1.T.Templates() {
-		// 	fmt.Printf(" - %s\n", t.Name())
-		// }
-	}
 
 	return nil
 }
