@@ -124,13 +124,25 @@ func (le *localEnviron) ExecBatch(ctx context.Context, envUri string, scripts []
 
 var execRedirects = map[string]bool{"stdout.txt": true, "stderr.txt": true}
 
-func normalizeChangedPath(item string) string {
-	return path.Clean("/" + strings.ReplaceAll(item, "\\", "/"))
+func normalizeChangedPath(workdir, item string) string {
+	item = strings.ReplaceAll(item, "\\", "/")
+	if strings.HasPrefix(item, "/") {
+		return path.Clean(item)
+	}
+	if workdir == "" {
+		workdir = "/work"
+	}
+	return path.Clean(path.Join(workdir, item))
 }
 
-// filesystemChanges enumerates added, modified, and removed paths. Exec
+// filesystemChanges enumerates added, modified, and removed paths relative to
+// the container workdir and returns full container-absolute paths. Exec
 // redirect files are output transport, not user changes.
 func (le *localEnviron) filesystemChanges(ctx context.Context, base, working *dagger.Container) ([]string, error) {
+	workdir, err := working.Workdir(ctx)
+	if err != nil || workdir == "" {
+		workdir = "/work"
+	}
 	changes := working.Directory(".").Changes(base.Directory("."))
 	seen := make(map[string]bool)
 	var changed []string
@@ -140,8 +152,11 @@ func (le *localEnviron) filesystemChanges(ctx context.Context, base, working *da
 			return nil, fmt.Errorf("while enumerating filesystem changes: %w", err)
 		}
 		for _, item := range items {
-			normalized := normalizeChangedPath(item)
-			if execRedirects[strings.TrimPrefix(normalized, "/")] || seen[normalized] {
+			normalized := normalizeChangedPath(workdir, item)
+			if execRedirects[path.Base(normalized)] && (strings.TrimPrefix(normalized, "/") == path.Base(normalized) || path.Dir(normalized) == workdir) {
+				continue
+			}
+			if seen[normalized] {
 				continue
 			}
 			seen[normalized] = true

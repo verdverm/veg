@@ -2,6 +2,7 @@ package policy
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/verdverm/veg/pkg/agent/config"
 )
@@ -55,6 +56,51 @@ type Verdict struct {
 	Remaining int                   // for Trim: tokens discarded beyond the kept prefix; -1 = unknown
 	Offset    int                   // where the next page starts (tokens consumed so far)
 	Text      string                // for output Trim: the kept prefix the caller should use
+	Trace     *DenialTrace          // why a permission check refused, for multi-stage shell checks
+}
+
+// DenialTrace records how a permission verdict was reached so callers can
+// explain multi-stage checks (features, decomposition, inner commands,
+// environment expansion, and post-exec publication) instead of only the final
+// rule that matched.
+type DenialTrace struct {
+	Stage             string   `json:"stage"` // feature_gate, decomposition, pattern, expanded_pattern, post_exec_fs
+	Decomposed        int      `json:"decomposed"`
+	CommandsChecked   int      `json:"commandsChecked"`
+	ExpandedChecked   int      `json:"expandedChecked"`
+	EnvVars           int      `json:"envVars"`
+	Assignments       int      `json:"assignments"`
+	PatternsChecked   int      `json:"patternsChecked"`
+	BatchIndex        int      `json:"batchIndex,omitempty"`      // 0-based index of refused request
+	BatchSize         int      `json:"batchSize,omitempty"`       // total requests in the batch
+	PriorScriptsRun   int      `json:"priorScriptsRun,omitempty"` // scripts that executed and published before this refusal
+	Notes             []string `json:"notes,omitempty"`           // ordered human-readable trace notes
+}
+
+// Summary renders a compact, model-readable summary of the checks that led
+// to this denial, or "" when there is no trace metadata.
+func (t *DenialTrace) Summary() string {
+	if t == nil {
+		return ""
+	}
+	var parts []string
+	parts = append(parts, "stage="+t.Stage)
+	if t.BatchSize > 0 && t.BatchIndex >= 0 {
+		parts = append(parts, fmt.Sprintf("request %d/%d (%d prior script(s) ran and published)", t.BatchIndex+1, t.BatchSize, t.PriorScriptsRun))
+	}
+	if t.Decomposed > 0 || t.CommandsChecked > 0 {
+		parts = append(parts, fmt.Sprintf("%d decomposed/%d total simple commands", t.Decomposed, t.CommandsChecked))
+	}
+	if t.PatternsChecked > 0 {
+		parts = append(parts, fmt.Sprintf("%d regex rules consulted", t.PatternsChecked))
+	}
+	if t.ExpandedChecked > 0 || t.EnvVars > 0 || t.Assignments > 0 {
+		parts = append(parts, fmt.Sprintf("%d expanded forms from %d env vars + %d assignments", t.ExpandedChecked, t.EnvVars, t.Assignments))
+	}
+	for _, note := range t.Notes {
+		parts = append(parts, note)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // VerdictError carries a non-Allow Verdict through Go's error return for

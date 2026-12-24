@@ -10,9 +10,15 @@
 //	check_batch.cue          CheckBatch and BatchSize
 //	check_session.cue        CheckSession
 //	check_model_response.cue CheckModelResponse
-//	output_tokens.cue        OutputTokens and CheckToolResult
-//	authorize.cue            Authorize
-//	others.cue               leaks, shell features, and overlaps
+//	limit.cue                OutputTokens (limitText)
+//	trim.cue                 tool result trimming and TrimSpec
+//	guidance.cue             tool result guidance
+//	precedence.cue           Authorize filesystem precedence
+//	selectors.cue            Authorize tool selector precedence
+//	parallel.cue             parallel tool calls in one response
+//	leaks.cue                cross-tool selector leaks
+//	shell.cue                exec shell features
+//	overlaps.cue             overlaps between checks
 package testdata
 
 import "list"

@@ -172,7 +172,7 @@ func filesystemSpecificity(pattern string) int {
 	components := strings.Split(pattern, "/")
 	specificity := 0
 	for _, component := range components {
-		if component != "**" {
+		if component != "" && component != "**" {
 			specificity++
 		}
 	}
@@ -234,7 +234,7 @@ func (p *Policy) Authorize(toolName, resource string) Verdict {
 			rule := &sel.rules[i]
 			matched := false
 			if doublestar.ValidatePattern(rule.Pattern) {
-				matched, _ = doublestar.Match(rule.Pattern, v.Resource)
+				matched = matchFilesystemPattern(rule.Pattern, v.Resource)
 			}
 			if matched {
 				specificity := filesystemSpecificity(rule.Pattern)
@@ -305,6 +305,38 @@ func (p *Policy) authorizeExec(command string) Verdict {
 
 func filesystemTool(toolName string) bool { return filesystemTools[toolName] }
 
+// DefaultAgentWorkdir is the container working directory relative filesystem
+// paths are resolved against for policy matching.
+const DefaultAgentWorkdir = "/work"
+
+// matchFilesystemPattern matches a filesystem glob against a path, treating
+// paths inside DefaultAgentWorkdir and their workdir-relative forms as
+// equivalent. Relative globs (e.g. "**" or "docs/**") match relative to the
+// workdir; absolute globs (e.g. "/work/**") match the absolute path.
+func matchFilesystemPattern(pattern, resource string) bool {
+	if ok, _ := doublestar.Match(pattern, resource); ok {
+		return true
+	}
+	clean := path.Clean(strings.ReplaceAll(resource, "\\", "/"))
+	if strings.HasPrefix(pattern, "/") {
+		if strings.HasPrefix(clean, "/") {
+			ok, _ := doublestar.Match(pattern, clean)
+			return ok
+		}
+		abs := path.Join(DefaultAgentWorkdir, clean)
+		ok, _ := doublestar.Match(pattern, abs)
+		return ok
+	}
+	// Relative pattern: if resource is inside DefaultAgentWorkdir, also try
+	// its workdir-relative path so "**" and "docs/**" match "/work/docs/a.md".
+	if strings.HasPrefix(clean, DefaultAgentWorkdir+"/") {
+		rel := strings.TrimPrefix(clean, DefaultAgentWorkdir+"/")
+		ok, _ := doublestar.Match(pattern, rel)
+		return ok
+	}
+	return false
+}
+
 // selectorPatterns lists the patterns consulted for a tool, in selector order.
 func selectorPatterns(selectors []*permissionSelector) []string {
 	var out []string
@@ -335,6 +367,9 @@ func DenialMessage(v Verdict, detail string) string {
 		if reason != "" && !strings.Contains(msg, reason) {
 			msg += "; " + reason
 		}
+	}
+	if s := v.Trace.Summary(); s != "" && !strings.Contains(msg, s) {
+		msg += "; trace: " + s
 	}
 	if !strings.HasPrefix(v.Rule.Pattern, "<") {
 		msg += "; choose an allowed resource or ask the user to change the policy"

@@ -1,56 +1,5 @@
-// Leaks, exec shell features, and overlaps between checks.
+// Overlaps: usage-aware limits, plans, and check ordering.
 package testdata
-
-// --- one selector must not restrict another tool --------------------------
-
-leakTests: [{
-	name: "leak_exec_patterns_only"
-	policy: permissions: {
-		exec:     {patterns: [["^go$", "allow"]]}
-		fs_read:  {patterns: [["**", "deny"]]}
-		fs_write: {}
-	}
-	call:   {op: "authorize", tool: "fs_write", resource: "anything"}
-	expect: {kind: "allow", rule: ""}
-}, {
-	name: "leak_fs_read_denies"
-	policy: permissions: {
-		exec:     {patterns: [["^go$", "allow"]]}
-		fs_read:  {patterns: [["**", "deny"]]}
-		fs_write: {}
-	}
-	call:   {op: "authorize", tool: "fs_read", resource: "anything"}
-	expect: {kind: "deny", rule: "**"}
-}, {
-	name: "leak_fs_list_unrestricted"
-	policy: permissions: {
-		exec:     {patterns: [["^go$", "allow"]]}
-		fs_read:  {patterns: [["**", "deny"]]}
-		fs_write: {}
-	}
-	call:   {op: "authorize", tool: "fs_list", resource: "anything"}
-	expect: {kind: "allow", rule: ""}
-}]
-
-// --- exec shell features ---------------------------------------------------
-
-shellTests: [{
-	name: "exec_pipeline_disabled"
-	policy: permissions: exec: features: allowPipelines: false
-	call: {op: "authorize", tool: "exec", resource: "echo x | cat"}
-	expect: {
-		kind:      "deny"
-		rule:      "<invalid shell script>"
-		detailHas: "pipelines are not allowed"
-	}
-}, {
-	name: "exec_plain_command_ok"
-	policy: permissions: exec: features: allowPipelines: false
-	call:   {op: "authorize", tool: "exec", resource: "echo x"}
-	expect: {kind: "allow", rule: ""}
-}]
-
-// --- overlaps: usage-aware limits, plans, and check ordering --------------
 
 overlapTests: [
 	{
