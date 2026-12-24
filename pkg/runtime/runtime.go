@@ -42,10 +42,10 @@ type Runtime struct {
 	API *echo.Echo
 	DAG *dagger.Query
 
-	dbMu      sync.Mutex
-	dbLogFile *os.File
-	daggerMu  sync.Mutex
-	dagClient *dagclient.Client
+	dbMu          sync.Mutex
+	dbLogFile     *os.File
+	daggerMu      sync.Mutex
+	dagClient     *dagclient.Client
 	agenticConfig *agentconfig.Config
 	agentRT       *aruntime.Runtime
 

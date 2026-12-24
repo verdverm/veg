@@ -27,35 +27,11 @@ type agentFilter func(*agent.Agentic) bool
 var ErrNoMatches = errors.New("no matches found for given args and flags")
 
 func prepRuntime(args []string, rflags flags.RootPflagpole, needs runtime.Needs) (*runtime.Runtime, *aruntime.Runtime, error) {
-	r, err := runtime.New(args, rflags)
+	R, err := runtime.NewWithNeeds(args, rflags, needs)
 	if err != nil {
-		return r, nil, err
+		return R, nil, err
 	}
-	if err := r.Init(runtime.Needs{
-		ContainerClient: needs.ContainerClient,
-		Registry:        needs.Registry,
-		DaggerEngine:    needs.DaggerEngine,
-		Dagger:          needs.Dagger,
-		Database:        needs.Database,
-	}); err != nil {
-		return r, nil, err
-	}
-	if err := r.Load(); err != nil {
-		return r, nil, cuetils.ExpandCueError(err)
-	}
-	if err := r.Enrich(); err != nil {
-		return r, nil, err
-	}
-	if needs.Agent {
-		if err := r.InitAgent(); err != nil {
-			return r, nil, err
-		}
-	}
-
-	if err != nil {
-		return r, nil, err
-	}
-	return r, r.Agent(), nil
+	return R, R.Agent(), nil
 }
 
 func AgenticEnricher(R *runtime.Runtime, e *agent.Agentic) error {

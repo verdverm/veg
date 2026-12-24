@@ -3,8 +3,6 @@
 package enrich
 
 import (
-	"path/filepath"
-
 	"github.com/verdverm/veg/pkg/agent"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/datamodel"
@@ -25,12 +23,12 @@ type Options struct {
 
 // Result holds enriched collections and the decoded agentic config.
 type Result struct {
-	Agentics     []*agent.Agentic
+	Agentics      []*agent.Agentic
 	AgenticConfig *agentconfig.Config
-	Envs         []*env.Env
-	Flows        []*flow.Flow
-	Datamodels   []*datamodel.Datamodel
-	Generators   []*gen.Generator
+	Envs          []*env.Env
+	Flows         []*flow.Flow
+	Datamodels    []*datamodel.Datamodel
+	Generators    []*gen.Generator
 }
 
 // All runs eager, unfiltered enrichment over nodes.
@@ -129,9 +127,4 @@ func Generators(nodes []*veg.Node[any], rootModuleName string) []*gen.Generator 
 		}
 	}
 	return gens
-}
-
-// CleanEmbedDir joins cwd with embedDir.
-func CleanEmbedDir(cwd, embedDir string) string {
-	return filepath.Join(cwd, embedDir)
 }

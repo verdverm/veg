@@ -64,17 +64,17 @@ type Verdict struct {
 // environment expansion, and post-exec publication) instead of only the final
 // rule that matched.
 type DenialTrace struct {
-	Stage           string   `json:"stage"` // feature_gate, decomposition, pattern, expanded_pattern, post_exec_fs
-	Decomposed      int      `json:"decomposed"`
-	CommandsChecked int      `json:"commandsChecked"`
-	ExpandedChecked int      `json:"expandedChecked"`
-	EnvVars         int      `json:"envVars"`
-	Assignments     int      `json:"assignments"`
-	PatternsChecked int      `json:"patternsChecked"`
-	BatchIndex      int      `json:"batchIndex,omitempty"`      // 0-based index of refused request
-	BatchSize       int      `json:"batchSize,omitempty"`       // total requests in the batch
-	PriorScriptsRun int      `json:"priorScriptsRun,omitempty"` // scripts that executed and published before this refusal
-	Notes           []string `json:"notes,omitempty"`           // ordered human-readable trace notes
+	Stage             string   `json:"stage"` // feature_gate, decomposition, pattern, expanded_pattern, post_exec_fs
+	Decomposed        int      `json:"decomposed"`
+	CommandsChecked   int      `json:"commandsChecked"`
+	ExpandedChecked   int      `json:"expandedChecked"`
+	EnvVars           int      `json:"envVars"`
+	Assignments       int      `json:"assignments"`
+	PatternsChecked   int      `json:"patternsChecked"`
+	BatchIndex        int      `json:"batchIndex,omitempty"`      // 0-based index of refused request
+	BatchSize         int      `json:"batchSize,omitempty"`       // total requests in the batch
+	PriorScriptsRun   int      `json:"priorScriptsRun,omitempty"` // scripts that executed and published before this refusal
+	Notes             []string `json:"notes,omitempty"`           // ordered human-readable trace notes
 }
 
 // Summary renders a compact, model-readable summary of the checks that led

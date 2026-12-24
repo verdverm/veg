@@ -7,9 +7,11 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/verdverm/veg/cmd/veg/flags"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/config"
+	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/infra"
 	"gorm.io/driver/sqlite"
@@ -122,7 +124,7 @@ func (R *Runtime) Enrich() error {
 	if len(R.BuildInstances) > 0 {
 		rootModule = R.BuildInstances[0].Module
 	}
-	res, err := enrich.All(R.Nodes, enrich.Options{RootModuleName: rootModule})
+	res, err := enrich.All(R.Nodes, enrich.Options{Cwd: R.WorkingDir, RootModuleName: rootModule})
 	if err != nil {
 		return err
 	}
@@ -135,8 +137,38 @@ func (R *Runtime) Enrich() error {
 	return nil
 }
 
-// Init initializes the shared services requested by needs, running infra
-// prerequisites before Database and Dagger.
+// NewWithNeeds constructs a core Runtime and runs the ordered pipeline:
+// infra prerequisites and shared services (without AR) -> Load -> Enrich ->
+// InitAgent (when needs.Agent is set). The caller owns R.Close().
+func NewWithNeeds(entrypoints []string, rflags flags.RootPflagpole, needs Needs) (*Runtime, error) {
+	R, err := New(entrypoints, rflags)
+	if err != nil {
+		return R, err
+	}
+	if err := R.Init(needs); err != nil {
+		R.Close()
+		return nil, err
+	}
+	if err := R.Load(); err != nil {
+		R.Close()
+		return nil, cuetils.ExpandCueError(err)
+	}
+	if err := R.Enrich(); err != nil {
+		R.Close()
+		return nil, err
+	}
+	if needs.Agent {
+		if err := R.InitAgent(); err != nil {
+			R.Close()
+			return nil, err
+		}
+	}
+	return R, nil
+}
+
+// Init initializes the shared services and infra prerequisites requested by
+// needs. AR construction is deferred to NewWithNeeds or an explicit InitAgent
+// call after Load and Enrich so AR receives the decoded config.
 func (R *Runtime) Init(needs Needs) error {
 	if needs.Agent {
 		needs.Database = true
@@ -166,9 +198,6 @@ func (R *Runtime) Init(needs Needs) error {
 			return err
 		}
 	}
-	if needs.Agent {
-		return R.InitAgent()
-	}
 	return nil
 }
 
@@ -176,39 +205,40 @@ func (R *Runtime) Init(needs Needs) error {
 // R.DB (and optional shared R.DAG). Call after Load, Enrich, and InitServices.
 // Idempotent per Runtime.
 func (R *Runtime) InitAgent() error {
-    if R.agentRT != nil {
-        return nil
-    }
-    if R.DB == nil {
-        if err := R.InitServices(); err != nil {
-            return err
-        }
-    }
-    cfg := R.AgentConfig()
-    if cfg == nil {
-        if err := R.Enrich(); err != nil {
-            return err
-        }
-        cfg = R.AgentConfig()
-    }
-    ar, err := aruntime.NewRuntime(aruntime.Params{
-        Ctx:     R.Ctx,
-        AppName: "veg",
-        DB:      R.DB,
-        Config:  cfg,
-        Dagger:  R.DAG,
-    })
-    if err != nil {
-        return err
-    }
-    if err := ar.SetupModels(); err != nil {
-        return err
-    }
-    if err := ar.SetupTokenizer(); err != nil {
-        return err
-    }
-    ar.StartModelInfoFetch()
-    R.agentRT = ar
-    return nil
+	if R.agentRT != nil {
+		return nil
+	}
+	if R.DB == nil {
+		if err := R.InitServices(); err != nil {
+			return err
+		}
+	}
+	cfg := R.AgentConfig()
+	if cfg == nil {
+		if err := R.Enrich(); err != nil {
+			return err
+		}
+		cfg = R.AgentConfig()
+	}
+	ar, err := aruntime.NewRuntime(aruntime.Params{
+		Ctx:     R.Ctx,
+		AppName: "veg",
+		DB:      R.DB,
+		Config:  cfg,
+		Dagger:  R.DAG,
+	})
+	if err != nil {
+		return err
+	}
+	if err := ar.SetupModels(); err != nil {
+		ar.Close()
+		return err
+	}
+	if err := ar.SetupTokenizer(); err != nil {
+		ar.Close()
+		return err
+	}
+	ar.StartModelInfoFetch()
+	R.agentRT = ar
+	return nil
 }
-
