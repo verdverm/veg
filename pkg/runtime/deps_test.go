@@ -48,3 +48,22 @@ func TestRuntimesDoNotDependOnTheCLI(t *testing.T) {
 		Deny:  []string{"github.com/verdverm/veg/cmd/veg"},
 	})
 }
+
+func TestAgentRuntimeAndEnrichDAG(t *testing.T) {
+    deps, err := yagu.TransitiveDeps("./pkg/agent/runtime/...", "./pkg/enrich")
+    if err != nil {
+        t.Fatalf("transitive deps: %v", err)
+    }
+    for _, dep := range deps {
+        if dep == "github.com/verdverm/veg/cmd/veg/flags" {
+            continue
+        }
+        if yagu.HasAnyPrefix(dep, []string{
+            "github.com/verdverm/veg/pkg/runtime",
+            "github.com/verdverm/veg/cmd/veg",
+        }) {
+            t.Errorf("forbidden dependency %s", dep)
+        }
+    }
+}
+

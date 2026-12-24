@@ -1,12 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -16,7 +14,6 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
-	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/runtime"
@@ -29,63 +26,36 @@ type agentFilter func(*agent.Agentic) bool
 // (chat) can ignore it and use the agent runtime directly.
 var ErrNoMatches = errors.New("no matches found for given args and flags")
 
-func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, *aruntime.Runtime, error) {
-
-	// create our core runtime
+func prepRuntime(args []string, rflags flags.RootPflagpole, needs runtime.Needs) (*runtime.Runtime, *aruntime.Runtime, error) {
 	r, err := runtime.New(args, rflags)
 	if err != nil {
-		return nil, nil, err
+		return r, nil, err
+	}
+	if err := r.Init(runtime.Needs{
+		ContainerClient: needs.ContainerClient,
+		Registry:        needs.Registry,
+		DaggerEngine:    needs.DaggerEngine,
+		Dagger:          needs.Dagger,
+		Database:        needs.Database,
+	}); err != nil {
+		return r, nil, err
+	}
+	if err := r.Load(); err != nil {
+		return r, nil, cuetils.ExpandCueError(err)
+	}
+	if err := r.Enrich(); err != nil {
+		return r, nil, err
+	}
+	if needs.Agent {
+		if err := r.InitAgent(); err != nil {
+			return r, nil, err
+		}
 	}
 
-	err = r.Load()
 	if err != nil {
-		return nil, nil, cuetils.ExpandCueError(err)
+		return r, nil, err
 	}
-
-	err = r.InitServices()
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to init services: %v", err)
-	}
-
-	err = r.EnrichAgentic(nil, AgenticEnricher)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	if err := r.DaggerInit(); err != nil {
-		return nil, nil, fmt.Errorf("failed to init dagger: %w", err)
-	}
-	cfg := agentconfig.NewConfig()
-	if err := agentconfig.DecodeAgentics(cfg, r.Agentics); err != nil {
-		return nil, nil, err
-	}
-	cwd, _ := os.Getwd()
-	if err := agentconfig.PrepareTemplates(cfg, cwd); err != nil {
-		return nil, nil, err
-	}
-	ar, err := aruntime.NewRuntime(aruntime.Params{
-		Ctx:     context.Background(),
-		AppName: "veg",
-		DB:      r.DB,
-		Config:  cfg,
-		Dagger:  r.DAG,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create agent runtime: %v", err)
-	}
-	if err := ar.SetupModels(); err != nil {
-		return nil, nil, err
-	}
-	if err := ar.SetupTokenizer(); err != nil {
-		return nil, nil, err
-	}
-	ar.StartModelInfoFetch()
-
-	// TODO(runtime-cleanup): WS handlers and server startup are disabled;
-	// the TUIs call common.SessionChat directly in-process. Delete the ws
-	// wiring when veg server supersedes extension serving.
-	// ws.SetupHandlers(ar)
-	return r, ar, nil
+	return r, r.Agent(), nil
 }
 
 func AgenticEnricher(R *runtime.Runtime, e *agent.Agentic) error {
@@ -97,6 +67,7 @@ func commonStart(
 	args []string,
 	rflags flags.RootPflagpole,
 	aflags flags.AgentPflagpole,
+	needAgent bool,
 	filters ...agentFilter,
 ) (
 	R *runtime.Runtime,
@@ -106,8 +77,8 @@ func commonStart(
 ) {
 	args, cueargs := cuetils.PercentSplitArgs(args)
 
-	// check the runtime first before starting dagger
-	R, AR, err = prepRuntime(cueargs, rflags)
+	needs := runtime.Needs{Database: !needAgent, Agent: needAgent, Dagger: needAgent}
+	R, AR, err = prepRuntime(cueargs, rflags, needs)
 	if err != nil {
 		return R, AR, nil, err
 	}

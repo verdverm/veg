@@ -10,7 +10,7 @@ import (
 )
 
 func Main(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
-	R, AR, _, err := commonStart(args, rflags, aflags)
+	R, AR, _, err := commonStart(args, rflags, aflags, true)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}

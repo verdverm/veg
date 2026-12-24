@@ -12,6 +12,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// DAGGER_HOST is the default Dagger engine runner host for container environments.
+const DAGGER_HOST = "container://veg-dagger-engine"
+
 type localEnviron struct {
 	mx         sync.RWMutex
 	ctx        context.Context

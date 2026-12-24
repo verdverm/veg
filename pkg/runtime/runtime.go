@@ -20,6 +20,8 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
+	agentconfig "github.com/verdverm/veg/pkg/agent/config"
+	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/datamodel"
@@ -44,6 +46,8 @@ type Runtime struct {
 	dbLogFile *os.File
 	daggerMu  sync.Mutex
 	dagClient *dagclient.Client
+	agenticConfig *agentconfig.Config
+	agentRT       *aruntime.Runtime
 
 	// original flags used to load the CUE
 	Flags flags.RootPflagpole

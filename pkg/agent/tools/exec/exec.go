@@ -20,13 +20,13 @@ type ExecRequest struct {
 	Script string `json:"script"`
 }
 type ExecResult struct {
-	Index     int    `json:"index"`
-	ExitCode  int    `json:"exitCode"`
-	Stdout    string `json:"stdout"`
-	Stderr    string `json:"stderr"`
-	Status    string `json:"status"`
-	Error     string `json:"error,omitempty"`
-	Truncated bool   `json:"truncated,omitempty"`
+	Index     int                 `json:"index"`
+	ExitCode  int                 `json:"exitCode"`
+	Stdout    string              `json:"stdout"`
+	Stderr    string              `json:"stderr"`
+	Status    string              `json:"status"`
+	Error     string              `json:"error,omitempty"`
+	Truncated bool                `json:"truncated,omitempty"`
 	Note      string              `json:"note,omitempty"`
 	Trace     *policy.DenialTrace `json:"trace,omitempty"`
 }
