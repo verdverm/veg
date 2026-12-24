@@ -4,12 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 
-	dagclient "dagger.io/dagger"
 	dagger "dagger.io/dagger/core"
 	"gorm.io/gorm"
 )
@@ -22,30 +20,44 @@ type localEnviron struct {
 	containers map[string]*dagger.Container
 }
 
-var LE *localEnviron
+// Service is the environment service handle built over a shared Dagger query.
+type Service = localEnviron
 
-const DAGGER_HOST = "container://veg-dagger-engine"
+var (
+	leMu sync.Mutex
+	LE   *localEnviron
+)
 
-func Initialize(ctx context.Context, db *gorm.DB) (err error) {
-	os.Setenv("_EXPERIMENTAL_DAGGER_RUNNER_HOST", DAGGER_HOST)
-	LE = &localEnviron{
+// New builds an environment service over a caller-supplied Dagger query. It
+// never dials Dagger or mutates runner-host environment variables itself.
+func New(ctx context.Context, db *gorm.DB, dag *dagger.Query) (*Service, error) {
+	le := &localEnviron{
 		ctx:        ctx,
 		db:         db,
+		dag:        dag,
 		containers: make(map[string]*dagger.Container),
 	}
-	err = LE.AutoMigrate()
-	if err != nil {
-		return err
+	if err := le.AutoMigrate(); err != nil {
+		return nil, err
 	}
-	conn, err := dagclient.Connect(ctx)
-	if err != nil {
-		return err
+	return le, nil
+}
+
+// SetDefault registers le as the process-wide default for transitional
+// environ.Client() callers. Only the first registration wins; subsequent
+// calls return the existing default without overwriting it.
+func SetDefault(le *localEnviron) *localEnviron {
+	leMu.Lock()
+	defer leMu.Unlock()
+	if LE == nil {
+		LE = le
 	}
-	LE.dag = dagger.NewQuery(conn)
-	return nil
+	return LE
 }
 
 func Client() *localEnviron {
+	leMu.Lock()
+	defer leMu.Unlock()
 	if LE == nil {
 		panic("EnvironmentService(dagger) has not been initialized")
 	}

@@ -23,7 +23,7 @@ import (
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
 
-func (r *Runtime) executePrompt(parent context.Context, prompts []*vegsession.Prompt) {
+func (r *Runtime) executePrompt(parent context.Context, prompts []*vegsession.Prompt) error {
 	prompt := prompts[0]
 	runCtx, cancel := context.WithCancel(parent)
 	r.sessionsMx.Lock()
@@ -100,11 +100,12 @@ func (r *Runtime) executePrompt(parent context.Context, prompts []*vegsession.Pr
 			}
 			r.publishPrompt(queued.SessionID, PromptUpdate{Prompt: queued, Err: runErr})
 		}
-		return
+		return runErr
 	}
 	for _, queued := range prompts {
 		r.publishPrompt(queued.SessionID, PromptUpdate{Prompt: queued})
 	}
+	return nil
 }
 
 // executeAgent owns session/environment preparation and ADK execution. Queue

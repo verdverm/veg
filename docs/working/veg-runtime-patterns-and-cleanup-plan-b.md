@@ -286,7 +286,7 @@ Each slice is independently mergeable, keeps the old TUI working at the UI level
 - No behavior change yet in `AR`; old `BackfillAgentic` temporarily calls the moved exported functions until PR-6 deletes it.
 - Done when: `go test ./pkg/agent/config ./pkg/agent/runtime` passes.
 
-### PR-6 — `AR` plain-params construction, shared Dagger environ, queue failure halt, and `BackfillAgentic` deletion
+### PR-6 — `AR` plain-params construction, shared Dagger environ, queue failure halt, and `BackfillAgentic` deletion — DONE
 - Split `AR.initServices` into session service setup and environ setup. Replace `NewRuntime(hr *vegruntime.Runtime)` with `NewRuntime(p Params)` per §4.1; remove `vegruntime` import, `VegRuntime` field, and dead `Envs` field. Constructor no longer auto-runs `initServer`, `RecoverPrompts`, or Dagger dialing.
 - `environ`: add `environ.New(ctx, db, dag *dagger.Query)` using caller-supplied `*dagger.Query` (no `dagclient.Connect` inside), guarded once-only default registration for transitional `environ.Client()` callers (mutex-protected, no silent `LE` overwrite/re-dial). `AR` gets environ from `Params.Environ` or builds it from `Params.Dagger` (`R.DAG` from core).
 - Move `r.Agentic = cfg` into construction from `Params.Config` (passed by core from enriched config); move Echo route setup to opt-in `MountRoutes`/`InitServer` receiving `r.Agentic` directly. Update `pkg/agent/cmd/runtime.go` and mechanical-only `pkg/extension/cmd.go`.

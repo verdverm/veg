@@ -3,16 +3,134 @@ package runtime
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/glebarez/sqlite"
+	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
+	"google.golang.org/adk/v2/session"
 )
 
-// stubPromptQueue is an in-memory PromptQueue. Tests set the claims and the
-// errors it returns for each call; every method records what was asked of it.
+// stubSessionSvc lets NewRuntime run without DB migrations.
+type stubSessionSvc struct {
+	session.Service
+}
+
+func TestFailureHaltsQueueDraining(t *testing.T) {
+	// First claim fails execution (unmarshal error on invalid payload);
+	// second batch must never be claimed or executed.
+	q := &stubPromptQueue{
+		claims: [][]*vegsession.Prompt{
+			{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte("not-json")}},
+			{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte(`{"text":"second"}`)}},
+		},
+	}
+	r := newPromptTestRuntime(q)
+	r.sessions["s1"] = &common.Session{Sid: "s1", PromptRunning: true, PromptPending: true}
+	r.runPrompts(context.Background(), "s1")
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.claimN != 1 {
+		t.Fatalf("claimed %d batches, want 1 (queue did not halt on failure)", q.claimN)
+	}
+	if len(q.failed) != 1 {
+		t.Fatalf("failed prompts = %d, want 1", len(q.failed))
+	}
+	if s := r.sessions["s1"]; s.PromptRunning || s.PromptPending {
+		t.Fatalf("queue flags left set after failure: %+v", s)
+	}
+}
+
+func TestClaimErrorWithPendingDoesNotRestart(t *testing.T) {
+	q := &stubPromptQueue{claimErr: errors.New("claim failed")}
+	r := newPromptTestRuntime(q)
+	r.sessions["s1"] = &common.Session{Sid: "s1", PromptRunning: true, PromptPending: true}
+	r.runPrompts(context.Background(), "s1")
+
+	q.mu.Lock()
+	n := len(q.claimed)
+	q.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("claim calls = %d, want 1 (must not re-spawn on claim error)", n)
+	}
+	s := r.sessions["s1"]
+	if s.PromptRunning || s.PromptPending {
+		t.Fatalf("flags left set after claim error: %+v", s)
+	}
+}
+
+func TestNewRuntimeDoesNotRecoverOrResume(t *testing.T) {
+	ctx := context.Background()
+	base, err := vegsession.NewSessionService(sqlite.Open(filepath.Join(t.TempDir(), "t.db")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := vegsession.AutoMigrate(base); err != nil {
+		t.Fatal(err)
+	}
+	pq := base.(vegsession.PromptQueue)
+	if _, err := base.Create(ctx, &session.CreateRequest{AppName: "app", UserID: "u", SessionID: "s1"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, status := range []vegsession.PromptStatus{vegsession.PromptQueued, vegsession.PromptRunning} {
+		p, err := pq.EnqueuePrompt(ctx, vegsession.EnqueuePromptRequest{
+			AppName: "app", UserID: "u", SessionID: "s1", Payload: map[string]any{"text": "hi"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status == vegsession.PromptRunning {
+			if _, err := pq.ClaimNextPrompts(ctx, vegsession.ClaimPromptRequest{AppName: "app", SessionID: "s1"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_ = p
+		_ = i
+	}
+	before, err := pq.ListPrompts(ctx, vegsession.ListPromptsRequest{AppName: "app", SessionID: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ar, err := NewRuntime(Params{SessionSvc: base, PromptQueue: pq})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ar.Close()
+	after, err := pq.ListPrompts(ctx, vegsession.ListPromptsRequest{AppName: "app", SessionID: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != len(after) {
+		t.Fatalf("prompt count changed: %d -> %d", len(before), len(after))
+	}
+	for i := range before {
+		if before[i].Status != after[i].Status {
+			t.Fatalf("prompt %d status mutated by NewRuntime: %s -> %s", i, before[i].Status, after[i].Status)
+		}
+	}
+}
+
+func TestSetupModelsKeysByConfigMapName(t *testing.T) {
+	cfg := agentconfig.NewConfig()
+	cfg.Models["fallback-name"] = agentconfig.Model{Name: "fallback-name", Id: "m-id", Provider: "openai", BaseURL: "http://127.0.0.1:1/v1"}
+	ar, err := NewRuntime(Params{SessionSvc: stubSessionSvc{}, PromptQueue: &stubPromptQueue{}, Config: cfg})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ar.SetupModels(); err != nil {
+		t.Fatal(err)
+	}
+	if ar.Models["fallback-name"] == nil {
+		t.Fatalf("model not keyed by cfg.Models key: %v", ar.Models)
+	}
+}
+
+// stubPromptQueue is an in-memory PromptQueue for unit tests.
 type stubPromptQueue struct {
 	vegsession.PromptQueue
 	mu       sync.Mutex
@@ -24,6 +142,7 @@ type stubPromptQueue struct {
 	queued   []vegsession.PromptSession
 	queueErr error
 	claimed  []vegsession.ClaimPromptRequest
+	failed   []vegsession.FailPromptRequest
 	recovs   int
 	lists    int
 	done     chan struct{}
@@ -51,11 +170,15 @@ func (q *stubPromptQueue) RecoverRunningPrompts(context.Context, vegsession.Reco
 	return q.recover, q.recErr
 }
 
-func (q *stubPromptQueue) ListQueuedSessions(context.Context, string) ([]vegsession.PromptSession, error) {
+func (q *stubPromptQueue) FailPrompt(_ context.Context, req vegsession.FailPromptRequest) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.lists++
-	return q.queued, q.queueErr
+	q.failed = append(q.failed, req)
+	return nil
+}
+
+func (q *stubPromptQueue) CompletePrompt(_ context.Context, req vegsession.CompletePromptRequest) error {
+	return nil
 }
 
 func newPromptTestRuntime(queue vegsession.PromptQueue) *Runtime {
@@ -198,7 +321,7 @@ func TestFinishPromptsRequeuesPending(t *testing.T) {
 	q := &stubPromptQueue{}
 	r := newPromptTestRuntime(q)
 	r.sessions["s1"] = &common.Session{Sid: "s1", PromptRunning: true}
-	r.finishPrompts("s1")
+	r.finishPrompts("s1", true)
 	r.sessionsMx.RLock()
 	s := r.sessions["s1"]
 	r.sessionsMx.RUnlock()
@@ -216,7 +339,7 @@ func TestFinishPromptsRequeuesPending(t *testing.T) {
 	q = &stubPromptQueue{claimErr: errors.New("stop")}
 	r = newPromptTestRuntime(q)
 	r.sessions["s2"] = &common.Session{Sid: "s2", PromptRunning: true, PromptPending: true}
-	r.finishPrompts("s2")
+	r.finishPrompts("s2", true)
 	deadline := time.After(5 * time.Second)
 	for {
 		q.mu.Lock()
@@ -263,26 +386,36 @@ func TestRecoverPrompts(t *testing.T) {
 	}
 }
 
-func TestResumeQueuedPrompts(t *testing.T) {
-	q := &stubPromptQueue{queueErr: errors.New("list failed")}
+func TestResumeSessionQueueDoesNotRunAllSessions(t *testing.T) {
+	q := &stubPromptQueue{claimErr: errors.New("stop")}
 	r := newPromptTestRuntime(q)
-	r.ResumeQueuedPrompts() // must not panic on a list error
-
-	q = &stubPromptQueue{queued: []vegsession.PromptSession{{AppName: "app", SessionID: "s1"}}, claimErr: errors.New("stop")}
-	r = newPromptTestRuntime(q)
-	r.ResumeQueuedPrompts()
+	// Zero claims until an explicit per-session resume is requested.
+	q.mu.Lock()
+	n := len(q.claimed)
+	q.mu.Unlock()
+	if n != 0 {
+		t.Fatalf("unexpected claims before resume: %d", n)
+	}
+	r.ResumeSessionQueue("s1")
 	deadline := time.After(5 * time.Second)
 	for {
 		q.mu.Lock()
-		n := q.claimN + len(q.claimed)
+		n := len(q.claimed)
 		q.mu.Unlock()
 		if n > 0 {
 			break
 		}
 		select {
 		case <-deadline:
-			t.Fatal("queued session was not resumed")
+			t.Fatal("explicitly resumed session was not claimed")
 		case <-time.After(time.Millisecond):
 		}
 	}
+	q.mu.Lock()
+	for _, c := range q.claimed {
+		if c.SessionID != "s1" {
+			t.Fatalf("resumed unexpected session %q", c.SessionID)
+		}
+	}
+	q.mu.Unlock()
 }

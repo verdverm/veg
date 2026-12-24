@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,6 +16,7 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
+	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/runtime"
@@ -49,12 +52,34 @@ func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, *
 		return nil, nil, err
 	}
 
-	ar, err := aruntime.NewRuntime(r)
+	if err := r.DaggerInit(); err != nil {
+		return nil, nil, fmt.Errorf("failed to init dagger: %w", err)
+	}
+	cfg := agentconfig.NewConfig()
+	if err := agentconfig.DecodeAgentics(cfg, r.Agentics); err != nil {
+		return nil, nil, err
+	}
+	cwd, _ := os.Getwd()
+	if err := agentconfig.PrepareTemplates(cfg, cwd); err != nil {
+		return nil, nil, err
+	}
+	ar, err := aruntime.NewRuntime(aruntime.Params{
+		Ctx:     context.Background(),
+		AppName: "veg",
+		DB:      r.DB,
+		Config:  cfg,
+		Dagger:  r.DAG,
+	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to create agent runtime: %v", err)
 	}
-
-	ar.BackfillAgentic()
+	if err := ar.SetupModels(); err != nil {
+		return nil, nil, err
+	}
+	if err := ar.SetupTokenizer(); err != nil {
+		return nil, nil, err
+	}
+	ar.StartModelInfoFetch()
 
 	// TODO(runtime-cleanup): WS handlers and server startup are disabled;
 	// the TUIs call common.SessionChat directly in-process. Delete the ws
