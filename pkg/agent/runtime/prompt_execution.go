@@ -145,9 +145,10 @@ func (r *Runtime) executeAgent(ctx context.Context, prompt *vegsession.Prompt, p
 	}
 	for event, iterErr := range adkRunner.Run(ctx, payload.User, payload.Sid, userMessage, agent.RunConfig{StreamingMode: agent.StreamingModeSSE}, runner.WithYieldUserMessage()) {
 		if iterErr != nil {
+			// Runner-level errors are terminal for the invocation. Stop pulling
+			// immediately so ADK unwinds the workflow instead of hanging on it.
 			runErr = errors.Join(runErr, iterErr)
-			r.publishPrompt(prompt.SessionID, PromptUpdate{Prompt: prompt, Err: iterErr})
-			continue
+			break
 		}
 		if event == nil {
 			continue
@@ -344,7 +345,7 @@ func (r *Runtime) finalizeInterruptedCalls(ctx context.Context, prompt *vegsessi
 				continue
 			}
 			group := groupFor(event)
-			group.parts = append(group.parts, &genai.Part{FunctionResponse: &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: map[string]any{"status": "interrupted", "error": "Tool execution was interrupted by the user"}}})
+			group.parts = append(group.parts, &genai.Part{FunctionResponse: &genai.FunctionResponse{ID: call.ID, Name: call.Name, Response: map[string]any{"status": "interrupted", "error": "No tool result recorded: the run stopped or the server restarted before the response was persisted. This is synthetic cleanup, not a user interruption or permission denial; tool outcome is unknown, so verify state before retrying."}}})
 			responses[toolResponseKey{invocationID: event.InvocationID, callID: call.ID}] = struct{}{}
 		}
 	}
