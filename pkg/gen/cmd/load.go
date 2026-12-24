@@ -2,73 +2,73 @@ package cmd
 
 import (
 	"fmt"
+
+	"github.com/verdverm/veg/pkg/enrich"
+	"github.com/verdverm/veg/pkg/gen"
 )
 
-// Reload clears and reloads a runtime, rereading inputs and reprocessing everything.
-//
-// Deprecated: kept only as a non-watch compatibility shim for gen initial load
-// and create's in-memory re-decode. Watch mode is disabled; do not use Reload
-// for hot-reloading a shared live runtime.
-func (R *Runtime) Reload(fast bool) (err error) {
-	R.Lock()
-	defer R.Unlock()
-
+// EnrichLoad runs datamodel and generator enrichment over the already-loaded
+// CUE value, or reloads CUE first when fast is false. Used by gen and create for
+// in-memory re-decode after filling create inputs; no watch or mutex coupling.
+func (R *Runtime) EnrichLoad(fast bool) (err error) {
 	if R.Flags.Verbosity > 1 {
-		fmt.Printf("Runtime.Reload(%v)\n", fast)
+		fmt.Printf("Runtime.EnrichLoad(%v)\n", fast)
 	}
 
-	R.Clear()
-
 	if !fast {
-		err = R.Load()
-		if err != nil {
+		if err = R.Load(); err != nil {
 			return err
 		}
 	}
 
-	err = R.localLoad()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	return R.localEnrich()
 }
 
-func (R *Runtime) localLoad() error {
-	err := R.EnrichDatamodels(nil, EnrichDatamodelBuilder(R))
-	if err != nil {
+func (R *Runtime) localEnrich() error {
+	// Decode datamodels unfiltered so history FillPath into R.Value is complete
+	// before generator decode, then select and decode only requested generators.
+	if err := R.EnrichWith(enrich.Options{
+		SkipAgenticConfig:    true,
+		DecodeDatamodels:     true,
+		EnrichDatamodelValue: true,
+	}); err != nil {
 		return err
 	}
 
-	// fmt.Println(R.Value)
-
-	// inject history & diffs
-	//err = R.()
-	//if err != nil {
-	//  return err
-	//}
-
-	// the generators to load up
 	gens := R.GenFlags.Generator
-	// we want to skip any generators
-	// if we are in adhoc mode and haven't set -G
 	if len(R.GenFlags.Template) > 0 && len(gens) == 0 {
-		// this value should not match user data
-		// so we effectively omit all generators, besides adhoc
+		// Adhoc mode omits project generators unless -G is set.
 		gens = []string{"VEG_ADHOC_OMIT_GENERATORS"}
 	}
-
-	err = R.EnrichGenerators(gens, EnrichGeneratorBuilder(R))
+	selected := enrich.FilterNames(R.Generators, func(g *gen.Generator) string {
+		return g.Veg.Metadata.Name
+	}, gens)
+	decoded, err := enrich.DecodeGenerators(selected, R.Value, R.genOptionsValue())
 	if err != nil {
 		return err
 	}
+	R.Generators = decoded
 
-	err = R.Initialize()
-	if err != nil {
-		return err
+	return R.Initialize()
+}
+
+func (R *Runtime) genOptionsValue() enrich.GenOptions {
+	rootModule := ""
+	if len(R.BuildInstances) > 0 {
+		rootModule = R.BuildInstances[0].Module
 	}
-
-	return nil
+	return enrich.GenOptions{
+		Verbosity:      R.Flags.Verbosity,
+		Diff3:          R.GenFlags.Diff3,
+		Diff3FlagSet:   R.Diff3FlagSet,
+		NoFormat:       R.GenFlags.NoFormat,
+		RootModuleName: rootModule,
+		CueModuleRoot:  R.CueModuleRoot,
+		CueExtractDir:  R.CueExtractDir,
+		WorkingDir:     R.WorkingDir,
+		CwdToRoot:      R.CwdToRoot,
+		DepMapping:     R.DepMapping,
+	}
 }
 
 func (R *Runtime) Initialize() error {
@@ -76,23 +76,5 @@ func (R *Runtime) Initialize() error {
 		fmt.Printf("Runtime.Initialize()\n")
 	}
 
-	err := R.CreateAdhocGenerator()
-	if err != nil {
-		return err
-	}
-
-	/*
-		for _, G := range R.Generators {
-			errs := G.Initialize()
-			if len(errs) != 0 {
-				var emsg string
-				for _, err := range errs {
-					emsg += fmt.Sprintf("%s\n", err.Error())
-				}
-				return fmt.Errorf("while initializing %s:\n%s", G.Veg.Path, emsg)
-			}
-		}
-	*/
-
-	return nil
+	return R.CreateAdhocGenerator()
 }

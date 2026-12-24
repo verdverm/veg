@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -120,11 +121,22 @@ func (R *Runtime) AgentConfig() *agentconfig.Config {
 
 // Enrich performs eager, unfiltered enrichment across all features.
 func (R *Runtime) Enrich() error {
-	var rootModule string
-	if len(R.BuildInstances) > 0 {
-		rootModule = R.BuildInstances[0].Module
+	return R.EnrichWith(enrich.Options{})
+}
+
+// EnrichWith runs Enrich with explicit datamodel/generator decode options,
+// updating R's collections (and R.Value when datamodel fill-back ran).
+func (R *Runtime) EnrichWith(opts enrich.Options) error {
+	if len(R.BuildInstances) > 0 && opts.RootModuleName == "" {
+		opts.RootModuleName = R.BuildInstances[0].Module
 	}
-	res, err := enrich.All(R.Nodes, enrich.Options{Cwd: R.WorkingDir, RootModuleName: rootModule})
+	if opts.Cwd == "" {
+		opts.Cwd = R.WorkingDir
+	}
+	if opts.Value == (cue.Value{}) && (opts.DecodeDatamodels || opts.Gen != nil) {
+		opts.Value = R.Value
+	}
+	res, err := enrich.All(R.Nodes, opts)
 	if err != nil {
 		return err
 	}
@@ -134,6 +146,9 @@ func (R *Runtime) Enrich() error {
 	R.Workflows = res.Flows
 	R.Datamodels = res.Datamodels
 	R.Generators = res.Generators
+	if opts.DecodeDatamodels && opts.Value.Exists() {
+		R.Value = res.Value
+	}
 	return nil
 }
 
