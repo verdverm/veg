@@ -48,12 +48,12 @@ func TestBatchHierarchyAndUnlimited(t *testing.T) {
 	p := compileLimits(t, config.Limits{
 		Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(1)}},
 	})
-	if err := p.CheckBatch("fs_read", 2); err == nil {
+	if v := p.CheckBatch("fs_read", 2, Usage{}); v.Allowed() {
 		t.Fatal("tool batch limit should apply")
 	}
 	p = compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxBatchSize: intp(-1)}}})
-	if err := p.CheckBatch("fs_read", 10000); err != nil {
-		t.Fatalf("-1 must disable limit: %v", err)
+	if v := p.CheckBatch("fs_read", 10000, Usage{}); !v.Allowed() {
+		t.Fatalf("-1 must disable limit: %+v", v)
 	}
 }
 
@@ -75,11 +75,11 @@ func TestToolSelectorPrecedence(t *testing.T) {
 
 func TestOutputPrefixAndMetadata(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
-	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
-	if got.Notice == "" || got.Content == "" || got.Original <= got.Kept {
+	got := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen")
+	if got.Notice == "" || got.Text == "" || got.Remaining <= got.Keep {
 		t.Fatalf("truncation result = %+v", got)
 	}
-	want := fmt.Sprintf("kept %d of %d tokens", got.Kept, got.Original)
+	want := fmt.Sprintf("kept %d of %d tokens", got.Keep, got.Keep+got.Remaining)
 	if !strings.Contains(got.Notice, want) {
 		t.Fatalf("notice = %q, want %q", got.Notice, want)
 	}
@@ -93,7 +93,7 @@ func TestPerToolGuidance(t *testing.T) {
 			Rules:    map[string]config.ToolGuidanceRule{"exec": {MaxOutputTokens: "exec-specific"}},
 		}},
 	})
-	got := p.LimitItemOutput(context.Background(), "exec", "one two three four five six seven eight")
+	got := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight")
 	if !strings.Contains(got.Notice, "exec-specific") || strings.Contains(got.Notice, "generic") {
 		t.Fatalf("notice = %q", got.Notice)
 	}
@@ -105,13 +105,23 @@ func callPart(id, name string) *genai.Part {
 
 func TestParallelToolCallsStepLimit(t *testing.T) {
 	p := compileLimits(t, config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}})
-	v := p.CheckParallelCalls(4)
+	v := parallelVerdict(p, 4)
 	if v.Kind != Trim || v.Keep != 2 || v.Scope != "step" || v.Limit != "maxToolCalls" {
 		t.Fatalf("verdict = %+v", v)
 	}
-	if allowed := p.CheckParallelCalls(2); allowed.Kind != Allow {
+	if allowed := parallelVerdict(p, 2); allowed.Kind != Allow {
 		t.Fatalf("at-limit verdict = %+v", allowed)
 	}
+}
+
+// parallelVerdict runs the response check on a bare response that requests
+// exactly n calls, the step-scope row of CheckModelResponse.
+func parallelVerdict(p *Policy, n int) Verdict {
+	parts := make([]*genai.Part, 0, n)
+	for i := 0; i < n; i++ {
+		parts = append(parts, callPart(fmt.Sprintf("%d", i), "fs_read"))
+	}
+	return p.CheckModelResponse(&model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}, Usage{})
 }
 
 func TestCheckSessionUsesSuppliedUsage(t *testing.T) {
@@ -365,7 +375,7 @@ func TestCheckToolResultTrimSpecAndCapTakeSmallerKeep(t *testing.T) {
 
 func TestCheckParallelCallsAllowHasNoNegativeRemaining(t *testing.T) {
 	p := compileLimits(t, config.Limits{Step: config.StepLimits{MaxToolCalls: intp(-1)}})
-	if v := p.CheckParallelCalls(3); v.Remaining != -1 {
+	if v := parallelVerdict(p, 3); v.Remaining != -1 {
 		t.Fatalf("unlimited remaining = %d, want the -1 sentinel", v.Remaining)
 	}
 }
@@ -385,8 +395,8 @@ func TestTrimInheritsUpwardToSession(t *testing.T) {
 
 func TestZeroOutputTokensRetainsNothing(t *testing.T) {
 	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(0)}}})
-	got := p.LimitItemOutput(context.Background(), "exec", "some output")
-	if got.Content != "" || got.Kept != 0 || got.Notice == "" {
+	got := p.CheckToolResult(context.Background(), "exec", "some output")
+	if got.Text != "" || got.Keep != 0 || got.Notice == "" {
 		t.Fatalf("zero-limit result = %+v", got)
 	}
 }
@@ -398,8 +408,8 @@ func TestNilTokenizerBypassesOutputLimits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := p.LimitItemOutput(context.Background(), "exec", "unmodified")
-	if got.Content != "unmodified" || got.Notice != "" {
+	got := p.CheckToolResult(context.Background(), "exec", "unmodified")
+	if got.Text != "" || got.Notice != "" {
 		t.Fatalf("nil-tokenizer result = %+v", got)
 	}
 	if v := p.CheckToolResult(context.Background(), "exec", "hello"); v.Kind != Allow {
@@ -412,9 +422,9 @@ func TestStepGuidance(t *testing.T) {
 		Limits:   config.Limits{Step: config.StepLimits{MaxOutputTokens: intp(1)}},
 		Guidance: config.Guidance{Step: config.StepGuidance{MaxOutputTokens: "step-specific"}},
 	})
-	got := p.LimitItemOutput(context.Background(), "exec", "a b c")
+	got := p.CheckToolResult(context.Background(), "exec", "a b c")
 	_ = got
-	limit := p.LimitText(context.Background(), "one two three four")
+	limit := p.OutputTokens(context.Background(), "step", "", "one two three four")
 	if !strings.Contains(limit.Notice, "step-specific") {
 		t.Fatalf("step guidance = %q", limit.Notice)
 	}
@@ -431,5 +441,110 @@ func TestChecksArePureAndIdempotent(t *testing.T) {
 	}
 	if u.Session.Turns != before {
 		t.Fatal("usage was mutated by a check")
+	}
+}
+
+// Every limit verdict names the observed value and the configured cap so the
+// model can tell what went over and by how much.
+func TestLimitVerdictsCarryObservedAndMax(t *testing.T) {
+	cases := []struct {
+		name   string
+		limits config.Limits
+		usage  Usage
+		want   []string
+	}{
+		{
+			name:   "session steps admission",
+			limits: config.Limits{Session: config.SessionLimits{MaxSteps: intp(2)}},
+			usage:  Usage{Session: ScopeUsage{Steps: 3}},
+			want:   []string{"3 steps", "max is 2", "invocation admission"},
+		},
+		{
+			name:   "session output tokens",
+			limits: config.Limits{Session: config.SessionLimits{MaxOutputTokens: intp(10)}},
+			usage:  Usage{Session: ScopeUsage{OutputTokens: 12}},
+			want:   []string{"12 output tokens", "max is 10"},
+		},
+		{
+			name:   "turn output tokens",
+			limits: config.Limits{Turn: config.TurnLimits{MaxOutputTokens: intp(10)}},
+			usage:  Usage{Turn: ScopeUsage{OutputTokens: 5}},
+			want:   []string{"turn output would reach 11 tokens", "max is 10", "step added 6"},
+		},
+		{
+			name:   "per-tool call limit",
+			limits: config.Limits{Tools: config.ToolLimitConfig{Rules: map[string]config.ToolLimitRule{"exec": {MaxToolCalls: intp(2)}}}},
+			usage:  Usage{Turn: ScopeUsage{ToolCalls: map[string]int{"exec": 2}}},
+			want:   []string{"exec call 3", "2 per-tool limit", "2 completed"},
+		},
+		{
+			name:   "per-turn call limit",
+			limits: config.Limits{Turn: config.TurnLimits{MaxToolCalls: intp(1)}},
+			usage:  Usage{Turn: ScopeUsage{Calls: 1, ToolCalls: map[string]int{"exec": 1}}},
+			want:   []string{"exec call/response pair 2", "1 per-turn limit", "1 completed pairs"},
+		},
+		{
+			name:   "session tool call budget",
+			limits: config.Limits{Session: config.SessionLimits{MaxToolCalls: intp(1)}},
+			usage:  Usage{Session: ScopeUsage{Calls: 1, ToolCalls: map[string]int{}}},
+			want:   []string{"1 completed tool call/response pairs", "2 pending", "max is 1"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := compileLimits(t, tc.limits)
+			var v Verdict
+			switch tc.name {
+			case "session steps admission", "session output tokens":
+				v = p.CheckSession(tc.usage)
+			case "turn output tokens", "session tool call budget":
+				resp := &model.LLMResponse{
+					Content:       genai.NewContentFromText("next", genai.RoleModel),
+					UsageMetadata: &genai.GenerateContentResponseUsageMetadata{CandidatesTokenCount: 6},
+				}
+				if tc.name == "session tool call budget" {
+					resp.Content = &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+						callPart("1", "fs_read"), callPart("2", "exec"),
+					}}
+				}
+				v = p.CheckModelResponse(resp, tc.usage)
+			default:
+				v = p.CheckToolLimits("exec", 1, tc.usage)
+			}
+			if v.Kind != Stop && v.Kind != Deny {
+				t.Fatalf("verdict = %+v", v)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(v.Detail, want) {
+					t.Errorf("detail %q missing %q", v.Detail, want)
+				}
+				if !strings.Contains(v.Notice, want) {
+					t.Errorf("notice %q missing %q", v.Notice, want)
+				}
+			}
+		})
+	}
+}
+
+// A trim verdict names which cap applied and its configured value.
+func TestToolResultTrimNamesTheCap(t *testing.T) {
+	p := compileLimits(t, config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(2)}}})
+	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
+	if v.Kind != Trim || !strings.Contains(v.Detail, "maxOutputTokens=2") {
+		t.Fatalf("trim detail does not name the cap: %+v", v)
+	}
+	if !strings.Contains(v.Detail, "tokens remaining") {
+		t.Fatalf("trim detail lost the remaining count: %+v", v)
+	}
+}
+
+func TestToolResultTrimNamesTheTrimSpec(t *testing.T) {
+	p := compilePolicy(t, config.Policy{
+		Limits: config.Limits{Tools: config.ToolLimitConfig{Limits: config.LimitSet{MaxOutputTokens: intp(500)}}},
+		Trim:   config.Trim{Tools: &config.TrimSpec{First: 2}},
+	})
+	v := p.CheckToolResult(context.Background(), "exec", "one two three four five six seven eight nine ten")
+	if v.Kind != Trim || !strings.Contains(v.Detail, "trim.first=2") {
+		t.Fatalf("trim detail does not name the trim spec: %+v", v)
 	}
 }

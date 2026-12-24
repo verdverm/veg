@@ -11,6 +11,12 @@ func scopePolicy(t *testing.T, perms config.Permissions) *Policy {
 	return compilePerms(t, perms)
 }
 
+// permissive reports whether an authorization check allowed the resource.
+func permissive(v Verdict) bool { return v.Kind == Allow }
+
+// filtered reports whether the resource was excluded from results.
+func filtered(v Verdict) bool { return v.Kind == Filter }
+
 // features alone must not arm a pattern policy: the whole agent is left
 // unrestricted, including other tools and their settings.
 func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
@@ -23,7 +29,7 @@ func TestExecFeaturesOnlyDoesNotBlockEverything(t *testing.T) {
 		{"fs_write", "src/main.go"},
 		{"fs_del", "build/artifact"},
 	} {
-		if d := p.Authorize(tc.tool, tc.resource); !d.Allowed || d.Filter {
+		if d := p.Authorize(tc.tool, tc.resource); !permissive(d) {
 			t.Fatalf("%s %q: %+v", tc.tool, tc.resource, d)
 		}
 	}
@@ -38,10 +44,10 @@ func TestExecFeaturesOnlyStillChecksShellFeatures(t *testing.T) {
 		"exec": {Features: config.ExecFeatures{AllowPipelines: false}},
 	})
 	d := p.Authorize("exec", "echo x | cat")
-	if d.Allowed || d.Rule.Pattern != "<invalid shell script>" {
+	if permissive(d) || d.Rule.Pattern != "<invalid shell script>" {
 		t.Fatalf("%+v", d)
 	}
-	if !p.Authorize("exec", "echo x").Allowed {
+	if !permissive(p.Authorize("exec", "echo x")) {
 		t.Fatal("plain command was denied")
 	}
 }
@@ -54,16 +60,16 @@ func TestSelectorDoesNotLeakToOtherTools(t *testing.T) {
 		"fs_read":  {Patterns: []config.PermissionPattern{{Pattern: "**", Effect: "deny"}}},
 		"fs_write": {},
 	})
-	if !p.Authorize("fs_write", "anything").Allowed {
+	if !permissive(p.Authorize("fs_write", "anything")) {
 		t.Fatal("fs_write was restricted by an unrelated selector")
 	}
-	if p.Authorize("fs_read", "anything").Allowed {
+	if permissive(p.Authorize("fs_read", "anything")) {
 		t.Fatal("fs_read deny did not apply")
 	}
-	if p.Authorize("exec", "go build").Allowed {
+	if permissive(p.Authorize("exec", "go build")) {
 		t.Fatal("exec patterns did not apply")
 	}
-	if !p.Authorize("fs_list", "anything").Allowed {
+	if !permissive(p.Authorize("fs_list", "anything")) {
 		t.Fatal("fs_list was restricted")
 	}
 }

@@ -100,7 +100,7 @@ func TestStrictExecDoesNotPublish(t *testing.T) {
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v2", ChangedPaths: []string{"/ok", "/.env"}, Results: []environ.ExecResponse{{Status: "ok", NextUri: "v1"}, {Status: "ok", NextUri: "v2"}}}, nil
 	}
-	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
+	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, nil, run)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -126,7 +126,7 @@ func TestExecDenialCarriesDeniedStatus(t *testing.T) {
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/.env"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
 	}
-	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
+	built, e := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, nil, run)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -153,7 +153,7 @@ func TestAllowedExecPublishes(t *testing.T) {
 	run := func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.ExecBatchResponse{NextUri: "v1", ChangedPaths: []string{"/ok"}, Results: []environ.ExecResponse{{Status: "ok"}}}, nil
 	}
-	built, _ := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, run)
+	built, _ := execWithRunner("exec", "", testPolicy(t, config.PermissionDenyStrict), nil, nil, run)
 	_, err := invoke(t, built.(interface {
 		Run(agent.Context, any) (map[string]any, error)
 	}), &testCtx{ContextMock: &agent.ContextMock{}, state: state}, ExecArgs{Requests: []ExecRequest{{Script: "ok"}}})

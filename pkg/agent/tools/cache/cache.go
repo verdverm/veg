@@ -53,7 +53,7 @@ type CacheEditArgs struct {
 	Key string `json:"key"` // path to a file
 	Old string `json:"old_string"`
 	New string `json:"new_string"`
-	Exp int    `json:"expected replacements"` // defaults to 1 if not set
+	Exp int    `json:"expected replacements,omitempty"` // defaults to 1 if not set
 }
 
 func CacheEdit(name, description string) (tool.Tool, error) {

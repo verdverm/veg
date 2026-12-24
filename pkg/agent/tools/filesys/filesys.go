@@ -114,8 +114,8 @@ type GlobResults struct {
 }
 
 type GrepRequest struct {
-	Path   string `json:"path"`
-	Glob   string `json:"glob"`
+	Path   string `json:"path,omitempty"`
+	Glob   string `json:"glob,omitempty"`
 	Regexp string `json:"regexp"`
 }
 
@@ -198,6 +198,13 @@ type DeleteResults struct {
 	Results []DeleteResult `json:"results"`
 }
 
+func batchUsage(f func() policy.Usage) policy.Usage {
+	if f != nil {
+		return f()
+	}
+	return policy.Usage{}
+}
+
 func listEntryPaths(base string, entries []environ.DirEntry) []string {
 	paths := make([]string, len(entries))
 	for i, entry := range entries {
@@ -258,10 +265,10 @@ func readFiles(ctx agent.Context, pol *policy.Policy, toolName string, requests 
 	return results
 }
 
-func FilesysRead(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysRead(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ReadArgs) (ReadResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ReadResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return ReadResults{}, &policy.VerdictError{Verdict: v}
 		}
 		return ReadFiles(ctx, pol, name, input.Requests), nil
 	}
@@ -271,10 +278,10 @@ func FilesysRead(name, description string, pol *policy.Policy) (tool.Tool, error
 	}, handler)
 }
 
-func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysList(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ListArgs) (ListResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ListResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return ListResults{}, &policy.VerdictError{Verdict: v}
 		}
 		results := ListResults{Results: make([]ListResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -321,10 +328,10 @@ func FilesysList(name, description string, pol *policy.Policy) (tool.Tool, error
 	}, handler)
 }
 
-func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysGlob(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GlobArgs) (GlobResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return GlobResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return GlobResults{}, &policy.VerdictError{Verdict: v}
 		}
 		results := GlobResults{Results: make([]GlobResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -369,10 +376,10 @@ func FilesysGlob(name, description string, pol *policy.Policy) (tool.Tool, error
 	}, handler)
 }
 
-func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysGrep(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input GrepArgs) (GrepResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return GrepResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return GrepResults{}, &policy.VerdictError{Verdict: v}
 		}
 		results := GrepResults{Results: make([]GrepResult, len(input.Requests))}
 		currUri, err := getAndCheckCurrEnv(ctx)
@@ -393,13 +400,13 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 			deniedCount := 0
 			for _, match := range matches {
 				fp, _ := match.FilePath(ctx)
-				decision := pol.Authorize(name, fp)
-				if !decision.Allowed && !decision.Filter {
+				d := pol.Authorize(name, fp)
+				if d.Kind != policy.Allow && d.Kind != policy.Filter {
 					results.Results[i].Status = consts.StatusDenied
-					results.Results[i].Error = policy.DenialMessage(decision, "grep results were withheld")
+					results.Results[i].Error = policy.DenialMessage(d, "grep results were withheld")
 					break
 				}
-				if !decision.Allowed {
+				if d.Kind != policy.Allow {
 					deniedCount++
 					continue
 				}
@@ -423,10 +430,10 @@ func FilesysGrep(name, description string, pol *policy.Policy) (tool.Tool, error
 	}, handler)
 }
 
-func FilesysEdit(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysEdit(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input EditArgs) (EditResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return EditResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return EditResults{}, &policy.VerdictError{Verdict: v}
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -455,10 +462,10 @@ func FilesysEdit(name, description string, pol *policy.Policy) (tool.Tool, error
 	}, handler)
 }
 
-func FilesysWrite(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysWrite(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input WriteArgs) (WriteResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return WriteResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return WriteResults{}, &policy.VerdictError{Verdict: v}
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -555,10 +562,10 @@ func FilesysCopy(name, description string) (tool.Tool, error) {
 	}, handler)
 }
 
-func FilesysDel(name, description string, pol *policy.Policy) (tool.Tool, error) {
+func FilesysDel(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input DeleteArgs) (DeleteResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return DeleteResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return DeleteResults{}, &policy.VerdictError{Verdict: v}
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {

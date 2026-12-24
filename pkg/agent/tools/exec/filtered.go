@@ -12,6 +12,10 @@ import (
 )
 
 func execFiltered(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (ExecResults, error) {
+	return execFilteredWithEnv(ctx, name, initial, scripts, timeoutSeconds, pol, progress, run, nil)
+}
+
+func execFilteredWithEnv(ctx agent.Context, name, initial string, scripts []string, timeoutSeconds int, pol *policy.Policy, progress func(string, int, int, string), run batchRunner, envVars envVarsLookup) (ExecResults, error) {
 	execCtx, cancel := context.WithTimeout(ctx, batchTimeout(timeoutSeconds))
 	defer cancel()
 	results := ExecResults{Results: make([]ExecResult, len(scripts))}
@@ -41,6 +45,30 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 			return interrupted()
 		}
 		emit(i, consts.StatusRunning)
+		var pairs []string
+		if envVars != nil && pol.NeedsExecEnv() {
+			var err error
+			pairs, err = envVars(execCtx, current)
+			if err != nil {
+				emit(i, consts.StatusError)
+				return ExecResults{}, err
+			}
+		}
+		if v := pol.AuthorizeExec(script, pairs); !v.Allowed() {
+			stampBatchTrace(v.Trace, i, len(scripts), i)
+			if v.Kind == policy.Filter {
+				msg := policy.DenialMessage(v, fmt.Sprintf("script %d of %d filtered out before execution (%d prior script(s) ran)", i+1, len(scripts), i))
+				results.Results[i] = ExecResult{Index: i, Status: consts.StatusDenied, Error: msg, Trace: v.Trace}
+				emit(i, consts.StatusDenied)
+				continue
+			}
+			msg := policy.DenialMessage(v, "script refused before execution; filesystem changes were not published and later scripts were not executed")
+			results.Results[i] = ExecResult{Index: i, Status: consts.StatusDenied, Error: msg, Trace: v.Trace}
+			results.Status = consts.StatusDenied
+			results.Error = msg
+			emit(i, consts.StatusDenied)
+			return results, nil
+		}
 		resp, err := run(execCtx, current, []string{script}, nil)
 		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			if len(resp.Results) > 0 {
@@ -67,10 +95,16 @@ func execFiltered(ctx agent.Context, name, initial string, scripts []string, tim
 		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
 		if len(denied) > 0 {
 			item.Status = consts.StatusDenied
-			item.Error = policy.DenialMessage(denied[0], "filesystem changes were not published; later scripts were not executed")
+			tr := stampBatchTrace(denied[0].Trace, i, len(scripts), i)
+			tr.Stage = "post_exec_fs"
+			tr.Notes = append(tr.Notes, "script passed pre-exec checks, then its filesystem changes were refused and discarded")
+			denied[0].Trace = tr
+			msg := policy.DenialMessage(denied[0], "filesystem changes were not published; later scripts were not executed")
+			item.Error = msg
+			item.Trace = tr
 			results.Results[i] = item
 			results.Status = consts.StatusDenied
-			results.Error = fmt.Sprintf("exec stopped at request %d; last published environment is %q", i, current)
+			results.Error = msg
 			emit(i, consts.StatusDenied)
 			return results, nil
 		}

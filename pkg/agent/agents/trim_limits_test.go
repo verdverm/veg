@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 
@@ -164,29 +165,30 @@ func fourParallelCalls() *model.LLMResponse {
 	return &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: parts}}
 }
 
-// trimResponseCalls must keep the calls it reports and report exactly how many
-// were dropped, without mutating the input response.
-func TestTrimResponseCallsKeepsAndReports(t *testing.T) {
-	ctx := context.Background()
+// trimResponseCalls returns only the kept calls for ADK and never mutates the
+// input response.
+func TestTrimResponseCallsKeepsOnlyKeptForADK(t *testing.T) {
 	pol, err := policy.Compile(config.Policy{Limits: config.Limits{Step: config.StepLimits{MaxToolCalls: intp(2)}}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp := fourParallelCalls()
-	out := trimResponseCalls(ctx, pol, resp, 2)
-	if got := parallelCallCount(out); got != 2 {
-		t.Fatalf("kept %d calls, want 2", got)
+	verdict := pol.CheckModelResponse(resp, policy.Usage{})
+	out, err := trimResponseCalls(&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, nil, resp, verdict)
+	if err != nil || countFuncCalls(out) != 2 {
+		t.Fatalf("kept %d calls, err=%v; want 2", countFuncCalls(out), err)
 	}
-	if got := parallelCallCount(resp); got != 4 {
-		t.Fatalf("input response was mutated: %d calls", got)
+	if countFuncCalls(resp) != 4 {
+		t.Fatal("input response was mutated")
 	}
-	var notice string
-	for _, part := range out.Content.Parts {
-		if part.Text != "" && part.Text != "thinking" {
-			notice = part.Text
+}
+
+func countFuncCalls(r *model.LLMResponse) int {
+	n := 0
+	for _, p := range r.Content.Parts {
+		if p.FunctionCall != nil {
+			n++
 		}
 	}
-	if !strings.Contains(notice, "2 dropped") {
-		t.Fatalf("notice does not report the dropped count: %q", notice)
-	}
+	return n
 }

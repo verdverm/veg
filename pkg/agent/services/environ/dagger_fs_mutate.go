@@ -61,7 +61,7 @@ func (le *localEnviron) CreateDirectory(envUri, path string) (nextUri string, er
 type EditOp struct {
 	Old   string `json:"old"`
 	New   string `json:"new"`
-	Count int    `json:"count"`
+	Count int    `json:"count,omitempty"`
 }
 
 func (le *localEnviron) EditFile(envUri, path string, edits []EditOp) (nextUri, nextContent string, err error) {

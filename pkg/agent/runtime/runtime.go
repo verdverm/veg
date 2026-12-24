@@ -169,6 +169,8 @@ func (r *Runtime) fetchModelInfos() {
 	if len(upstreams) == 0 {
 		return
 	}
+
+	// why do we have or need a goroutine here? How can we return errors the Go way?
 	go func() {
 		infos := models.FetchModelInfos(r.Ctx, upstreams)
 		r.mu.Lock()
@@ -273,11 +275,11 @@ func (R *Runtime) initModels() (err error) {
 				// policy.SetTokenizer(models.NewHTTPTokenizer(m.Id, m.BaseURL, headers))
 				R.Models[m.Name], err = models.OpenAI(R.Ctx, m.Id, m.BaseURL, headers)
 				if err != nil {
-					return fmt.Errorf("while init'n model %q: %w", m, err)
+					return fmt.Errorf("while init'n model %q: %w", m.Name, err)
 				}
 
 			default:
-				return fmt.Errorf("while init'n model %q, unknown provider: %q", m, m.Provider)
+				return fmt.Errorf("while init'n model %q, unknown provider: %q", m.Name, m.Provider)
 
 			}
 

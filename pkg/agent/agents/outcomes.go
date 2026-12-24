@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
+	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 
 	"github.com/verdverm/veg/pkg/agent/consts"
@@ -56,20 +60,6 @@ func terminalResponse(text string) *model.LLMResponse {
 	return &model.LLMResponse{Content: genai.NewContentFromText(text, genai.RoleModel), TurnComplete: true}
 }
 
-// parallelCallCount reports how many tool calls a model response requests.
-func parallelCallCount(resp *model.LLMResponse) int {
-	if resp == nil || resp.Content == nil {
-		return 0
-	}
-	n := 0
-	for _, part := range resp.Content.Parts {
-		if part != nil && part.FunctionCall != nil {
-			n++
-		}
-	}
-	return n
-}
-
 // trimResponseParts bounds every text part of a model response to the step
 // output limit, so one oversized part cannot reach the session history or the
 // next request whole. Each shortened part is followed by the limit notice. The
@@ -85,13 +75,13 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 			parts = append(parts, part)
 			continue
 		}
-		limited := pol.LimitText(ctx, part.Text)
-		if limited.Notice == "" {
+		limited := pol.OutputTokens(ctx, "step", "model", part.Text)
+		if limited.Kind != policy.Trim {
 			parts = append(parts, part)
 			continue
 		}
 		copied := *part
-		copied.Text = limited.Content
+		copied.Text = limited.Text
 		parts = append(parts, &copied, &genai.Part{Text: limited.Notice})
 		trimmed = true
 	}
@@ -105,34 +95,66 @@ func trimResponseParts(ctx context.Context, pol *policy.Policy, resp *model.LLMR
 	return &out
 }
 
-// trimResponseCalls keeps the first keep tool calls of a model response and
-// replaces the dropped ones with a notice part. The response is copied, never
-// mutated in place.
-func trimResponseCalls(ctx context.Context, pol *policy.Policy, resp *model.LLMResponse, keep int) *model.LLMResponse {
+// trimResponseCalls filters the tool calls past verdict.Keep out of the
+// response handed to ADK so ADK neither executes them nor passes them to
+// BeforeTool, and answers them itself with an artificial tool response event
+// (role model, like every tool response). No call is dropped from history:
+// the excess FunctionCall parts and their verdict FunctionResponse parts are
+// persisted to the session paired by call ID. The input is never mutated.
+func trimResponseCalls(ctx agent.Context, sess *Session, resp *model.LLMResponse, verdict policy.Verdict) (*model.LLMResponse, error) {
 	if resp == nil || resp.Content == nil {
-		return resp
+		return resp, nil
 	}
-	out := *resp
-	parts := make([]*genai.Part, 0, len(resp.Content.Parts)+1)
-	seen, dropped := 0, 0
+	kept := make([]*genai.Part, 0, len(resp.Content.Parts))
+	var excessCalls, responses []*genai.Part
+	seen := 0
 	for _, part := range resp.Content.Parts {
 		if part != nil && part.FunctionCall != nil {
 			seen++
-			if seen > keep {
-				dropped++
+			if seen > verdict.Keep {
+				excessCalls = append(excessCalls, part)
+				responses = append(responses, &genai.Part{FunctionResponse: &genai.FunctionResponse{
+					ID:       part.FunctionCall.ID,
+					Name:     part.FunctionCall.Name,
+					Response: verdictResult(verdict),
+				}})
 				continue
 			}
 		}
-		parts = append(parts, part)
+		kept = append(kept, part)
 	}
-	if dropped > 0 {
-		detail := fmt.Sprintf("kept %d of %d tool calls, %d dropped", keep, seen, dropped)
-		parts = append(parts, &genai.Part{Text: pol.Notice("step", "maxToolCalls", "", detail)})
+	if len(excessCalls) == 0 {
+		return resp, nil
 	}
+	if sess != nil && sess.CanonicalSession != nil && sess.Service != nil {
+		callEv := &session.Event{
+			ID:           uuid.NewString(),
+			InvocationID: ctx.InvocationID(),
+			Author:       ctx.AgentName(),
+			Branch:       ctx.Branch(),
+			Timestamp:    time.Now().UTC(),
+			Content:      &genai.Content{Role: genai.RoleModel, Parts: excessCalls},
+		}
+		respEv := &session.Event{
+			ID:           uuid.NewString(),
+			InvocationID: ctx.InvocationID(),
+			Author:       ctx.AgentName(),
+			Branch:       ctx.Branch(),
+			Timestamp:    time.Now().UTC(),
+			Content:      &genai.Content{Role: genai.RoleModel, Parts: responses},
+		}
+		if err := sess.Service.AppendEvent(ctx, sess.CanonicalSession, callEv); err != nil {
+			return nil, err
+		}
+		if err := sess.Service.AppendEvent(ctx, sess.CanonicalSession, respEv); err != nil {
+			return nil, err
+		}
+	}
+	out := *resp
 	content := *resp.Content
-	content.Parts = parts
+	content.Parts = kept
 	out.Content = &content
-	return &out
+	return &out, nil
 }
 
 // toolResultText returns the JSON encoding of a tool result, the text the
@@ -182,7 +204,7 @@ func trimToolResult(ctx context.Context, pol *policy.Policy, tool string, result
 				if verdict.Kind != policy.Trim {
 					continue
 				}
-				copy[field] = pol.TrimTokens(ctx, text, verdict.Keep)
+				copy[field] = verdict.Text
 				copy["truncated"] = true
 				copy["note"] = verdict.Notice
 				if field == "content" {
@@ -302,8 +324,8 @@ func asInt(value any) (int, bool) {
 // applyResultTrim shortens a flat result with no results array: the trimmed
 // JSON is re-decoded when it still parses, otherwise the text lands in content.
 // The original result is never mutated.
-func applyResultTrim(ctx context.Context, pol *policy.Policy, tool string, result map[string]any, v policy.Verdict, out string) map[string]any {
-	trimmed := pol.TrimTokens(ctx, out, v.Keep)
+func applyResultTrim(_ context.Context, _ *policy.Policy, _ string, result map[string]any, v policy.Verdict, _ string) map[string]any {
+	trimmed := v.Text
 	var decoded map[string]any
 	if err := json.Unmarshal([]byte(trimmed), &decoded); err == nil {
 		decoded["truncated"] = true

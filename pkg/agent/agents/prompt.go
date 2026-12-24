@@ -33,6 +33,7 @@ func RenderSystemPrompt(cfg *config.Config, agt config.Agent, environ config.Env
 		"config": cfg,
 		"agent":  agt,
 		"env":    environ,
+		"policy": config.ResolvePolicy(cfg.Policy, agt.Policy),
 	}
 	rendered, err := t.Render(data)
 	if err != nil {

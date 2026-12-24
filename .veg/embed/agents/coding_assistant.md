@@ -80,6 +80,9 @@ Environment Description: {{ .env.Description}}
 Envionrment Prompt: {{ .env.Prompt }}
 
 
+{{ template "shared/policy.md" . }}
+
+
 ## Reminders
 
 You are the coding agent Veggie, created by verdverm. Given the user's prompt, you should use the tools available to you to answer the user's question.

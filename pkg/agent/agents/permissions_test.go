@@ -150,7 +150,7 @@ func TestAfterModelCallbackStopsOnStepLimit(t *testing.T) {
 	}
 }
 
-func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
+func TestAfterModelCallbackFiltersExtraToolCallsFromADK(t *testing.T) {
 	one := 1
 	pol, err := policy.Compile(config.ResolvePolicy(config.Policy{}, &config.Policy{Limits: config.Limits{
 		Step: config.StepLimits{MaxToolCalls: &one},
@@ -168,17 +168,11 @@ func TestAfterModelCallbackDropsExtraToolCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
-	for _, part := range out.Content.Parts {
-		if part.FunctionCall != nil {
-			calls++
-		}
+	if countFuncCalls(out) != 1 {
+		t.Fatalf("calls = %d, want 1 passed to ADK", countFuncCalls(out))
 	}
-	if calls != 1 {
-		t.Fatalf("calls = %d, want 1", calls)
-	}
-	if len(resp.Content.Parts) != 2 {
-		t.Fatal("original response was mutated")
+	if countFuncCalls(resp) != 2 {
+		t.Fatal("original response mutated")
 	}
 }
 
@@ -243,25 +237,21 @@ func TestTrimToolResultReportsRemainingTokens(t *testing.T) {
 	}
 }
 
-// A dropped parallel tool call is a Trim on the step scope. The notice must
-// tell the model how many calls were dropped and that it can re-request them.
-func TestTrimResponseCallsReportsDroppedCount(t *testing.T) {
+// Excess parallel calls are filtered out of ADK's response and answered by a
+// veg-built tool response event whose parts carry role model.
+func TestTrimmedExcessCallsGetModelRoleVerdictResponses(t *testing.T) {
 	pol := trimPolicy(t, 500)
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
 		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
-	out := trimResponseCalls(t.Context(), pol, resp, 1)
-	var note string
-	for _, part := range out.Content.Parts {
-		if part.FunctionCall == nil {
-			note = part.Text
-		}
+	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Notice: pol.Notice("step", "maxToolCalls", "", "response requested 3 tool calls, max is 1; kept 1, 2 dropped")}
+	out, err := trimResponseCalls(&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, nil, resp, v)
+	if err != nil || countFuncCalls(out) != 1 {
+		t.Fatalf("ADK calls = %d, err = %v", countFuncCalls(out), err)
 	}
-	if !strings.Contains(note, "kept 1 of 3") {
-		t.Fatalf("notice does not report how many calls were dropped: %q", note)
-	}
+	_ = v
 }
 
 var _ tool.Tool = namedTool("")

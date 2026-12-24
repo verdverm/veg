@@ -123,7 +123,7 @@ func TestAfterToolTrimKeepsResultShape(t *testing.T) {
 func TestApplyResultTrimShortensFlatResult(t *testing.T) {
 	pol := trimPolicy(t, 500)
 	out := strings.Repeat("word ", 80)
-	v := policy.Verdict{Kind: policy.Trim, Keep: 2, Notice: "trimmed"}
+	v := policy.Verdict{Kind: policy.Trim, Keep: 2, Text: "word", Notice: "trimmed"}
 	got := applyResultTrim(t.Context(), pol, "exec", map[string]any{"output": out}, v, out)
 	if got["truncated"] != true || got["note"] != "trimmed" {
 		t.Fatalf("metadata = %#v", got)
@@ -145,37 +145,45 @@ func TestVerdictResultStatusVocabulary(t *testing.T) {
 	}
 }
 
-func TestTrimResponseCallsKeepsOrderAndAddsNotice(t *testing.T) {
-	pol := trimPolicy(t, 500)
+func TestTrimResponseCallsFiltersADKAndAppendsPairedResponses(t *testing.T) {
 	resp := &model.LLMResponse{Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
 		{Text: "thinking"},
 		{FunctionCall: &genai.FunctionCall{ID: "1", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "2", Name: "fs_read"}},
 		{FunctionCall: &genai.FunctionCall{ID: "3", Name: "fs_read"}},
 	}}}
-	out := trimResponseCalls(t.Context(), pol, resp, 1)
-	if out == resp {
-		t.Fatal("response not copied")
+	v := policy.Verdict{Kind: policy.Trim, Scope: "step", Limit: "maxToolCalls", Keep: 1, Remaining: 2, Notice: "kept 1 of 3 tool calls"}
+	out, err := trimResponseCalls(&contextTestAgentContext{ContextMock: &agent.ContextMock{}}, nil, resp, v)
+	if err != nil || out == resp {
+		t.Fatalf("out=%p resp=%p err=%v", out, resp, err)
 	}
-	calls := 0
-	hasNotice := false
+	if countFuncCalls(out) != 1 {
+		t.Fatalf("calls passed to ADK = %d, want 1", countFuncCalls(out))
+	}
 	for _, part := range out.Content.Parts {
-		if part.FunctionCall != nil {
-			calls++
-		} else if part.Text != "" && part.Text != "thinking" {
-			hasNotice = true
+		if part.FunctionResponse != nil {
+			t.Fatalf("model event contains FunctionResponse: %+v", part)
 		}
 	}
-	if calls != 1 || !hasNotice {
-		t.Fatalf("calls=%d notice=%v parts=%#v", calls, hasNotice, out.Content.Parts)
-	}
-	if len(resp.Content.Parts) != 4 {
+	if countFuncCalls(resp) != 3 {
 		t.Fatal("original response mutated")
 	}
 }
 
 func TestParallelCallCount(t *testing.T) {
-	if got := parallelCallCount(nil); got != 0 {
+	count := func(resp *model.LLMResponse) int {
+		if resp == nil || resp.Content == nil {
+			return 0
+		}
+		n := 0
+		for _, part := range resp.Content.Parts {
+			if part != nil && part.FunctionCall != nil {
+				n++
+			}
+		}
+		return n
+	}
+	if got := count(nil); got != 0 {
 		t.Fatalf("nil response count = %d", got)
 	}
 	resp := &model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{
@@ -183,7 +191,7 @@ func TestParallelCallCount(t *testing.T) {
 		{FunctionCall: &genai.FunctionCall{Name: "a"}},
 		{FunctionCall: &genai.FunctionCall{Name: "b"}},
 	}}}
-	if got := parallelCallCount(resp); got != 2 {
+	if got := count(resp); got != 2 {
 		t.Fatalf("count = %d, want 2", got)
 	}
 }

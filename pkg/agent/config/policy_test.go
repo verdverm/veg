@@ -84,13 +84,13 @@ func TestResolvePolicyMergesDefaultsAndReplacesProject(t *testing.T) {
 	// still apply underneath.
 	agent := Policy{Limits: Limits{Tools: ToolLimitConfig{Limits: LimitSet{MaxBatchSize: intp(2)}}}}
 	resolved = ResolvePolicy(project, &agent)
-	if resolved.Limits.Turn.MaxSteps == nil || *resolved.Limits.Turn.MaxSteps != 100 {
-		t.Fatalf("project turn limit leaked into agent policy: %v", resolved.Limits.Turn.MaxSteps)
+	if resolved.Limits.Turn.MaxSteps == nil || *resolved.Limits.Turn.MaxSteps != 200 {
+		t.Fatalf("agent policy should replace the project turn limit with the default: %v", resolved.Limits.Turn.MaxSteps)
 	}
 	if resolved.Limits.Tools.Limits.MaxBatchSize == nil || *resolved.Limits.Tools.Limits.MaxBatchSize != 2 {
 		t.Fatalf("agent maxBatchSize = %v", resolved.Limits.Tools.Limits.MaxBatchSize)
 	}
-	if resolved.Limits.Tools.Limits.MaxOutputTokens == nil || *resolved.Limits.Tools.Limits.MaxOutputTokens != 10500 {
+	if resolved.Limits.Tools.Limits.MaxOutputTokens == nil || *resolved.Limits.Tools.Limits.MaxOutputTokens != 5000 {
 		t.Fatalf("default tools maxOutputTokens = %v", resolved.Limits.Tools.Limits.MaxOutputTokens)
 	}
 }

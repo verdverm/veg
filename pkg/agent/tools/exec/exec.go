@@ -27,7 +27,8 @@ type ExecResult struct {
 	Status    string `json:"status"`
 	Error     string `json:"error,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
-	Note      string `json:"note,omitempty"`
+	Note      string              `json:"note,omitempty"`
+	Trace     *policy.DenialTrace `json:"trace,omitempty"`
 }
 type ExecArgs struct {
 	Requests       []ExecRequest `json:"requests"`
@@ -93,18 +94,33 @@ func execResultsFromResponse(resp environ.ExecBatchResponse) ExecResults {
 	}
 	return results
 }
-func Exec(name, description string, pol *policy.Policy, progress func(string, int, int, string)) (tool.Tool, error) {
-	return execWithRunner(name, description, pol, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
+func Exec(name, description string, pol *policy.Policy, usage func() policy.Usage, progress func(string, int, int, string)) (tool.Tool, error) {
+	return execWithRunner(name, description, pol, usage, progress, func(ctx context.Context, env string, scripts []string, progress func(int, string)) (environ.ExecBatchResponse, error) {
 		return environ.Client().ExecBatch(ctx, env, scripts, progress)
 	})
 }
 
+func batchUsage(f func() policy.Usage) policy.Usage {
+	if f != nil {
+		return f()
+	}
+	return policy.Usage{}
+}
+
 type batchRunner func(context.Context, string, []string, func(int, string)) (environ.ExecBatchResponse, error)
 
-func execWithRunner(name, description string, pol *policy.Policy, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+type envVarsLookup func(context.Context, string) ([]string, error)
+
+func execWithRunner(name, description string, pol *policy.Policy, usage func() policy.Usage, progress func(string, int, int, string), run batchRunner) (tool.Tool, error) {
+	return execWithRunnerAndEnv(name, description, pol, usage, progress, run, func(ctx context.Context, envUri string) ([]string, error) {
+		return environ.Client().EnvVars(ctx, envUri)
+	})
+}
+
+func execWithRunnerAndEnv(name, description string, pol *policy.Policy, usage func() policy.Usage, progress func(string, int, int, string), run batchRunner, envVars envVarsLookup) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input ExecArgs) (ExecResults, error) {
-		if err := pol.CheckBatch(name, len(input.Requests)); err != nil {
-			return ExecResults{}, err
+		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
+			return ExecResults{}, &policy.VerdictError{Verdict: v}
 		}
 		currUri, err := getAndCheckCurrEnv(ctx)
 		if err != nil {
@@ -115,7 +131,7 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 			scripts[i] = r.Script
 		}
 		if pol.HasFilterRules() {
-			return execFiltered(ctx, name, currUri, scripts, input.TimeoutSeconds, pol, progress, run)
+			return execFilteredWithEnv(ctx, name, currUri, scripts, input.TimeoutSeconds, pol, progress, run, envVars)
 		}
 		execCtx, cancel := context.WithTimeout(ctx, batchTimeout(input.TimeoutSeconds))
 		defer cancel()
@@ -125,36 +141,86 @@ func execWithRunner(name, description string, pol *policy.Policy, progress func(
 				progress(callID, index, total, status)
 			}
 		}
+		results := ExecResults{Results: make([]ExecResult, len(scripts))}
+		current := currUri
 		for i := range scripts {
+			results.Results[i] = ExecResult{Index: i, Status: consts.StatusNotRun}
 			emit(i, len(scripts), consts.StatusNotRun)
 		}
-		resp, err := run(execCtx, currUri, scripts, func(index int, status string) { emit(index, len(scripts), status) })
-		if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
-			return interruptedResults(resp, execCtx.Err()), nil
-		}
-		if err != nil {
-			return ExecResults{}, err
-		}
-		denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
-		if len(denied) > 0 {
-			paths := make([]string, len(denied))
-			for i, d := range denied {
-				paths[i] = d.Resource
+		for i, script := range scripts {
+			if execCtx.Err() != nil {
+				for j := i; j < len(scripts); j++ {
+					results.Results[j].Status = consts.StatusNotRun
+				}
+				results.Status = consts.StatusInterrupted
+				results.Error = fmt.Sprintf("exec was interrupted: %v", execCtx.Err())
+				return results, nil
 			}
-			results := execResultsFromResponse(resp)
-			// The scripts ran, but their changes were refused: every element's
-			// outcome is a denial, not a success.
-			for j := range results.Results {
-				results.Results[j].Status = consts.StatusDenied
+			var pairs []string
+			if envVars != nil && pol.NeedsExecEnv() {
+				var err error
+				pairs, err = envVars(execCtx, current)
+				if err != nil {
+					return ExecResults{}, err
+				}
 			}
-			results.Status = consts.StatusDenied
-			results.Error = policy.DenialMessage(denied[0], "batch filesystem changes were not published; offending paths: "+strings.Join(paths, ", "))
-			return results, nil
+			if v := pol.AuthorizeExec(script, pairs); !v.Allowed() {
+				v.Trace = stampBatchTrace(v.Trace, i, len(scripts), i)
+				msg := policy.DenialMessage(v, "script refused before execution; batch stopped and later scripts were not executed")
+				item := ExecResult{Index: i, Status: consts.StatusDenied, Error: msg, Trace: v.Trace}
+				results.Results[i] = item
+				results.Status = consts.StatusDenied
+				results.Error = msg
+				emit(i, len(scripts), consts.StatusDenied)
+				return results, nil
+			}
+			emit(i, len(scripts), consts.StatusRunning)
+			resp, err := run(execCtx, current, []string{script}, func(index int, status string) { emit(i+index, len(scripts), status) })
+			if errors.Is(execCtx.Err(), context.Canceled) || errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+				if len(resp.Results) > 0 {
+					item := execResultsFromResponse(resp).Results[0]
+					item.Index = i
+					item.Status = consts.StatusInterrupted
+					results.Results[i] = item
+				}
+				results.Status = consts.StatusInterrupted
+				results.Error = fmt.Sprintf("exec was interrupted: %v", execCtx.Err())
+				return results, nil
+			}
+			if err != nil {
+				return ExecResults{}, err
+			}
+			if len(resp.Results) < 1 {
+				return ExecResults{}, fmt.Errorf("exec runner returned %d results for one request", len(resp.Results))
+			}
+			item := execResultsFromResponse(resp).Results[0]
+			item.Index = i
+			denied, _ := pol.AuthorizeExecPaths(resp.ChangedPaths)
+			if len(denied) > 0 {
+				item.Status = consts.StatusDenied
+				tr := stampBatchTrace(denied[0].Trace, i, len(scripts), i)
+				tr.Stage = "post_exec_fs"
+				tr.Notes = append(tr.Notes, fmt.Sprintf("script passed pre-exec feature/pattern/expansion checks, then filesystem changes (%s) were refused by %s permissions and discarded", strings.Join(deniedPaths(denied), ", "), "fs_write/fs_edit/fs_del"))
+				denied[0].Trace = tr
+				msg := policy.DenialMessage(denied[0], "filesystem changes were not published; batch stopped and later scripts were not executed")
+				item.Error = msg
+				item.Trace = tr
+				results.Results[i] = item
+				results.Status = consts.StatusDenied
+				results.Error = msg
+				emit(i, len(scripts), consts.StatusDenied)
+				return results, nil
+			}
+			results.Results[i] = item
+			if resp.NextUri != "" {
+				current = resp.NextUri
+			}
+			if err := ctx.State().Set("currEnv", current); err != nil {
+				return ExecResults{}, err
+			}
+			emit(i, len(scripts), item.Status)
 		}
-		if err := ctx.State().Set("currEnv", resp.NextUri); err != nil {
-			return ExecResults{}, err
-		}
-		return execResultsFromResponse(resp), nil
+		return results, nil
 	}
 	return functiontool.New(functiontool.Config{Name: name, Description: strings.TrimSpace(description)}, handler)
 }

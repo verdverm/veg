@@ -6,10 +6,15 @@ package agentic
 // under policy (it is not per agent).
 
 #Policy: {
-	limits:      #Limits
-	permissions: #Permissions
-	guidance:    #Guidance
-	trim:        #Trim
+	// parallelToolCalls runs tool calls requested in one model response
+	// concurrently when true. Concurrent execution causes race conditions
+	// for dependent calls (e.g. editing a file and running tests in the same
+	// batch); false runs them sequentially in the order the model called them.
+	parallelToolCalls: bool | *false
+	limits:            #Limits
+	permissions:       #Permissions
+	guidance:          #Guidance
+	trim:              #Trim
 }
 
 // --- limits: per-scope caps; -1 = unlimited, omitted = default ------------
