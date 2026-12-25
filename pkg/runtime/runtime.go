@@ -20,6 +20,8 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
+	agentconfig "github.com/verdverm/veg/pkg/agent/config"
+	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/datamodel"
@@ -39,6 +41,13 @@ type Runtime struct {
 	DB  *gorm.DB
 	API *echo.Echo
 	DAG *dagger.Query
+
+	dbMu          sync.Mutex
+	dbLogFile     *os.File
+	daggerMu      sync.Mutex
+	dagClient     *dagclient.Client
+	agenticConfig *agentconfig.Config
+	agentRT       *aruntime.Runtime
 
 	// original flags used to load the CUE
 	Flags flags.RootPflagpole
@@ -242,19 +251,33 @@ func (R *Runtime) GetLoadedFiles() []string {
 	return files
 }
 
+// VEG_DAGGER_ENGINE_ENV_VAR is veg's own runner-host override. An external
+// _EXPERIMENTAL_DAGGER_RUNNER_HOST is deliberately ignored so Dagger and veg
+// can run side-by-side against separate engines; veg sets
+// _EXPERIMENTAL_DAGGER_RUNNER_HOST (and WithRunnerHost) from its own value.
 const VEG_DAGGER_ENGINE_ENV_VAR = "VEG_EXPERIMENTAL_DAGGER_RUNNER_HOST"
+const DAGGER_RUNNER_HOST_ENV_VAR = "_EXPERIMENTAL_DAGGER_RUNNER_HOST"
 const VEG_DAGGER_HOST = "container://veg-dagger-engine"
 
+// DaggerInit dials the shared core Dagger client once (idempotent per Runtime).
+// The runner host comes only from VEG_DAGGER_ENGINE_ENV_VAR or VEG_DAGGER_HOST.
 func (R *Runtime) DaggerInit() (err error) {
-	userVal := os.Getenv(VEG_DAGGER_ENGINE_ENV_VAR)
-	if userVal == "" {
-		os.Setenv(VEG_DAGGER_ENGINE_ENV_VAR, VEG_DAGGER_HOST)
+	R.daggerMu.Lock()
+	defer R.daggerMu.Unlock()
+	if R.DAG != nil {
+		return nil
 	}
-	conn, err := dagclient.Connect(R.Ctx)
+	host := os.Getenv(VEG_DAGGER_ENGINE_ENV_VAR)
+	if host == "" {
+		host = VEG_DAGGER_HOST
+	}
+	os.Setenv(VEG_DAGGER_ENGINE_ENV_VAR, host)
+	os.Setenv(DAGGER_RUNNER_HOST_ENV_VAR, host)
+	conn, err := dagclient.Connect(R.Ctx, dagclient.WithRunnerHost(host))
 	if err != nil {
 		return fmt.Errorf("while connecting to dagger: %w", err)
 	}
+	R.dagClient = conn
 	R.DAG = dagger.NewQuery(conn)
 	return nil
-
 }

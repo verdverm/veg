@@ -8,10 +8,11 @@ import (
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/runtime"
 )
 
-func SetupHandlers(r *runtime.Runtime, ar *aruntime.Runtime) {
+// SetupHandlers registers WS handlers for a serving agent runtime.
+// TODO(runtime-cleanup): delete once or before veg server owns WS wiring.
+func SetupHandlers(ar *aruntime.Runtime) {
 
 	// standard fare
 	ar.Handlers["echo"] = echo
@@ -25,8 +26,8 @@ func SetupHandlers(r *runtime.Runtime, ar *aruntime.Runtime) {
 	ar.Handlers["agents.list"] = agentsList
 
 	// chat
-	ar.Handlers["chat"] = makeChatUserMessageHandler(r)
-	ar.Handlers["chat.userMessage"] = makeChatUserMessageHandler(r)
+	ar.Handlers["chat"] = makeChatUserMessageHandler()
+	ar.Handlers["chat.userMessage"] = makeChatUserMessageHandler()
 	ar.Handlers["session.cancel"] = sessionCancel
 
 	// sessions

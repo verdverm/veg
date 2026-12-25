@@ -1,9 +1,11 @@
 package filesys
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/tool"
@@ -430,6 +432,32 @@ func FilesysGrep(name, description string, pol *policy.Policy, usage func() poli
 	}, handler)
 }
 
+// fileBatchTimeout bounds Dagger work for a single fs_edit/fs_write batch so a
+// stalled engine call cannot hang the prompt forever.
+const fileBatchTimeout = 90 * time.Second
+
+// runFileBatch executes fn under a timeout and also selects on ctx/timeout
+// completion directly, so the tool handler returns promptly even if the Dagger
+// client does not unwind its HTTP/GraphQL call on cancellation. The goroutine's
+// result channel is buffered so a late-finishing call exits without leaking.
+func runFileBatch(ctx context.Context, fn func(context.Context) error) error {
+	bctx, cancel := context.WithTimeout(ctx, fileBatchTimeout)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- fn(bctx)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-bctx.Done():
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("Dagger filesystem batch timed out after %s without responding; the environment was not updated to a new version, and earlier steps may not be published. Verify the target files before retrying, and retry with fewer/smaller requests", fileBatchTimeout)
+	}
+}
+
 func FilesysEdit(name, description string, pol *policy.Policy, usage func() policy.Usage) (tool.Tool, error) {
 	handler := func(ctx agent.Context, input EditArgs) (EditResults, error) {
 		if v := pol.CheckBatch(name, len(input.Requests), batchUsage(usage)); !v.Allowed() {
@@ -443,8 +471,13 @@ func FilesysEdit(name, description string, pol *policy.Policy, usage func() poli
 		for i, request := range input.Requests {
 			requests[i] = environ.FileEditRequest{Path: request.Path, Edits: request.Edits}
 		}
-		nextUri, contents, err := environ.Client().EditFiles(currUri, requests)
-		if err != nil {
+		var nextUri string
+		var contents []string
+		if err := runFileBatch(ctx, func(bctx context.Context) error {
+			var berr error
+			nextUri, contents, berr = environ.Client().EditFilesContext(bctx, currUri, requests)
+			return berr
+		}); err != nil {
 			return EditResults{}, err
 		}
 		if err := ctx.State().Set("currEnv", nextUri); err != nil {
@@ -475,8 +508,12 @@ func FilesysWrite(name, description string, pol *policy.Policy, usage func() pol
 		for i, request := range input.Requests {
 			requests[i] = environ.FileWriteRequest{Path: request.Path, Content: request.Content}
 		}
-		nextUri, err := environ.Client().WriteFiles(currUri, requests)
-		if err != nil {
+		var nextUri string
+		if err := runFileBatch(ctx, func(bctx context.Context) error {
+			var berr error
+			nextUri, berr = environ.Client().WriteFilesContext(bctx, currUri, requests)
+			return berr
+		}); err != nil {
 			return WriteResults{}, err
 		}
 		if err := ctx.State().Set("currEnv", nextUri); err != nil {

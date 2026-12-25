@@ -11,42 +11,28 @@ import (
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/datamodel"
+	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/gen"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
 func makeRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, error) {
-
 	R, err := runtime.New(args, rflags)
 	if err != nil {
 		return R, err
 	}
 
-	err = R.Load()
-	if err != nil {
+	if err = R.Load(); err != nil {
 		return R, err
 	}
-
-	err = R.EnrichDatamodels(nil, EnrichDatamodel)
-	if err != nil {
+	if err = R.EnrichWith(enrich.Options{SkipAgenticConfig: true}); err != nil {
+		return R, err
+	}
+	if _, err = enrich.DecodeDatamodels(R.Datamodels, R.Value, false); err != nil {
 		return R, err
 	}
 
 	return R, nil
-}
-
-func EnrichDatamodel(R *runtime.Runtime, dm *datamodel.Datamodel) error {
-	err := dm.LoadHistory()
-	if err != nil {
-		return err
-	}
-	err = dm.CalcDiffs()
-	if err != nil {
-		return err
-	}
-
-	return nil
 }
 
 func writeOutput(

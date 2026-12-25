@@ -16,12 +16,15 @@ func (S RuntimeStats) String() string {
 
 	order := []string{
 		"cue/load",
+		"files/load",
 		"data/load",
 		"gen/load",
 		"gen/run",
+		"enrich/agent",
+		"enrich/env",
 		"enrich/data",
 		"enrich/gen",
-		// "enrich/flow",
+		"enrich/flow",
 	}
 
 	for _, o := range order {
@@ -30,4 +33,3 @@ func (S RuntimeStats) String() string {
 	}
 	return b.String()
 }
-

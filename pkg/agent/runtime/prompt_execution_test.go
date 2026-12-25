@@ -79,7 +79,7 @@ func TestFinalizeInterruptedCalls(t *testing.T) {
 						continue
 					}
 					responses++
-					if part.FunctionResponse.Response["error"] == "Tool execution was interrupted by the user" {
+					if part.FunctionResponse.Response["status"] == "interrupted" && part.FunctionResponse.Response["error"] != nil {
 						fallbacks++
 					}
 					if tt.withResponse && part.FunctionResponse.Response["stdout"] != "completed output" {

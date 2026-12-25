@@ -14,7 +14,6 @@ import (
 	"github.com/verdverm/veg/pkg/agent/consts"
 	"github.com/verdverm/veg/pkg/agent/services/environ"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
-	"github.com/verdverm/veg/pkg/runtime"
 )
 
 type ChatPayload struct {
@@ -32,8 +31,8 @@ type ChatPayload struct {
 }
 
 // SessionChat persists a prompt. The server dispatcher owns all execution.
-func SessionChat(r *runtime.Runtime, cr ChatRuntime, p *ChatPayload) (*Session, error) {
-	prompt, err := cr.GetPromptQueue().EnqueuePrompt(r.Ctx, vegsession.EnqueuePromptRequest{
+func SessionChat(ctx context.Context, cr ChatRuntime, p *ChatPayload) (*Session, error) {
+	prompt, err := cr.GetPromptQueue().EnqueuePrompt(ctx, vegsession.EnqueuePromptRequest{
 		AppName: cr.GetAppName(), UserID: p.User, SessionID: p.Sid, Payload: p,
 	})
 	if err != nil {

@@ -2,27 +2,29 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/datamodel"
+	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
 func Run(cmd string, args []string, rflags flags.RootPflagpole, dflags flags.DatamodelPflagpole) error {
-	// fmt.Printf("lib/datamodel.Run.%s %v %v %v\n", cmd, args, rflags, dflags)
-
 	R, err := runtime.New(args, rflags)
 	if err != nil {
 		return err
 	}
+	defer R.Close()
 
-	err = R.Load()
-	if err != nil {
+	if err = R.Load(); err != nil {
 		return err
 	}
-
-	err = R.EnrichDatamodels(dflags.Datamodels, EnrichDatamodel)
-	if err != nil {
+	if err = R.EnrichWith(enrich.Options{SkipAgenticConfig: true}); err != nil {
+		return err
+	}
+	R.Datamodels = filterDatamodels(R.Datamodels, dflags.Datamodels)
+	if _, err = enrich.DecodeDatamodels(R.Datamodels, R.Value, false); err != nil {
 		return err
 	}
 
@@ -52,18 +54,20 @@ func Run(cmd string, args []string, rflags flags.RootPflagpole, dflags flags.Dat
 	return err
 }
 
-func EnrichDatamodel(R *runtime.Runtime, dm *datamodel.Datamodel) error {
-	err := dm.LoadHistory()
-	if err != nil {
-		return err
+// filterDatamodels preserves the legacy EnrichDatamodels plain-regexp match on
+// metadata name, applied before loading history or computing diffs.
+func filterDatamodels(dms []*datamodel.Datamodel, patterns []string) []*datamodel.Datamodel {
+	if len(patterns) == 0 {
+		return dms
 	}
-	err = dm.CalcDiffs()
-	if err != nil {
-		return err
+	out := make([]*datamodel.Datamodel, 0, len(dms))
+	for _, dm := range dms {
+		for _, p := range patterns {
+			if match, err := regexp.MatchString(p, dm.Veg.Metadata.Name); err == nil && match {
+				out = append(out, dm)
+				break
+			}
+		}
 	}
-
-	// fmt.Println("enriched:", dm.Veg.Path, dm.T.Value)
-	// fmt.Println(R.Value)
-
-	return nil
+	return out
 }

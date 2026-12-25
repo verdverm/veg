@@ -9,7 +9,7 @@ import (
 )
 
 func Eval(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole) error {
-	R, _, matches, err := commonStart(args, rflags, aflags)
+	R, _, matches, err := commonStart(args, rflags, aflags, false)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}

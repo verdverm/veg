@@ -7,7 +7,6 @@ import (
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/datamodel"
 	"github.com/verdverm/veg/pkg/gen"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -29,41 +28,27 @@ func NewGenRuntime(RT *runtime.Runtime, gflags flags.GenFlagpole) *Runtime {
 }
 
 func prepRuntime(args []string, rflags flags.RootPflagpole, gflags flags.GenFlagpole) (*Runtime, error) {
-
-	// create our core runtime
 	r, err := runtime.New(args, rflags)
 	if err != nil {
 		return nil, err
 	}
-	// upgrade to a generator runtime
 	R := NewGenRuntime(r, gflags)
 
-	// log cue dirs
 	if R.Flags.Verbosity > 1 {
 		fmt.Println("CueDirs:", R.CueModuleRoot, R.CueExtractDir, R.WorkingDir, R.CwdToRoot)
 	}
 
-	// First time load (not-fast)
-	err = R.Reload(false)
+	err = R.EnrichLoad(false)
 	if err != nil {
 		cuetils.PrintCueError(err)
 		return R, fmt.Errorf("while loading generators")
 	}
 
-	// fmt.Printf("%# +v\n", R.Value)
-
 	if len(R.Generators) == 0 {
 		return R, fmt.Errorf("no generators found")
 	}
 
-	// run pre-flows here? (security considerations...)
-
 	return R, nil
-}
-
-func (R *Runtime) Clear() {
-	R.Datamodels = make([]*datamodel.Datamodel, 0, len(R.Datamodels))
-	R.Generators = make([]*gen.Generator, 0, len(R.Generators))
 }
 
 func (R *Runtime) WriteOutput() []error {
@@ -97,9 +82,6 @@ func (R *Runtime) RunGenerators() []error {
 
 	var errs []error
 
-	// Load shadow, can this be done in parallel with the last step?
-	// Don't do in parallel yet, Cue can be slow and hungry for memory
-	// CUE is not concurrency safe yet, even if, this doesn't take that long anyway
 	for _, G := range R.Generators {
 		gerrs := R.RunGenerator(G)
 		if len(gerrs) > 0 {
@@ -118,24 +100,18 @@ func (R *Runtime) RunGenerator(G *gen.Generator) (errs []error) {
 	outputDir := filepath.Join(R.OutputDir(R.GenFlags.Outdir), G.OutputPath())
 	shadowDir := filepath.Join(R.ShadowDir(), G.ShadowPath())
 
-	// late load shadow, only if we are going to generate
 	err := G.LoadShadow(shadowDir)
 	if err != nil {
 		return []error{err}
 	}
 
-	// fmt.Println(G.CueValue)
-
-	// run this generator
 	errsG := G.GenerateFiles(outputDir)
 	if len(errsG) > 0 {
 		errs = append(errs, errsG...)
 		return errs
 	}
 
-	// run any subgenerators
 	for _, sg := range G.Generators {
-		// make sure
 		sg.UseDiff3 = G.UseDiff3
 		sgerrs := R.RunGenerator(sg)
 		if len(sgerrs) > 0 {
@@ -147,7 +123,6 @@ func (R *Runtime) RunGenerator(G *gen.Generator) (errs []error) {
 }
 
 func (R *Runtime) PrintStats() {
-	// find gens which ran
 	gens := []string{}
 	for _, G := range R.Generators {
 		if !G.Disabled {

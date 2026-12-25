@@ -17,7 +17,7 @@ import (
 func ChatInfo(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
 	// hard code the kind here, as we only support one at this point for chat
 	aflags.Kind = []string{"agent"}
-	R, _, matches, err := commonStart(args, rflags, aflags)
+	R, _, matches, err := commonStart(args, rflags, aflags, false)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
@@ -28,7 +28,7 @@ func ChatInfo(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflag
 }
 
 func ChatList(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
-	R, AR, _, err := commonStart(args, rflags, aflags)
+	R, AR, _, err := commonStart(args, rflags, aflags, true)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}
@@ -87,7 +87,7 @@ func ChatList(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflag
 func ChatDelete(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
 	// hard code the kind here, as we only support one at this point for chat
 	aflags.Kind = []string{"agent"}
-	R, _, matches, err := commonStart(args, rflags, aflags)
+	R, _, matches, err := commonStart(args, rflags, aflags, false)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}

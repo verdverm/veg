@@ -987,7 +987,7 @@ func (m *Model) sendMessage(text string) tea.Cmd {
 		},
 	}
 	return func() tea.Msg {
-		s, err := common.SessionChat(m.R, m.AR, p)
+		s, err := common.SessionChat(m.R.Ctx, m.AR, p)
 		return sendResultMsg{sess: s, err: err}
 	}
 }

@@ -193,7 +193,7 @@ func Create(module string, extra []string, rootflags flags.RootPflagpole, cmdfla
 		fmt.Println("CueDirs:", R.CueModuleRoot, R.WorkingDir)
 	}
 
-	err = R.Reload(false)
+	err = R.EnrichLoad(false)
 	if err != nil {
 		return err
 	}
@@ -348,7 +348,7 @@ func runCreator(R *gencmd.Runtime, cflags flags.CreateFlagpole, extra, inputs []
 	}
 
 	// fast reload generators with filled in inputs
-	err = R.Reload(true)
+	err = R.EnrichLoad(true)
 	if err != nil {
 		return err
 	}
