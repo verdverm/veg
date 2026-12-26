@@ -1,4 +1,4 @@
-package cmd
+package session
 
 import (
 	"strings"
@@ -6,18 +6,18 @@ import (
 	"text/template"
 )
 
-func TestSessionExportRender(t *testing.T) {
-	tmpl := template.Must(template.New("session-export").Parse(sessionExportTemplate))
-	data := sessionExportData{
+func TestExportTemplate(t *testing.T) {
+	tmpl := template.Must(template.New("session-export").Parse(exportTemplate))
+	data := exportData{
 		ID:         "sid-1",
 		AppName:    "veg",
 		UserID:     "default",
 		LastUpdate: "2026-01-01 10:00:00 UTC",
-		Entries: []sessionExportEntry{{
+		Entries: []exportEntry{{
 			Author:         "model",
 			Time:           "2026-01-01 10:00:01 UTC",
 			ThoughtLengths: []int{42},
-			ToolCalls: []sessionExportToolCall{
+			ToolCalls: []exportToolCall{
 				{Name: "fs_read", Args: formatExportArgs(map[string]any{"path": "main.go"})},
 				{Name: "fs_write", Args: formatExportArgs(map[string]any{"path": "a.txt", "content": "secret body"})},
 			},
