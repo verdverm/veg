@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	libagentcmd "github.com/verdverm/veg/pkg/agent/cmd"
+	agentcmd "github.com/verdverm/veg/pkg/agent/cmd"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
@@ -15,7 +15,7 @@ var exportLong = `Export a session to .sessions/veg/<sid>.md`
 
 func ExportRun(args []string) (err error) {
 
-	err = libagentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)
+	err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)
 
 	return err
 }

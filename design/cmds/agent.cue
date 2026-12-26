@@ -103,8 +103,8 @@ AgentCommand: schema.Command & {
 			Usage:   "export <sid>"
 			Short:   "export a session to markdown"
 			Long:    "Export a session to .sessions/veg/<sid>.md"
-			Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-			Body:    "err = libagentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+			Imports: [{As: "agentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
+			Body:    "err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
 		}]
 	}, {
 		Name:    "serve"
