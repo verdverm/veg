@@ -95,5 +95,6 @@ func init() {
 	ChatCmd.AddCommand(cmdchat.InfoCmd)
 	ChatCmd.AddCommand(cmdchat.ListCmd)
 	ChatCmd.AddCommand(cmdchat.DeleteCmd)
+	ChatCmd.AddCommand(cmdchat.ExportCmd)
 
 }

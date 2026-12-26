@@ -1,4 +1,4 @@
-package cmdsession
+package cmdchat
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ var exportLong = `Export a session to .sessions/veg/<sid>.md`
 
 func ExportRun(args []string) (err error) {
 
-	err = libagentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags)
+	err = libagentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)
 
 	return err
 }

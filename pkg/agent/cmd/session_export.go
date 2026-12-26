@@ -12,10 +12,10 @@ import (
 	"github.com/verdverm/veg/pkg/cuetils"
 )
 
-func SessionExport(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole) error {
+func SessionExport(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
 	args, _ = cuetils.PercentSplitArgs(args)
 	if len(args) != 1 {
-		return fmt.Errorf("usage: veg agent session export <sid>")
+		return fmt.Errorf("usage: veg agent chat export <sid>")
 	}
 	sid := args[0]
 
