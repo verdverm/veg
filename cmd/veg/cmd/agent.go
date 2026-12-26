@@ -116,7 +116,6 @@ func init() {
 
 	AgentCmd.AddCommand(cmdagent.ListCmd)
 	AgentCmd.AddCommand(cmdagent.ChatCmd)
-	AgentCmd.AddCommand(cmdagent.SessionCmd)
 	AgentCmd.AddCommand(cmdagent.ServeCmd)
 	AgentCmd.AddCommand(cmdagent.BulkCmd)
 	AgentCmd.AddCommand(cmdagent.EvalCmd)
