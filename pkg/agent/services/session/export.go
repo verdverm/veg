@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"text/template"
 
 	"google.golang.org/adk/v2/session"
@@ -35,8 +34,20 @@ func Export(sess session.Session, dir string) (string, error) {
 			data.CurrEnv = envURI
 		}
 	}
+	getStr := func(key string) string {
+		if v, err := sess.State().Get(key); err == nil {
+			s, _ := v.(string)
+			return s
+		}
+		return ""
+	}
+	data.Agent = getStr("agent")
+	data.Model = getStr("model")
+	data.EnvName = getStr("envName")
+	data.InitEnv, _ = sess.State().Get("initEnv")
 
 	currEnv := data.CurrEnv
+	seenUser := false
 	for evt := range sess.Events().All() {
 		if env, ok := evt.Actions.StateDelta["currEnv"].(string); ok {
 			currEnv = env
@@ -56,23 +67,42 @@ func Export(sess session.Session, dir string) (string, error) {
 			switch {
 			case part.FunctionCall != nil:
 				entry.ToolCalls = append(entry.ToolCalls, exportToolCall{
+					ID:   part.FunctionCall.ID,
 					Name: part.FunctionCall.Name,
-					Args: formatExportArgs(part.FunctionCall.Args),
+					Args: part.FunctionCall.Args,
 				})
 			case part.FunctionResponse != nil:
-				// omit tool output contents
+				entry.ToolResults = append(entry.ToolResults, exportToolResult{
+					ID:   part.FunctionResponse.ID,
+					Name: part.FunctionResponse.Name,
+					Data: part.FunctionResponse.Response,
+				})
 			case part.Thought:
 				entry.ThoughtLengths = append(entry.ThoughtLengths, len(part.Text))
 			case part.Text != "":
 				entry.Texts = append(entry.Texts, part.Text)
 			}
 		}
-		if len(entry.Texts) > 0 || len(entry.ThoughtLengths) > 0 || len(entry.ToolCalls) > 0 {
+		if len(entry.Texts) > 0 || len(entry.ThoughtLengths) > 0 || len(entry.ToolCalls) > 0 || len(entry.ToolResults) > 0 {
+			if !seenUser && entry.Author == "user" {
+				entry.ShowInit = true
+				seenUser = true
+			}
 			data.Entries = append(data.Entries, entry)
 		}
 	}
 
-	tmpl, err := template.New("session-export").Parse(exportTemplate)
+	data.NoUser = !seenUser
+
+	tmpl, err := template.New("session-export").Funcs(template.FuncMap{
+		"json": func(v any) string {
+			b, err := json.MarshalIndent(v, "", "  ")
+			if err != nil {
+				return fmt.Sprintf("%v", v)
+			}
+			return string(b)
+		},
+	}).Parse(exportTemplate)
 	if err != nil {
 		return "", err
 	}
@@ -92,17 +122,26 @@ func Export(sess session.Session, dir string) (string, error) {
 }
 
 type exportToolCall struct {
+	ID   string
 	Name string
-	Args string
+	Args map[string]any
+}
+
+type exportToolResult struct {
+	ID   string
+	Name string
+	Data map[string]any
 }
 
 type exportEntry struct {
 	Author         string
 	Time           string
 	Env            string
+	ShowInit       bool
 	Texts          []string
 	ThoughtLengths []int
 	ToolCalls      []exportToolCall
+	ToolResults    []exportToolResult
 }
 
 type exportData struct {
@@ -112,26 +151,10 @@ type exportData struct {
 	Title      string
 	LastUpdate string
 	CurrEnv    string
+	Agent      string
+	Model      string
+	EnvName    string
+	InitEnv    any
+	NoUser     bool
 	Entries    []exportEntry
-}
-
-// formatExportArgs renders tool arguments while omitting file/content payloads.
-func formatExportArgs(args map[string]any) string {
-	filtered := make(map[string]any, len(args))
-	for k, v := range args {
-		if k == "content" {
-			if s, ok := v.(string); ok {
-				filtered[k] = fmt.Sprintf("<%d chars>", len(s))
-				continue
-			}
-			filtered[k] = "<omitted>"
-			continue
-		}
-		filtered[k] = v
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(filtered)
-	return strings.TrimSpace(buf.String())
 }
