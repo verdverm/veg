@@ -11,7 +11,7 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var exportLong = `Export a session to .sessions/veg/<sid>.md`
+var exportLong = `Export sessions to .sessions/veg/<sid>.md`
 
 func ExportRun(args []string) (err error) {
 
@@ -22,9 +22,9 @@ func ExportRun(args []string) (err error) {
 
 var ExportCmd = &cobra.Command{
 
-	Use: "export <sid>",
+	Use: "export <sid>...",
 
-	Short: "export a session to markdown",
+	Short: "export sessions to markdown",
 
 	Long: exportLong,
 
