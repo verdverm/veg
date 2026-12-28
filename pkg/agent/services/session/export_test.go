@@ -1,16 +1,15 @@
 package session
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
-	"text/template"
 )
 
 func TestExportTemplate(t *testing.T) {
-	tmpl := template.Must(template.New("session-export").Funcs(template.FuncMap{
-		"json": func(v any) string { b, _ := json.MarshalIndent(v, "", "  "); return string(b) },
-	}).Parse(exportTemplate))
+	tmpl, err := parseExportTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
 	data := exportData{
 		ID:         "sid-1",
 		AppName:    "veg",
@@ -29,22 +28,18 @@ func TestExportTemplate(t *testing.T) {
 			Time:           "2026-01-01 10:00:01 UTC",
 			ThoughtLengths: []int{42},
 			ToolCalls: []exportToolCall{
-				{Name: "fs_read", Args: map[string]any{"path": "main.go"}},
-				{Name: "fs_write", Args: map[string]any{"path": "a.txt"}},
-				{Name: "exec", Args: map[string]any{"script": "go test ./..."}},
-			},
-			ToolResults: []exportToolResult{
-				{Name: "fs_read", Data: map[string]any{"content": "file text body"}},
-				{Name: "exec", Data: map[string]any{"stdout": "ok output"}},
+				{Name: "fs_read", Pairs: []ToolPair{{Request: map[string]any{"path": "main.go"}, Result: map[string]any{"content": "file text body"}}}},
+				{Name: "fs_write", Pairs: []ToolPair{{Request: map[string]any{"path": "a.go", "content": "package a"}, Result: map[string]any{"status": "ok"}}}},
+				{Name: "exec", Pairs: []ToolPair{{Request: map[string]any{"script": "go test ./..."}, Result: map[string]any{"stdout": "ok output", "exitCode": 0}}}},
 			},
 		}},
 	}
 
-	var sb strings.Builder
-	if err := tmpl.Execute(&sb, data); err != nil {
+	outBytes, err := tmpl.Render(data)
+	if err != nil {
 		t.Fatal(err)
 	}
-	out := sb.String()
+	out := string(outBytes)
 	for _, want := range []string{
 		"# Session sid-1",
 		"### Initial Environment",
@@ -52,7 +47,8 @@ func TestExportTemplate(t *testing.T) {
 		"[thinking: 42 chars]",
 		"### fs_read",
 		"- path: `main.go`",
-		"### fs_write",
+		"```go",
+		"package a",
 		"### exec",
 		"go test ./...",
 	} {

@@ -1,19 +1,49 @@
 package session
 
 import (
-	"bytes"
+	"embed"
 	_ "embed"
-	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"text/template"
 
+	"github.com/verdverm/veg/pkg/templates"
 	"google.golang.org/adk/v2/session"
 )
 
 //go:embed export.md
 var exportTemplate string
+
+//go:embed partials
+var exportPartialsFS embed.FS
+
+func parseExportTemplate() (*templates.Template, error) {
+	tmpl, err := templates.CreateFromString("session-export", exportTemplate, templates.Delims{})
+	if err != nil {
+		return nil, err
+	}
+	tmpl.T = tmpl.T.Funcs(template.FuncMap{
+		"ext": func(path string) string {
+			return strings.TrimPrefix(filepath.Ext(path), ".")
+		},
+	})
+	entries, err := exportPartialsFS.ReadDir("partials")
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range entries {
+		b, err := exportPartialsFS.ReadFile("partials/" + e.Name())
+		if err != nil {
+			return nil, err
+		}
+		name := strings.TrimSuffix(e.Name(), ".md")
+		if _, err := tmpl.T.New(name).Parse(string(b)); err != nil {
+			return nil, err
+		}
+	}
+	return tmpl, nil
+}
 
 // Export renders a session transcript as markdown and writes it to
 // <dir>/<session-id>.md, returning the output path.
@@ -48,6 +78,7 @@ func Export(sess session.Session, dir string) (string, error) {
 
 	currEnv := data.CurrEnv
 	seenUser := false
+	var calls []*exportToolCall
 	for evt := range sess.Events().All() {
 		if env, ok := evt.Actions.StateDelta["currEnv"].(string); ok {
 			currEnv = env
@@ -66,24 +97,27 @@ func Export(sess session.Session, dir string) (string, error) {
 			}
 			switch {
 			case part.FunctionCall != nil:
-				entry.ToolCalls = append(entry.ToolCalls, exportToolCall{
+				tc := exportToolCall{
 					ID:   part.FunctionCall.ID,
 					Name: part.FunctionCall.Name,
 					Args: part.FunctionCall.Args,
-				})
+				}
+				entry.ToolCalls = append(entry.ToolCalls, tc)
+				calls = append(calls, &entry.ToolCalls[len(entry.ToolCalls)-1])
 			case part.FunctionResponse != nil:
-				entry.ToolResults = append(entry.ToolResults, exportToolResult{
-					ID:   part.FunctionResponse.ID,
-					Name: part.FunctionResponse.Name,
-					Data: part.FunctionResponse.Response,
-				})
+				for _, tc := range calls {
+					if tc.ID != "" && tc.ID == part.FunctionResponse.ID {
+						tc.Response = part.FunctionResponse.Response
+						break
+					}
+				}
 			case part.Thought:
 				entry.ThoughtLengths = append(entry.ThoughtLengths, len(part.Text))
 			case part.Text != "":
 				entry.Texts = append(entry.Texts, part.Text)
 			}
 		}
-		if len(entry.Texts) > 0 || len(entry.ThoughtLengths) > 0 || len(entry.ToolCalls) > 0 || len(entry.ToolResults) > 0 {
+		if len(entry.Texts) > 0 || len(entry.ThoughtLengths) > 0 || len(entry.ToolCalls) > 0 {
 			if !seenUser && entry.Author == "user" {
 				entry.ShowInit = true
 				seenUser = true
@@ -93,21 +127,24 @@ func Export(sess session.Session, dir string) (string, error) {
 	}
 
 	data.NoUser = !seenUser
-
-	tmpl, err := template.New("session-export").Funcs(template.FuncMap{
-		"json": func(v any) string {
-			b, err := json.MarshalIndent(v, "", "  ")
-			if err != nil {
-				return fmt.Sprintf("%v", v)
+	for ei := range data.Entries {
+		for ci := range data.Entries[ei].ToolCalls {
+			tc := &data.Entries[ei].ToolCalls[ci]
+			for _, p := range PairToolBatch(tc.Args, tc.Response) {
+				if len(p.Request) == 0 && p.Result == nil {
+					continue
+				}
+				tc.Pairs = append(tc.Pairs, p)
 			}
-			return string(b)
-		},
-	}).Parse(exportTemplate)
+		}
+	}
+
+	tmpl, err := parseExportTemplate()
 	if err != nil {
 		return "", err
 	}
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
+	out, err := tmpl.Render(data)
+	if err != nil {
 		return "", err
 	}
 
@@ -115,22 +152,18 @@ func Export(sess session.Session, dir string) (string, error) {
 		return "", err
 	}
 	outPath := filepath.Join(dir, sess.ID()+".md")
-	if err := os.WriteFile(outPath, buf.Bytes(), 0644); err != nil {
+	if err := os.WriteFile(outPath, out, 0644); err != nil {
 		return "", err
 	}
 	return outPath, nil
 }
 
 type exportToolCall struct {
-	ID   string
-	Name string
-	Args map[string]any
-}
-
-type exportToolResult struct {
-	ID   string
-	Name string
-	Data map[string]any
+	ID       string
+	Name     string
+	Args     map[string]any
+	Response map[string]any
+	Pairs    []ToolPair
 }
 
 type exportEntry struct {
@@ -141,7 +174,6 @@ type exportEntry struct {
 	Texts          []string
 	ThoughtLengths []int
 	ToolCalls      []exportToolCall
-	ToolResults    []exportToolResult
 }
 
 type exportData struct {
