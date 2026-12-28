@@ -37,18 +37,18 @@
 {{ end -}}
 ## {{ .Author }} ({{ .Time }}){{ if .Env }} [{{ .Env }}]{{ end }}
 
-{{ range .Texts }}{{ . }}
+{{ range .Items -}}
+{{ if .Tool }}{{ $t := .Tool }}
+{{ if eq $t.Name "fs_read" }}{{ template "fs_read" $t }}
+{{ else if eq $t.Name "fs_write" }}{{ template "fs_write" $t }}
+{{ else if eq $t.Name "fs_edit" }}{{ template "fs_edit" $t }}
+{{ else if eq $t.Name "exec" }}{{ template "exec" $t }}
+{{ else }}{{ template "toolDefault" $t }}
+{{ end -}}
+{{ else if gt .ThoughtLength 0 }}*[thinking: {{ .ThoughtLength }} chars]*
+
+{{ else }}{{ .Text }}
 
 {{ end -}}
-{{ range .ThoughtLengths }}*[thinking: {{ . }} chars]*
-
 {{ end -}}
-{{ range .ToolCalls -}}
-{{ if eq .Name "fs_read" }}{{ template "fs_read" . }}
-{{ else if eq .Name "fs_write" }}{{ template "fs_write" . }}
-{{ else if eq .Name "fs_edit" }}{{ template "fs_edit" . }}
-{{ else if eq .Name "exec" }}{{ template "exec" . }}
-{{ else }}{{ template "toolDefault" . }}
-{{ end -}}
-{{ end }}
 {{ end }}

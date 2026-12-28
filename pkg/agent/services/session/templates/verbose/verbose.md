@@ -37,25 +37,25 @@
 {{ end -}}
 ## {{ .Author }} ({{ .Time }}){{ if .Env }} [{{ .Env }}]{{ end }}
 
-{{ range .Texts }}{{ . }}
-
-{{ end -}}
-{{ range .ThoughtLengths }}*[thinking: {{ . }} chars]*
-
-{{ end -}}
-{{ range .ToolCalls -}}
-### {{ .Name }}
+{{ range .Items -}}
+{{ if .Tool -}}
+### {{ .Tool.Name }}
 
 ```json
-{{ json .Args }}
+{{ json .Tool.Args }}
 ```
 
-{{ range .Pairs -}}
+{{ range .Tool.Pairs -}}
 {{ if .Result }}
 ```json
 {{ json .Result }}
 ```
 {{ end -}}
-{{ end }}
+{{ end -}}
+{{ else if gt .ThoughtLength 0 }}*[thinking: {{ .ThoughtLength }} chars]*
+
+{{ else }}{{ .Text }}
+
+{{ end -}}
 {{ end -}}
 {{ end }}
