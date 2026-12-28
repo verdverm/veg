@@ -3,7 +3,7 @@
 {{ range .Entries -}}
 ## {{ .Author }}
 
-{{ range .Texts }}{{ . }}
+{{ range .Items }}{{ if .Text }}{{ .Text }}
 
-{{ end -}}
+{{ end }}{{ end -}}
 {{ end }}

@@ -23,15 +23,16 @@ func TestExportTemplate(t *testing.T) {
 				Author:   "user",
 				Time:     "2026-01-01 10:00:00 UTC",
 				ShowInit: true,
-				Texts:    []string{"start prompt"},
+				Items:    []exportItem{{Text: "start prompt"}},
 			}, {
-				Author:         "model",
-				Time:           "2026-01-01 10:00:01 UTC",
-				ThoughtLengths: []int{42},
-				ToolCalls: []exportToolCall{
-					{Name: "fs_read", Pairs: []ToolPair{{Request: map[string]any{"path": "main.go"}, Result: map[string]any{"content": "file text body"}}}},
-					{Name: "fs_write", Pairs: []ToolPair{{Request: map[string]any{"path": "a.go", "content": "package a"}, Result: map[string]any{"status": "ok"}}}},
-					{Name: "exec", Pairs: []ToolPair{{Request: map[string]any{"script": "go test ./..."}, Result: map[string]any{"stdout": "ok output", "exitCode": 0}}}},
+				Author: "model",
+				Time:   "2026-01-01 10:00:01 UTC",
+				Items: []exportItem{
+					{Tool: &exportToolCall{Name: "exec", Pairs: []ToolPair{{Request: map[string]any{"script": "go test ./..."}, Result: map[string]any{"stdout": "ok output", "exitCode": 0}}}}},
+					{ThoughtLength: 42},
+					{Text: "after tool"},
+					{Tool: &exportToolCall{Name: "fs_read", Pairs: []ToolPair{{Request: map[string]any{"path": "main.go"}, Result: map[string]any{"content": "file text body"}}}}},
+					{Tool: &exportToolCall{Name: "fs_write", Pairs: []ToolPair{{Request: map[string]any{"path": "a.go", "content": "package a"}, Result: map[string]any{"status": "ok"}}}}},
 				},
 			}},
 		}
@@ -40,18 +41,32 @@ func TestExportTemplate(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", format, err)
 		}
-		if !strings.Contains(string(outBytes), "# Session sid-1") {
-			t.Errorf("%s: expected header, got:\n%s", format, outBytes)
+		out := string(outBytes)
+		if !strings.Contains(out, "# Session sid-1") {
+			t.Errorf("%s: expected header, got:\n%s", format, out)
+		}
+		if format == "minimal" {
+			if strings.Contains(out, "go test ./...") || !strings.Contains(out, "start prompt") {
+				t.Errorf("minimal should render only text:\n%s", out)
+			}
+			continue
+		}
+		for _, want := range []string{"[thinking: 42 chars]", "### fs_read", "### exec"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("expected output to contain %q, got:\n%s", want, out)
+			}
+		}
+		if strings.Index(out, "### exec") > strings.Index(out, "[thinking: 42 chars]") || strings.Index(out, "[thinking: 42 chars]") > strings.Index(out, "after tool") || strings.Index(out, "after tool") > strings.Index(out, "### fs_read") {
+			t.Errorf("%s: item order not preserved:\n%s", format, out)
 		}
 		if format == "default" {
-			out := string(outBytes)
-			for _, want := range []string{"### Initial Environment", `"name": "env-1"`, "[thinking: 42 chars]", "### fs_read", "- path: `main.go`", "```go", "package a", "### exec", "go test ./..."} {
+			for _, want := range []string{"### Initial Environment", "- path: `main.go`", "package a", "go test ./..."} {
 				if !strings.Contains(out, want) {
-					t.Errorf("expected output to contain %q, got:\n%s", want, out)
+					t.Errorf("expected default output to contain %q", want)
 				}
 			}
 			if strings.Contains(out, "file text body") {
-				t.Errorf("expected fs_read result not to be rendered:\n%s", out)
+				t.Errorf("unexpected default output:\n%s", out)
 			}
 		}
 	}

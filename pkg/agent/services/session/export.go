@@ -108,13 +108,13 @@ func Export(sess session.Session, dir string, format string) (string, error) {
 			}
 			switch {
 			case part.FunctionCall != nil:
-				tc := exportToolCall{
+				tc := &exportToolCall{
 					ID:   part.FunctionCall.ID,
 					Name: part.FunctionCall.Name,
 					Args: part.FunctionCall.Args,
 				}
-				entry.ToolCalls = append(entry.ToolCalls, tc)
-				calls = append(calls, &entry.ToolCalls[len(entry.ToolCalls)-1])
+				entry.Items = append(entry.Items, exportItem{Tool: tc})
+				calls = append(calls, tc)
 			case part.FunctionResponse != nil:
 				for _, tc := range calls {
 					if tc.ID != "" && tc.ID == part.FunctionResponse.ID {
@@ -123,12 +123,12 @@ func Export(sess session.Session, dir string, format string) (string, error) {
 					}
 				}
 			case part.Thought:
-				entry.ThoughtLengths = append(entry.ThoughtLengths, len(part.Text))
+				entry.Items = append(entry.Items, exportItem{ThoughtLength: len(part.Text)})
 			case part.Text != "":
-				entry.Texts = append(entry.Texts, part.Text)
+				entry.Items = append(entry.Items, exportItem{Text: part.Text})
 			}
 		}
-		if len(entry.Texts) > 0 || len(entry.ThoughtLengths) > 0 || len(entry.ToolCalls) > 0 {
+		if len(entry.Items) > 0 {
 			if !seenUser && entry.Author == "user" {
 				entry.ShowInit = true
 				seenUser = true
@@ -139,8 +139,11 @@ func Export(sess session.Session, dir string, format string) (string, error) {
 
 	data.NoUser = !seenUser
 	for ei := range data.Entries {
-		for ci := range data.Entries[ei].ToolCalls {
-			tc := &data.Entries[ei].ToolCalls[ci]
+		for ii := range data.Entries[ei].Items {
+			tc := data.Entries[ei].Items[ii].Tool
+			if tc == nil {
+				continue
+			}
 			for _, p := range PairToolBatch(tc.Args, tc.Response) {
 				if len(p.Request) == 0 && p.Result == nil {
 					continue
@@ -189,14 +192,18 @@ type exportToolCall struct {
 	Pairs    []ToolPair
 }
 
+type exportItem struct {
+	Text          string
+	ThoughtLength int
+	Tool          *exportToolCall
+}
+
 type exportEntry struct {
-	Author         string
-	Time           string
-	Env            string
-	ShowInit       bool
-	Texts          []string
-	ThoughtLengths []int
-	ToolCalls      []exportToolCall
+	Author   string
+	Time     string
+	Env      string
+	ShowInit bool
+	Items    []exportItem
 }
 
 type exportData struct {
