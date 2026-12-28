@@ -101,10 +101,17 @@ AgentCommand: schema.Command & {
 		}, {
 			Name:    "export"
 			Usage:   "export <sid>..."
-			Short:   "export sessions to markdown"
-			Long:    "Export sessions to .sessions/veg/<sid>.md"
-			Imports: [{As: "agentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
-			Body:    "err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+			Short:   "export sessions"
+			Long:    "Export sessions to .sessions/veg/<sid>/"
+			Flags: [...schema.Flag] & [{
+				Name:    "format"
+				Long:    "format"
+				Type:    "string"
+				Default: "\"default\""
+				Help:    "export format: json or a template name (minimal, default, verbose)"
+			}]
+			Imports: [{As: "agentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}]
+			Body:    "err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags, flags.Agent__chat__ExportFlags.Format)"
 		}]
 	}, {
 		Name:    "serve"
