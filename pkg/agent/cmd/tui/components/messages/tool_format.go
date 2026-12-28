@@ -6,22 +6,12 @@ import (
 	"strings"
 
 	"github.com/sergi/go-diff/diffmatchpatch"
+	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
 )
 
 // ToolObjects decodes a value as a list of objects, reporting whether it was.
 func ToolObjects(value any) ([]map[string]any, bool) {
-	if value == nil {
-		return nil, false
-	}
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		return nil, false
-	}
-	var objects []map[string]any
-	if err := json.Unmarshal(encoded, &objects); err != nil {
-		return nil, false
-	}
-	return objects, true
+	return vegsession.ToolObjects(value)
 }
 
 // LineCount counts a blob's lines, counting a trailing partial line too.

@@ -44,32 +44,11 @@
 
 {{ end -}}
 {{ range .ToolCalls -}}
-### {{ .Name }}
-
-{{- $a := .Args }}
-{{ if eq .Name "fs_read" -}}
-- path: `{{ $a.path }}`
-{{- if $a.startLine }}
-- startLine: `{{ $a.startLine }}`
-{{- end }}
-{{- if $a.endLine }}
-- endLine: `{{ $a.endLine }}`
-{{- end }}
-{{- else -}}
-
-```json
-{{ json $a }}
-```
-{{- end }}
-
-{{ end }}
-{{ range .ToolResults -}}
-{{ if ne .Name "fs_read" -}}
-### {{ .Name }} result
-
-```json
-{{ json .Data }}
-```
-{{ end }}
+{{ if eq .Name "fs_read" }}{{ template "fs_read" . }}
+{{ else if eq .Name "fs_write" }}{{ template "fs_write" . }}
+{{ else if eq .Name "fs_edit" }}{{ template "fs_edit" . }}
+{{ else if eq .Name "exec" }}{{ template "exec" . }}
+{{ else }}{{ template "toolDefault" . }}
+{{ end -}}
 {{ end }}
 {{ end }}
