@@ -13,7 +13,7 @@ import (
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
-func SessionExport(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole) error {
+func SessionExport(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole, cflags flags.Agent__ChatPflagpole, format string) error {
 	args, _ = cuetils.PercentSplitArgs(args)
 	if len(args) < 1 {
 		return fmt.Errorf("usage: veg agent chat export <sid>...")
@@ -32,7 +32,7 @@ func SessionExport(args []string, rflags flags.RootPflagpole, aflags flags.Agent
 			continue
 		}
 
-		outPath, err := vegsession.Export(sess, filepath.Join(".sessions", "veg"))
+		outPath, err := vegsession.Export(sess, filepath.Join(".sessions", "veg"), format)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", sid, err))
 			continue

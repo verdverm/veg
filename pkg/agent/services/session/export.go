@@ -2,7 +2,8 @@ package session
 
 import (
 	"embed"
-	_ "embed"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,14 +13,18 @@ import (
 	"google.golang.org/adk/v2/session"
 )
 
-//go:embed export.md
-var exportTemplate string
+//go:embed templates
+var exportTemplatesFS embed.FS
 
-//go:embed partials
-var exportPartialsFS embed.FS
-
-func parseExportTemplate() (*templates.Template, error) {
-	tmpl, err := templates.CreateFromString("session-export", exportTemplate, templates.Delims{})
+func parseExportTemplate(format string) (*templates.Template, error) {
+	if format == "" {
+		format = "default"
+	}
+	b, err := exportTemplatesFS.ReadFile("templates/" + format + "/" + format + ".md")
+	if err != nil {
+		return nil, fmt.Errorf("unknown export format %q: %w", format, err)
+	}
+	tmpl, err := templates.CreateFromString("session-export-"+format, string(b), templates.Delims{})
 	if err != nil {
 		return nil, err
 	}
@@ -28,26 +33,32 @@ func parseExportTemplate() (*templates.Template, error) {
 			return strings.TrimPrefix(filepath.Ext(path), ".")
 		},
 	})
-	entries, err := exportPartialsFS.ReadDir("partials")
+	entries, err := exportTemplatesFS.ReadDir("templates/" + format)
 	if err != nil {
 		return nil, err
 	}
 	for _, e := range entries {
-		b, err := exportPartialsFS.ReadFile("partials/" + e.Name())
+		if e.IsDir() || e.Name() == format+".md" || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		pb, err := exportTemplatesFS.ReadFile("templates/" + format + "/" + e.Name())
 		if err != nil {
 			return nil, err
 		}
 		name := strings.TrimSuffix(e.Name(), ".md")
-		if _, err := tmpl.T.New(name).Parse(string(b)); err != nil {
+		if _, err := tmpl.T.New(name).Parse(string(pb)); err != nil {
 			return nil, err
 		}
 	}
 	return tmpl, nil
 }
 
-// Export renders a session transcript as markdown and writes it to
-// <dir>/<session-id>.md, returning the output path.
-func Export(sess session.Session, dir string) (string, error) {
+// Export renders a session transcript in the given format (json or a template
+// name) and writes it to <dir>/<session-id>/session.{md,json}, returning the output path.
+func Export(sess session.Session, dir string, format string) (string, error) {
+	if format == "" {
+		format = "default"
+	}
 	data := exportData{
 		ID:         sess.ID(),
 		AppName:    sess.AppName(),
@@ -139,7 +150,23 @@ func Export(sess session.Session, dir string) (string, error) {
 		}
 	}
 
-	tmpl, err := parseExportTemplate()
+	outDir := filepath.Join(dir, sess.ID())
+	if err := os.MkdirAll(outDir, 0755); err != nil {
+		return "", err
+	}
+	if format == "json" {
+		out, err := json.MarshalIndent(data, "", "  ")
+		if err != nil {
+			return "", err
+		}
+		outPath := filepath.Join(outDir, "session.json")
+		if err := os.WriteFile(outPath, out, 0644); err != nil {
+			return "", err
+		}
+		return outPath, nil
+	}
+
+	tmpl, err := parseExportTemplate(format)
 	if err != nil {
 		return "", err
 	}
@@ -147,11 +174,7 @@ func Export(sess session.Session, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return "", err
-	}
-	outPath := filepath.Join(dir, sess.ID()+".md")
+	outPath := filepath.Join(outDir, "session.md")
 	if err := os.WriteFile(outPath, out, 0644); err != nil {
 		return "", err
 	}

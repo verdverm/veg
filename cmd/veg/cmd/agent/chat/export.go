@@ -11,11 +11,17 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
-var exportLong = `Export sessions to .sessions/veg/<sid>.md`
+var exportLong = `Export sessions to .sessions/veg/<sid>/`
+
+func init() {
+
+	flags.SetupAgent__chat__ExportFlags(ExportCmd.Flags(), &(flags.Agent__chat__ExportFlags))
+
+}
 
 func ExportRun(args []string) (err error) {
 
-	err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)
+	err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags, flags.Agent__chat__ExportFlags.Format)
 
 	return err
 }
@@ -24,7 +30,7 @@ var ExportCmd = &cobra.Command{
 
 	Use: "export <sid>...",
 
-	Short: "export sessions to markdown",
+	Short: "export sessions",
 
 	Long: exportLong,
 
