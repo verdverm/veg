@@ -54,7 +54,7 @@ func parseExportTemplate(format string) (*templates.Template, error) {
 }
 
 // Export renders a session transcript in the given format (json or a template
-// name) and writes it to <dir>/<session-id>/session.{md,json}, returning the output path.
+// name) and writes it to <dir>/<session-id>/session-<format>.md (or session.json), returning the output path.
 func Export(sess session.Session, dir string, format string) (string, error) {
 	if format == "" {
 		format = "default"
@@ -177,7 +177,7 @@ func Export(sess session.Session, dir string, format string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	outPath := filepath.Join(outDir, "session.md")
+	outPath := filepath.Join(outDir, "session-"+format+".md")
 	if err := os.WriteFile(outPath, out, 0644); err != nil {
 		return "", err
 	}
