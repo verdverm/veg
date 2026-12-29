@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	agentconfig "github.com/verdverm/veg/pkg/agent/config"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
@@ -119,24 +118,27 @@ func (R *Runtime) AgentConfig() *agentconfig.Config {
 	return R.agenticConfig
 }
 
-// Enrich performs eager, unfiltered enrichment across all features.
+// Enrich performs one eager, unfiltered enrichment pass across all features.
 func (R *Runtime) Enrich() error {
-	return R.EnrichWith(enrich.Options{})
-}
-
-// EnrichWith runs Enrich with explicit datamodel/generator decode options,
-// updating R's collections (and R.Value when datamodel fill-back ran).
-func (R *Runtime) EnrichWith(opts enrich.Options) error {
-	if len(R.BuildInstances) > 0 && opts.RootModuleName == "" {
-		opts.RootModuleName = R.BuildInstances[0].Module
+	rootModule := ""
+	if len(R.BuildInstances) > 0 {
+		rootModule = R.BuildInstances[0].Module
 	}
-	if opts.Cwd == "" {
-		opts.Cwd = R.WorkingDir
-	}
-	if opts.Value == (cue.Value{}) && (opts.DecodeDatamodels || opts.Gen != nil) {
-		opts.Value = R.Value
-	}
-	res, err := enrich.All(R.Nodes, opts)
+	res, err := enrich.All(R.Nodes, enrich.Options{
+		Cwd:            R.WorkingDir,
+		RootModuleName: rootModule,
+		Value:          R.Value,
+		Gen: enrich.GenOptions{
+			Verbosity:      R.Flags.Verbosity,
+			RootModuleName: rootModule,
+			CueModuleRoot:  R.CueModuleRoot,
+			CueExtractDir:  R.CueExtractDir,
+			WorkingDir:     R.WorkingDir,
+			CwdToRoot:      R.CwdToRoot,
+			DepMapping:     R.DepMapping,
+			Diff3FlagSet:   false,
+		},
+	})
 	if err != nil {
 		return err
 	}
@@ -146,8 +148,13 @@ func (R *Runtime) EnrichWith(opts enrich.Options) error {
 	R.Workflows = res.Flows
 	R.Datamodels = res.Datamodels
 	R.Generators = res.Generators
-	if opts.DecodeDatamodels && opts.Value.Exists() {
+	if res.Value.Exists() {
 		R.Value = res.Value
+	}
+	if R.Stats != nil {
+		for k, d := range res.Timings {
+			R.Stats.Add(k, d)
+		}
 	}
 	return nil
 }

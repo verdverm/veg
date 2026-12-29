@@ -2,79 +2,67 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
 
-	"github.com/verdverm/veg/pkg/enrich"
+	"github.com/mattn/go-zglob"
+
 	"github.com/verdverm/veg/pkg/gen"
 )
 
-// EnrichLoad runs datamodel and generator enrichment over the already-loaded
-// CUE value, or reloads CUE first when fast is false. Used by gen and create for
-// in-memory re-decode after filling create inputs; no watch or mutex coupling.
-func (R *Runtime) EnrichLoad(fast bool) (err error) {
-	if R.Flags.Verbosity > 1 {
-		fmt.Printf("Runtime.EnrichLoad(%v)\n", fast)
-	}
-
-	if !fast {
-		if err = R.Load(); err != nil {
-			return err
-		}
-	}
-
-	return R.localEnrich()
-}
-
-func (R *Runtime) localEnrich() error {
-	// Decode datamodels unfiltered so history FillPath into R.Value is complete
-	// before generator decode, then select and decode only requested generators.
-	if err := R.EnrichWith(enrich.Options{
-		SkipAgenticConfig:    true,
-		DecodeDatamodels:     true,
-		EnrichDatamodelValue: true,
-	}); err != nil {
-		return err
-	}
-
+// SelectGenerators post-filters R.Generators by -G after Enrich has decoded
+// all project generators. Adhoc template mode omits project generators unless
+// -G was explicitly set.
+func (R *Runtime) SelectGenerators() {
 	gens := R.GenFlags.Generator
 	if len(R.GenFlags.Template) > 0 && len(gens) == 0 {
-		// Adhoc mode omits project generators unless -G is set.
-		gens = []string{"VEG_ADHOC_OMIT_GENERATORS"}
+		R.Generators = nil
+		return
 	}
-	selected := enrich.FilterNames(R.Generators, func(g *gen.Generator) string {
+	R.Generators = filterNames(R.Generators, func(g *gen.Generator) string {
 		return g.Veg.Metadata.Name
 	}, gens)
-	decoded, err := enrich.DecodeGenerators(selected, R.Value, R.genOptionsValue())
-	if err != nil {
-		return err
-	}
-	R.Generators = decoded
-
-	return R.Initialize()
 }
 
-func (R *Runtime) genOptionsValue() enrich.GenOptions {
-	rootModule := ""
-	if len(R.BuildInstances) > 0 {
-		rootModule = R.BuildInstances[0].Module
+func keepPattern(name string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return true
 	}
-	return enrich.GenOptions{
-		Verbosity:      R.Flags.Verbosity,
-		Diff3:          R.GenFlags.Diff3,
-		Diff3FlagSet:   R.Diff3FlagSet,
-		NoFormat:       R.GenFlags.NoFormat,
-		RootModuleName: rootModule,
-		CueModuleRoot:  R.CueModuleRoot,
-		CueExtractDir:  R.CueExtractDir,
-		WorkingDir:     R.WorkingDir,
-		CwdToRoot:      R.CwdToRoot,
-		DepMapping:     R.DepMapping,
+	for _, d := range patterns {
+		if strings.HasPrefix(d, "/") && strings.HasSuffix(d, "/") {
+			match, err := regexp.MatchString(d, name)
+			if err != nil {
+				fmt.Println("error:", err)
+				return false
+			}
+			if match {
+				return true
+			}
+		} else if strings.Contains(d, "*") {
+			match, err := zglob.Match(d, name)
+			if err != nil {
+				fmt.Println("error:", err)
+				return false
+			}
+			if match {
+				return true
+			}
+		} else if strings.HasPrefix(name, d) {
+			return true
+		}
 	}
+	return false
 }
 
-func (R *Runtime) Initialize() error {
-	if R.Flags.Verbosity > 1 {
-		fmt.Printf("Runtime.Initialize()\n")
+func filterNames[T any](items []T, nameFn func(T) string, patterns []string) []T {
+	if len(patterns) == 0 {
+		return items
 	}
-
-	return R.CreateAdhocGenerator()
+	out := make([]T, 0, len(items))
+	for _, item := range items {
+		if keepPattern(nameFn(item), patterns) {
+			out = append(out, item)
+		}
+	}
+	return out
 }

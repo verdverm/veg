@@ -11,7 +11,6 @@ import (
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/gen"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -25,10 +24,7 @@ func makeRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, e
 	if err = R.Load(); err != nil {
 		return R, err
 	}
-	if err = R.EnrichWith(enrich.Options{SkipAgenticConfig: true}); err != nil {
-		return R, err
-	}
-	if _, err = enrich.DecodeDatamodels(R.Datamodels, R.Value, false); err != nil {
+	if err = R.Enrich(); err != nil {
 		return R, err
 	}
 

@@ -1,4 +1,4 @@
-package enrich
+package runtime
 
 import (
 	"fmt"
@@ -8,9 +8,7 @@ import (
 	"github.com/mattn/go-zglob"
 )
 
-// KeepPattern matches a metadata name using the legacy filter conventions:
-// /regexp/, *glob*, or plain string prefix.
-func KeepPattern(name string, patterns []string) bool {
+func keepPattern(name string, patterns []string) bool {
 	if len(patterns) == 0 {
 		return true
 	}
@@ -40,14 +38,13 @@ func KeepPattern(name string, patterns []string) bool {
 	return false
 }
 
-// FilterNames returns a new slice retaining items whose name matches patterns.
-func FilterNames[T any](items []T, name func(T) string, patterns []string) []T {
+func filterNames[T any](items []T, nameFn func(T) string, patterns []string) []T {
 	if len(patterns) == 0 {
 		return items
 	}
 	out := make([]T, 0, len(items))
 	for _, item := range items {
-		if KeepPattern(name(item), patterns) {
+		if keepPattern(nameFn(item), patterns) {
 			out = append(out, item)
 		}
 	}

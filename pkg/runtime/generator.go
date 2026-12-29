@@ -20,7 +20,7 @@ func (R *Runtime) EnrichGenerators(generators []string, fn GeneratorEnricher) er
 		rootModule = R.BuildInstances[0].Module
 	}
 	gs := enrich.Generators(R.Nodes, rootModule)
-	R.Generators = enrich.FilterNames(gs, func(g *gen.Generator) string { return g.Veg.Metadata.Name }, generators)
+	R.Generators = filterNames(gs, func(g *gen.Generator) string { return g.Veg.Metadata.Name }, generators)
 
 	for _, G := range R.Generators {
 		if err := fn(R, G); err != nil {

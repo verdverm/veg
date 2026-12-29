@@ -3,6 +3,8 @@
 package enrich
 
 import (
+	"time"
+
 	"cuelang.org/go/cue"
 
 	"github.com/verdverm/veg/pkg/agent"
@@ -14,29 +16,19 @@ import (
 	"github.com/verdverm/veg/pkg/veg"
 )
 
-// Options supplies explicit inputs for eager enrichment. Node collection is
-// unfiltered; datamodel history/value decode and generator decode are enabled
-// through explicit options.
+// Options supplies explicit inputs for eager enrichment. Every pass runs
+// unconditionally over all collected features.
 type Options struct {
 	// Cwd is the working directory used to locate cfg.EmbedDir for templates.
-	// Defaults to "" (relative to the process working directory).
+	// Defaults to "." when empty.
 	Cwd string
 	// RootModuleName is recorded on enriched generators.
 	RootModuleName string
 	// Value is the root CUE value after Load, used for datamodel fill-back and
-	// generator decoding when DecodeDatamodels or Gen is set.
+	// generator decoding.
 	Value cue.Value
-	// DecodeDatamodels runs LoadHistory + CalcDiffs on collected datamodels.
-	DecodeDatamodels bool
-	// EnrichDatamodelValue also runs EnrichValue and fills enriched values back
-	// into Value (used by generator decode). Requires DecodeDatamodels.
-	EnrichDatamodelValue bool
-	// Gen enables generator DecodeFromCUE when non-nil. Generator collection
-	// still happens when nil, without decoding.
-	Gen *GenOptions
-	// SkipAgenticConfig collects agentic nodes without decoding agentic config
-	// or importing templates (for non-agent commands).
-	SkipAgenticConfig bool
+	// Gen supplies generator decode settings.
+	Gen GenOptions
 }
 
 // Result holds enriched collections and the decoded agentic config.
@@ -48,54 +40,65 @@ type Result struct {
 	Datamodels    []*datamodel.Datamodel
 	Generators    []*gen.Generator
 	Value         cue.Value
+	Timings       map[string]time.Duration
 }
 
-// All runs eager enrichment in feature dependency order: agentic, env, flow,
-// datamodel (history/diffs and optional value fill-back), then generator decode.
+// All runs one unconditional enrichment pass in feature dependency order:
+// agentic, env/flow collection, datamodel, then generator decode.
 func All(nodes []*veg.Node[any], opts Options) (*Result, error) {
-	var cfg *agentconfig.Config
+	timings := make(map[string]time.Duration)
+
+	start := time.Now()
 	agentics := Agentics(nodes)
-	if !opts.SkipAgenticConfig {
-		cfg = agentconfig.NewConfig()
-		if err := agentconfig.DecodeAgentics(cfg, agentics); err != nil {
-			return nil, err
-		}
-		cwd := opts.Cwd
-		if cwd == "" {
-			cwd = "."
-		}
-		if err := agentconfig.PrepareTemplates(cfg, cwd); err != nil {
-			return nil, err
-		}
+	cfg := agentconfig.NewConfig()
+	if err := agentconfig.DecodeAgentics(cfg, agentics); err != nil {
+		return nil, err
 	}
+	cwd := opts.Cwd
+	if cwd == "" {
+		cwd = "."
+	}
+	if err := agentconfig.PrepareTemplates(cfg, cwd); err != nil {
+		return nil, err
+	}
+	timings["enrich/agent"] = time.Since(start)
 
+	start = time.Now()
+	envs := Envs(nodes)
+	timings["enrich/env"] = time.Since(start)
+
+	start = time.Now()
+	flows := Flows(nodes)
+	timings["enrich/flow"] = time.Since(start)
+
+	start = time.Now()
 	dms := Datamodels(nodes)
-	rootVal := opts.Value
-	if opts.DecodeDatamodels {
-		var err error
-		rootVal, err = DecodeDatamodels(dms, rootVal, opts.EnrichDatamodelValue)
-		if err != nil {
-			return nil, err
-		}
+	rootVal, err := DecodeDatamodels(dms, opts.Value)
+	if err != nil {
+		return nil, err
 	}
+	timings["enrich/data"] = time.Since(start)
 
-	gens := Generators(nodes, opts.RootModuleName)
-	if opts.Gen != nil {
-		var err error
-		gens, err = DecodeGenerators(gens, rootVal, *opts.Gen)
-		if err != nil {
-			return nil, err
-		}
+	start = time.Now()
+	if opts.Gen.RootModuleName == "" {
+		opts.Gen.RootModuleName = opts.RootModuleName
 	}
+	gens := Generators(nodes, opts.RootModuleName)
+	gens, err = DecodeGenerators(gens, rootVal, opts.Gen)
+	if err != nil {
+		return nil, err
+	}
+	timings["enrich/gen"] = time.Since(start)
 
 	return &Result{
 		Agentics:      agentics,
 		AgenticConfig: cfg,
-		Envs:          Envs(nodes),
-		Flows:         Flows(nodes),
+		Envs:          envs,
+		Flows:         flows,
 		Datamodels:    dms,
 		Generators:    gens,
 		Value:         rootVal,
+		Timings:       timings,
 	}, nil
 }
 

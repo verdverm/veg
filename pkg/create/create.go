@@ -20,6 +20,7 @@ import (
 
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/datautils/io"
+	"github.com/verdverm/veg/pkg/enrich"
 	hfmt "github.com/verdverm/veg/pkg/fmt"
 	"github.com/verdverm/veg/pkg/gen"
 	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
@@ -193,9 +194,20 @@ func Create(module string, extra []string, rootflags flags.RootPflagpole, cmdfla
 		fmt.Println("CueDirs:", R.CueModuleRoot, R.WorkingDir)
 	}
 
-	err = R.EnrichLoad(false)
-	if err != nil {
+	if err = R.Load(); err != nil {
 		return err
+	}
+	R.ResolveGenDiff3Defaults()
+
+	rootModule := ""
+	if len(R.BuildInstances) > 0 {
+		rootModule = R.BuildInstances[0].Module
+	}
+	R.Generators = enrich.Generators(R.Nodes, rootModule)
+	R.SelectGenerators()
+	for _, G := range R.Generators {
+		G.Verbosity = R.Flags.Verbosity
+		G.CueValue = R.Value.LookupPath(cue.ParsePath(G.Veg.Path))
 	}
 
 	// fmt.Println("pre-run-creator")
@@ -347,11 +359,12 @@ func runCreator(R *gencmd.Runtime, cflags flags.CreateFlagpole, extra, inputs []
 		R.Value = R.Value.FillPath(cue.ParsePath(G.Veg.Path), G.CueValue)
 	}
 
-	// fast reload generators with filled in inputs
-	err = R.EnrichLoad(true)
-	if err != nil {
+	// decode fresh generators once over the prompt/input-filled R.Value
+	if err = R.Enrich(); err != nil {
 		return err
 	}
+	R.SelectGenerators()
+	R.ApplyGeneratorFlags()
 
 	// fmt.Printf("map: %#+v\n", inputMap)
 

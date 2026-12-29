@@ -14,7 +14,6 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/env"
 	"github.com/verdverm/veg/pkg/env/incept"
 	"github.com/verdverm/veg/pkg/runtime"
@@ -192,7 +191,7 @@ func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, e
 		return nil, cuetils.ExpandCueError(err)
 	}
 
-	err = r.EnrichWith(enrich.Options{SkipAgenticConfig: true})
+	err = r.Enrich()
 	if err != nil {
 		return nil, err
 	}

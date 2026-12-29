@@ -19,31 +19,6 @@ import (
 
 // this function needs to be broken down and split around ./runtime.go and lib/gen/*.go
 func (R *Runtime) runGen() (err error) {
-	// fix default Diff3 flag value when running veg gen
-	// needs to be interwoven here, probably?
-	// it's usage pattern is specific to our use cases right now, and want diff3 true for generators, but overridable if set to false
-	hasDiff3Flag := false
-	for _, arg := range os.Args {
-		if arg == "--diff3" || arg == "-D" {
-			hasDiff3Flag = true
-			break
-		}
-	}
-
-	// We need to set Diff3 default to true
-	// when the user supplies generators and does not set flag
-	if len(R.GenFlags.Template) == 0 {
-		if !hasDiff3Flag {
-			R.GenFlags.Diff3 = true
-		}
-	}
-
-	if len(R.GenFlags.Template) == 0 {
-		R.Diff3FlagSet = hasDiff3Flag
-	}
-
-	// everything above is about the --diff3 flag
-
 	// First time code gen & output
 	err = R.genOnce()
 	if err != nil {

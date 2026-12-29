@@ -16,7 +16,7 @@ func (R *Runtime) EnrichFlows(flows []string, fn FlowEnricher) error {
 	}()
 
 	fs := enrich.Flows(R.Nodes)
-	R.Workflows = enrich.FilterNames(fs, func(f *flow.Flow) string { return f.Veg.Metadata.Name }, flows)
+	R.Workflows = filterNames(fs, func(f *flow.Flow) string { return f.Veg.Metadata.Name }, flows)
 
 	for _, f := range R.Workflows {
 		if err := fn(R, f); err != nil {

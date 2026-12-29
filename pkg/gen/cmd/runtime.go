@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -38,10 +39,26 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, gflags flags.GenFlag
 		fmt.Println("CueDirs:", R.CueModuleRoot, R.CueExtractDir, R.WorkingDir, R.CwdToRoot)
 	}
 
-	err = R.EnrichLoad(false)
-	if err != nil {
+	R.ResolveGenDiff3Defaults()
+
+	if err = R.Load(); err != nil {
 		cuetils.PrintCueError(err)
-		return R, fmt.Errorf("while loading generators")
+		return R, fmt.Errorf("while loading generators: %w", err)
+	}
+	if err = R.Enrich(); err != nil {
+		cuetils.PrintCueError(err)
+		return R, fmt.Errorf("while loading generators: %w", err)
+	}
+
+	R.SelectGenerators()
+	if err = R.CreateAdhocGenerator(); err != nil {
+		return R, err
+	}
+	R.ApplyGeneratorFlags()
+	for _, G := range R.Generators {
+		if G.Name == "AdhocGen" {
+			R.applyGeneratorFlagsTo(G)
+		}
 	}
 
 	if len(R.Generators) == 0 {
@@ -49,6 +66,45 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, gflags flags.GenFlag
 	}
 
 	return R, nil
+}
+
+// ResolveGenDiff3Defaults resolves the legacy --diff3 / -D default rule before
+// Enrich so ApplyGeneratorFlags sees final flag values.
+func (R *Runtime) ResolveGenDiff3Defaults() {
+	hasDiff3Flag := false
+	for _, arg := range os.Args {
+		if arg == "--diff3" || arg == "-D" {
+			hasDiff3Flag = true
+			break
+		}
+	}
+	if len(R.GenFlags.Template) == 0 {
+		if !hasDiff3Flag {
+			R.GenFlags.Diff3 = true
+		}
+		R.Diff3FlagSet = hasDiff3Flag
+	}
+}
+
+// ApplyGeneratorFlags applies CLI UseDiff3 and NoFormat overrides onto the
+// already-decoded generators (and their subgenerators) without re-decoding.
+func (R *Runtime) ApplyGeneratorFlags() {
+	for _, G := range R.Generators {
+		R.applyGeneratorFlagsTo(G)
+	}
+}
+
+func (R *Runtime) applyGeneratorFlagsTo(G *gen.Generator) {
+	// Explicit --diff3 flag overrides CUE Diff3; otherwise CUE's decoded Diff3
+	// (default true) stands. NoFormat is pure run-time config.
+	if R.Diff3FlagSet {
+		G.Diff3FlagSet = true
+		G.UseDiff3 = R.GenFlags.Diff3
+	}
+	G.NoFormat = R.GenFlags.NoFormat
+	for _, sg := range G.Generators {
+		R.applyGeneratorFlagsTo(sg)
+	}
 }
 
 func (R *Runtime) WriteOutput() []error {

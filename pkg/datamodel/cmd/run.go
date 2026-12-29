@@ -6,7 +6,6 @@ import (
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/datamodel"
-	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
@@ -20,13 +19,10 @@ func Run(cmd string, args []string, rflags flags.RootPflagpole, dflags flags.Dat
 	if err = R.Load(); err != nil {
 		return err
 	}
-	if err = R.EnrichWith(enrich.Options{SkipAgenticConfig: true}); err != nil {
+	if err = R.Enrich(); err != nil {
 		return err
 	}
 	R.Datamodels = filterDatamodels(R.Datamodels, dflags.Datamodels)
-	if _, err = enrich.DecodeDatamodels(R.Datamodels, R.Value, false); err != nil {
-		return err
-	}
 
 	// fmt.Println("R.dms:", len(R.Datamodels))
 
@@ -54,8 +50,8 @@ func Run(cmd string, args []string, rflags flags.RootPflagpole, dflags flags.Dat
 	return err
 }
 
-// filterDatamodels preserves the legacy EnrichDatamodels plain-regexp match on
-// metadata name, applied before loading history or computing diffs.
+// filterDatamodels post-filters enriched datamodels with a plain-regexp match
+// on metadata name.
 func filterDatamodels(dms []*datamodel.Datamodel, patterns []string) []*datamodel.Datamodel {
 	if len(patterns) == 0 {
 		return dms
