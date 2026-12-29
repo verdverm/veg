@@ -191,18 +191,12 @@ func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, e
 		return nil, cuetils.ExpandCueError(err)
 	}
 
-	err = r.EnrichEnv(nil, EnrichEnv)
+	err = r.Enrich()
 	if err != nil {
 		return nil, err
 	}
 
 	return r, nil
-}
-
-func EnrichEnv(R *runtime.Runtime, e *env.Env) error {
-
-	// no-op
-	return nil
 }
 
 func daggerInceptFlags(rflags flags.RootPflagpole, eflags flags.EnvPflagpole) (bool, error) {

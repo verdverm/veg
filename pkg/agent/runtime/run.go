@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -30,14 +31,17 @@ func (r *Runtime) Run() error {
 	}
 
 	go r.runRegistrar()
-	r.e.Logger.Fatal(r.e.Start(port))
-
+	if err := r.e.Start(port); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
 	return nil
 }
 
 func (r *Runtime) runRegistrar() {
 	for {
 		select {
+		case <-r.Ctx.Done():
+			return
 		case client := <-r.register:
 			r.mu.Lock()
 			r.clients[client] = true

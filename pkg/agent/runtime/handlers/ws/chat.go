@@ -8,10 +8,9 @@ import (
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
 	"github.com/verdverm/veg/pkg/agent/runtime/handlers/common"
 	vegsession "github.com/verdverm/veg/pkg/agent/services/session"
-	"github.com/verdverm/veg/pkg/runtime"
 )
 
-func makeChatUserMessageHandler(r *runtime.Runtime) aruntime.Handler {
+func makeChatUserMessageHandler() aruntime.Handler {
 	return func(ar *aruntime.Runtime, c *aruntime.Client, m *aruntime.Message) {
 		var p common.ChatPayload
 		if err := json.Unmarshal(m.Payload, &p); err != nil {
@@ -19,7 +18,7 @@ func makeChatUserMessageHandler(r *runtime.Runtime) aruntime.Handler {
 			return
 		}
 		p.User = c.User
-		s, err := common.SessionChat(r, ar, &p)
+		s, err := common.SessionChat(ar.Ctx, ar, &p)
 		if err != nil {
 			log.Printf("chat.msg.error.SessionChat: %v", err)
 			c.Mail("chat.event.error", map[string]any{"agent": p.Agent, "error_message": fmt.Sprintf("while chatting: %v", err)})

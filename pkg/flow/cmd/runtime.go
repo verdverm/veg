@@ -2,11 +2,14 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
+	"github.com/mattn/go-zglob"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
-	"github.com/verdverm/veg/pkg/flow/flow"
 	"github.com/verdverm/veg/pkg/cuetils"
+	"github.com/verdverm/veg/pkg/flow/flow"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
@@ -15,12 +18,12 @@ type Runtime struct {
 	*runtime.Runtime
 
 	// Setup options
-	FlowFlags     flags.FlowPflagpole
+	FlowFlags flags.FlowPflagpole
 }
 
-func NewFlowRuntime(RT *runtime.Runtime, cflags flags.FlowPflagpole) (*Runtime) {
+func NewFlowRuntime(RT *runtime.Runtime, cflags flags.FlowPflagpole) *Runtime {
 	return &Runtime{
-		Runtime:  RT,
+		Runtime:   RT,
 		FlowFlags: cflags,
 	}
 
@@ -66,10 +69,10 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, cflags flags.FlowPfl
 		return R, cuetils.ExpandCueError(R.Value.Validate())
 	}
 
-	err = R.EnrichFlows(cflags.Flow, NoOp)
-	if err != nil {
+	if err = R.Enrich(); err != nil {
 		return R, cuetils.ExpandCueError(err)
 	}
+	R.Workflows = filterWorkflows(R.Workflows, workflowName, cflags.Flow)
 
 	// log cue dirs
 	if R.Flags.Verbosity > 1 {
@@ -79,12 +82,36 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, cflags flags.FlowPfl
 		return R, fmt.Errorf("no workflows found")
 	}
 
-
 	return R, nil
 }
 
-func NoOp(R *runtime.Runtime, flow *flow.Flow) error {
+func workflowName(w *flow.Flow) string { return w.Veg.Metadata.Name }
 
-	return nil
+func filterWorkflows(items []*flow.Flow, nameFn func(*flow.Flow) string, patterns []string) []*flow.Flow {
+	if len(patterns) == 0 {
+		return items
+	}
+	keep := func(name string) bool {
+		for _, d := range patterns {
+			if strings.HasPrefix(d, "/") && strings.HasSuffix(d, "/") {
+				if match, err := regexp.MatchString(d, name); err == nil && match {
+					return true
+				}
+			} else if strings.Contains(d, "*") {
+				if match, err := zglob.Match(d, name); err == nil && match {
+					return true
+				}
+			} else if strings.HasPrefix(name, d) {
+				return true
+			}
+		}
+		return false
+	}
+	out := make([]*flow.Flow, 0, len(items))
+	for _, item := range items {
+		if keep(nameFn(item)) {
+			out = append(out, item)
+		}
+	}
+	return out
 }
-

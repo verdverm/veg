@@ -59,7 +59,7 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 			if ctx.Err() == nil {
 				r.publishPrompt(sessionID, PromptUpdate{Err: err})
 			}
-			r.finishPrompts(sessionID)
+			r.haltSessionQueue(sessionID)
 			return
 		}
 		if len(prompts) == 0 {
@@ -79,19 +79,40 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 		for _, prompt := range prompts {
 			r.publishPrompt(sessionID, PromptUpdate{Prompt: prompt})
 		}
-		r.executePrompt(ctx, prompts)
+		if err := r.executePrompt(ctx, prompts); err != nil {
+			// Failure (not user cancellation) halts queue draining so later
+			// queued rows stay queued and unexecuted.
+			if ctx.Err() == nil {
+				r.haltSessionQueue(sessionID)
+				return
+			}
+		}
 		if ctx.Err() != nil {
-			r.finishPrompts(sessionID)
+			r.finishPrompts(sessionID, true)
 			return
 		}
 	}
 }
 
-func (r *Runtime) finishPrompts(sessionID string) {
+// haltSessionQueue clears running/pending flags without re-spawning a drain.
+func (r *Runtime) haltSessionQueue(sessionID string) {
 	r.sessionsMx.Lock()
-	pending := false
 	if s := r.sessions[sessionID]; s != nil {
-		pending = s.PromptPending
+		s.PromptRunning = false
+		s.PromptPending = false
+		s.StopFunc = nil
+	}
+	r.sessionsMx.Unlock()
+}
+
+// finishPrompts consumes PromptPending only when restartPending is true
+// (clean batch completion or intentional interruption), never on failure
+// or claim error.
+func (r *Runtime) finishPrompts(sessionID string, restartPending bool) {
+	r.sessionsMx.Lock()
+	pending := restartPending
+	if s := r.sessions[sessionID]; s != nil {
+		pending = pending && s.PromptPending
 		s.PromptRunning = false
 		s.PromptPending = false
 		s.StopFunc = nil
@@ -172,13 +193,10 @@ func (r *Runtime) RecoverPrompts(ctx context.Context) error {
 	return nil
 }
 
-// ResumeQueuedPrompts is called after agent configuration is available.
-func (r *Runtime) ResumeQueuedPrompts() {
-	sessions, err := r.PromptQueue.ListQueuedSessions(r.Ctx, r.AppName)
-	if err != nil {
-		return
-	}
-	for _, queued := range sessions {
-		r.NotifyPrompt(queued.SessionID)
+// ResumeSessionQueue explicitly resumes one session's queued prompts on a
+// user action; startup never calls this automatically.
+func (r *Runtime) ResumeSessionQueue(sessionID string) {
+	if sessionID != "" {
+		r.NotifyPrompt(sessionID)
 	}
 }

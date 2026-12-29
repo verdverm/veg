@@ -12,7 +12,7 @@ import (
 
 func List(args []string, rflags flags.RootPflagpole, aflags flags.AgentPflagpole) error {
 	// some quick setup and early filtering
-	R, _, matches, err := commonStart(args, rflags, aflags)
+	R, _, matches, err := commonStart(args, rflags, aflags, false)
 	if err != nil && !errors.Is(err, ErrNoMatches) {
 		return err
 	}

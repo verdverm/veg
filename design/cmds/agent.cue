@@ -98,6 +98,20 @@ AgentCommand: schema.Command & {
 			Long:    "delete sessions for given targets"
 			Imports: [{As: "libagentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}, {Path: "github.com/verdverm/veg/cmd/veg/flags"}]
 			Body:    "err = libagentcmd.ChatList(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags)"
+		}, {
+			Name:    "export"
+			Usage:   "export <sid>..."
+			Short:   "export sessions"
+			Long:    "Export sessions to .sessions/veg/<sid>/"
+			Flags: [...schema.Flag] & [{
+				Name:    "format"
+				Long:    "format"
+				Type:    "string"
+				Default: "\"default\""
+				Help:    "export format: json or a template name (minimal, default, verbose)"
+			}]
+			Imports: [{As: "agentcmd", Path: "github.com/verdverm/veg/pkg/agent/cmd"}]
+			Body:    "err = agentcmd.SessionExport(args, flags.RootPflags, flags.AgentPflags, flags.Agent__ChatPflags, flags.Agent__chat__ExportFlags.Format)"
 		}]
 	}, {
 		Name:    "serve"

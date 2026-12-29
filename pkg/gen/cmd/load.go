@@ -2,95 +2,67 @@ package cmd
 
 import (
 	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/mattn/go-zglob"
+
+	"github.com/verdverm/veg/pkg/gen"
 )
 
-// Clears and reloads a runtime, rereading inputs and reprocessing everything
-// fast determines if the CUE code is reloaded and evaluated or not (fast will skip CUE).
-func (R *Runtime) Reload(fast bool) (err error) {
-	R.Lock()
-	defer R.Unlock()
-
-	if R.Flags.Verbosity > 1 {
-		fmt.Printf("Runtime.Reload(%v)\n", fast)
-	}
-
-	R.Clear()
-
-	if !fast {
-		err = R.Load()
-		if err != nil {
-			return err
-		}
-	}
-
-	err = R.localLoad()
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (R *Runtime) localLoad() error {
-	err := R.EnrichDatamodels(nil, EnrichDatamodelBuilder(R))
-	if err != nil {
-		return err
-	}
-
-	// fmt.Println(R.Value)
-
-	// inject history & diffs
-	//err = R.()
-	//if err != nil {
-	//  return err
-	//}
-
-	// the generators to load up
+// SelectGenerators post-filters R.Generators by -G after Enrich has decoded
+// all project generators. Adhoc template mode omits project generators unless
+// -G was explicitly set.
+func (R *Runtime) SelectGenerators() {
 	gens := R.GenFlags.Generator
-	// we want to skip any generators
-	// if we are in adhoc mode and haven't set -G
 	if len(R.GenFlags.Template) > 0 && len(gens) == 0 {
-		// this value should not match user data
-		// so we effectively omit all generators, besides adhoc
-		gens = []string{"VEG_ADHOC_OMIT_GENERATORS"}
+		R.Generators = nil
+		return
 	}
-
-	err = R.EnrichGenerators(gens, EnrichGeneratorBuilder(R))
-	if err != nil {
-		return err
-	}
-
-	err = R.Initialize()
-	if err != nil {
-		return err
-	}
-
-	return nil
+	R.Generators = filterNames(R.Generators, func(g *gen.Generator) string {
+		return g.Veg.Metadata.Name
+	}, gens)
 }
 
-func (R *Runtime) Initialize() error {
-	if R.Flags.Verbosity > 1 {
-		fmt.Printf("Runtime.Initialize()\n")
+func keepPattern(name string, patterns []string) bool {
+	if len(patterns) == 0 {
+		return true
 	}
-
-	err := R.CreateAdhocGenerator()
-	if err != nil {
-		return err
-	}
-
-	/*
-	for _, G := range R.Generators {
-		errs := G.Initialize()
-		if len(errs) != 0 {
-			var emsg string
-			for _, err := range errs {
-				emsg += fmt.Sprintf("%s\n", err.Error())
+	for _, d := range patterns {
+		if strings.HasPrefix(d, "/") && strings.HasSuffix(d, "/") {
+			match, err := regexp.MatchString(d, name)
+			if err != nil {
+				fmt.Println("error:", err)
+				return false
 			}
-			return fmt.Errorf("while initializing %s:\n%s", G.Veg.Path, emsg)
+			if match {
+				return true
+			}
+		} else if strings.Contains(d, "*") {
+			match, err := zglob.Match(d, name)
+			if err != nil {
+				fmt.Println("error:", err)
+				return false
+			}
+			if match {
+				return true
+			}
+		} else if strings.HasPrefix(name, d) {
+			return true
 		}
 	}
-	*/
-
-	return nil
+	return false
 }
 
+func filterNames[T any](items []T, nameFn func(T) string, patterns []string) []T {
+	if len(patterns) == 0 {
+		return items
+	}
+	out := make([]T, 0, len(items))
+	for _, item := range items {
+		if keepPattern(nameFn(item), patterns) {
+			out = append(out, item)
+		}
+	}
+	return out
+}

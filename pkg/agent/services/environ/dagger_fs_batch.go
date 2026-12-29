@@ -1,6 +1,7 @@
 package environ
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -21,6 +22,12 @@ type FileEditRequest struct {
 // WriteFiles applies all writes to one working container and publishes only
 // the final container. An error identifies the request that aborted the batch.
 func (le *localEnviron) WriteFiles(envUri string, requests []FileWriteRequest) (string, error) {
+	return le.WriteFilesContext(context.Background(), envUri, requests)
+}
+
+// WriteFilesContext is WriteFiles using ctx for Dagger calls so cancellation
+// and deadlines abort a stalled engine request instead of hanging forever.
+func (le *localEnviron) WriteFilesContext(ctx context.Context, envUri string, requests []FileWriteRequest) (string, error) {
 	if len(requests) == 0 {
 		return envUri, nil
 	}
@@ -33,7 +40,7 @@ func (le *localEnviron) WriteFiles(envUri string, requests []FileWriteRequest) (
 			return "", fmt.Errorf("write request %d: path is required", i)
 		}
 		_, name := filepath.Split(request.Path)
-		working, err = working.WithFile(request.Path, le.dag.File(name, request.Content)).Sync(le.ctx)
+		working, err = working.WithFile(request.Path, le.dag.File(name, request.Content)).Sync(ctx)
 		if err != nil {
 			return "", fmt.Errorf("write request %d (%s): %w", i, request.Path, err)
 		}
@@ -44,6 +51,12 @@ func (le *localEnviron) WriteFiles(envUri string, requests []FileWriteRequest) (
 // EditFiles applies requests sequentially to one working container. Contents
 // contains the final content produced by each request.
 func (le *localEnviron) EditFiles(envUri string, requests []FileEditRequest) (string, []string, error) {
+	return le.EditFilesContext(context.Background(), envUri, requests)
+}
+
+// EditFilesContext is EditFiles using ctx for Dagger calls so cancellation
+// and deadlines abort a stalled engine request instead of hanging forever.
+func (le *localEnviron) EditFilesContext(ctx context.Context, envUri string, requests []FileEditRequest) (string, []string, error) {
 	if len(requests) == 0 {
 		return envUri, []string{}, nil
 	}
@@ -56,7 +69,7 @@ func (le *localEnviron) EditFiles(envUri string, requests []FileEditRequest) (st
 		if request.Path == "" {
 			return "", nil, fmt.Errorf("edit request %d: path is required", i)
 		}
-		content, err := working.File(request.Path).Contents(le.ctx)
+		content, err := working.File(request.Path).Contents(ctx)
 		if err != nil {
 			return "", nil, fmt.Errorf("edit request %d (%s): while reading: %w", i, request.Path, err)
 		}
@@ -75,7 +88,7 @@ func (le *localEnviron) EditFiles(envUri string, requests []FileEditRequest) (st
 			content = strings.Replace(content, edit.Old, edit.New, count)
 		}
 		_, name := filepath.Split(request.Path)
-		working, err = working.WithFile(request.Path, le.dag.File(name, content)).Sync(le.ctx)
+		working, err = working.WithFile(request.Path, le.dag.File(name, content)).Sync(ctx)
 		if err != nil {
 			return "", nil, fmt.Errorf("edit request %d (%s): while writing: %w", i, request.Path, err)
 		}
