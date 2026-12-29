@@ -2,26 +2,22 @@
 
 Self-contained evidence report on the runtime cleanup branch (`veg-runtime-cleanse`), the five agent sessions that attempted the remaining Enrich work, why they thrashed, what is actually committed today, and what the owner wants for Enrich.
 
-This document is written to stand alone. It does not require reading any other plan, design, or research document (the older runtime plan documents are slated for deletion because they contributed to confusion and contradictions).
+This document records the background, verified code mechanics, and session failure history. Binding implementation rules live in `veg-runtime-cleanse-pitstop-plan.md`.
 
 ---
 
 ## 1. Scope and branch topology
 
-### The two branches since `main`
-The merge-base with `main` is commit `c744f58` (`(fix): policy error messages can be opaque (#57)`). Two branches carry work after `main`:
+### Branches since `main`
+The merge-base with `main` is commit `c744f58`. `veg-runtime-cleanse` is the only branch in scope. Local `veg-runtime-cleanse` is at `0e89868` (pitstop docs commit directly on top of `c2f5324`); `feat/agent-session-export` is not part of this checkout.
 
-1. **`veg-runtime-cleanse`** — the runtime cleanup work. **This is the only branch in scope for the Enrich cleanup.** Local branch `veg-runtime-cleanse` and `origin/veg-runtime-cleanse` both point at commit `c2f5324` (`refactor: move feature enrich logic to pkg/enrich and migrate command callers`).
-2. **`feat/agent-session-export`** — diverges from `veg-runtime-cleanse` at `c2f5324`. It adds the `veg agent chat export` command, session-export service/templates/tests, and the five session-summary documents (`90aa24e` through `e4fb934`). The current working checkout (`veg-runtime-cleanse-pitstop`) sits on this session-export line at `e4fb934`.
-
-Verified consequence for reading code in the current checkout: `git diff c2f5324..HEAD -- pkg/ cmd/` shows **only** session-export changes. Every `pkg/enrich`, `pkg/runtime`, `pkg/gen/cmd`, `pkg/create`, `pkg/datamodel/cmd`, `pkg/cuecmd`, `pkg/flow/cmd`, `pkg/env/cmd`, and `pkg/extension` file on disk today is identical to `c2f5324`. Pre-existing modified/untracked non-source files in `git status` (`.gitignore`, `.veg/policy.cue`, `TASKS.md`, `.sessions/...` exports) are unrelated to Enrich.
+The current working checkout is `veg-runtime-cleanse` at `0e89868` with a clean tree. `0e89868` changes only docs and session summaries, so every `pkg/` and `cmd/` source file on disk is identical to `c2f5324`.
 
 ### Full commit chain on `veg-runtime-cleanse` after `main`
 
 | Commit | Subject | Role / current status |
 | --- | --- | --- |
-| `30d66ac` | docs: add veg runtime patterns and cleanup plan | Added research report and plan A. Historical source of one dated caveat that later confused agents. |
-| `6808451` | docs: revise runtime cleanup plan with review feedback | Added plan B (revision of plan A). Authoritative over plan A where they conflict. Both docs are slated for deletion once replaced. |
+| `30d66ac` / `6808451` | docs: runtime cleanup plan A / plan B | Historical research/plan docs. Removed from the repo in `0e89868`; background only. |
 | `60b4fd0` | chore: runtime cleanup PR-1 vet and dead code hygiene | Landed and valid. Fixed `fmt` vet errors in `pkg/runtime/load.go` and removed dead declarations. |
 | `fbf61d0` | chore: rename hr to vr and remove dead chat.go | Landed and valid. Renamed leftover `hof`→`veg` `hr` identifiers to `vr` and deleted commented-out `pkg/runtime/chat.go`. |
 | `a14713b` | chore: disable gen watch reload loop (PR-2) | Landed and valid. `pkg/gen/cmd/gen.go` runs `genOnce()` once and, if watch flags are set, prints `warning: gen watch mode is temporarily disabled; ran once and exiting`. Watch goroutines and `Reload` loop are inactive. |
@@ -32,17 +28,11 @@ Verified consequence for reading code in the current checkout: `git diff c2f5324
 | `6ff96b6` | (human): omg clanker strugglebus... maybe this will help uncover the issue | Human push of partial PR-7 attempt. Buggy: `R.Init(Needs{Agent:true})` constructed `AR` on pre-`Load`/pre-`Enrich` state, caching an empty `agenticConfig`. Superseded by `8bfc11a`. |
 | `c8717f0` | fix(agent): stop prompt hangs on runner errors and stalled Dagger batches | Landed and valid. |
 | `8bfc11a` | fix(runtime): complete PR-7 NewWithNeeds pipeline and agent init ordering | **Last clean pre-Enrich-refactor baseline.** Added `runtime.NewWithNeeds(entrypoints, rflags, needs)` executing `New` → `R.Init(needs)` (infra/DB/Dagger only) → `R.Load()` (wraps error with `cuetils.ExpandCueError`) → `R.Enrich()` → `R.InitAgent()` when `needs.Agent`; calls `R.Close()` on failure. Made `InitAgent` idempotent, building `AR` from `Params{Ctx, AppName:"veg", DB, Config, Dagger}`, running `SetupModels`/`SetupTokenizer` (closing `ar` on error) and `StartModelInfoFetch`. Simplified `pkg/agent/cmd` `prepRuntime` to use `NewWithNeeds`. Passed `Cwd: R.WorkingDir` to `Enrich`. |
-| `c2f5324` | refactor: move feature enrich logic to pkg/enrich and migrate command callers | **Current HEAD of `veg-runtime-cleanse` and origin.** Created `pkg/enrich` and migrated `gen`/`create`/`datamodel`/`cuecmd`/`flow`/`env` callers onto it. Contains the decode toggles, split decode, pre-filtering, and `EnrichLoad` that the owner rejected. **The branch was never reset back to `8bfc11a`.** |
-| `10fd6d0` | refactor(enrich): run one unfiltered Enrich pass and drop legacy EnrichX/reload paths | Pushed temporarily to `origin/veg-runtime-cleanse` during session `72758016`, later removed from branch and remote refs. `git branch -a --contains 10fd6d0` returns nothing (dangling commit). Deleted the five `EnrichX` wrapper files. **Explicitly discarded by the owner.** |
+| `c2f5324` | refactor: move feature enrich logic to pkg/enrich and migrate command callers | Introduced `pkg/enrich` and migrated callers. Source tree still matches this commit's Go code, but contains the decode toggles, split decode, pre-filtering, and `EnrichLoad` that the owner rejected. |
+| `10fd6d0` | refactor(enrich): run one unfiltered Enrich pass and drop legacy EnrichX/reload paths | Temporary push during session `72758016`, later removed from refs; object absent locally. Deleted the five `EnrichX` wrapper files. Discarded. |
 
-### Critical discrepancy: owner ordered discard to `8bfc11a`, but git never moved
-In session `72758016`, when asked whether `c2f5324` and `10fd6d0` had to be thrown away, the owner explicitly rejected partial salvage and directed discarding **both** commits back to `8bfc11a`. That session did not run `git reset` or `git revert`. Sessions `3fa7ac1b` (remote check at end) and later transcripts noted remote moving to `10fd6d0`, but today both local `veg-runtime-cleanse` and `origin/veg-runtime-cleanse` sit at `c2f5324`.
-
-So the codebase still contains all of `c2f5324`'s rejected structure, and no clean reset was performed. Any follow-up implementation must explicitly choose (with owner sign-off on branch-history rewriting) either:
-- resetting local/remote `veg-runtime-cleanse` to `8bfc11a` (with `--force-with-lease` if origin is updated) and building the unified Enrich slice cleanly from that baseline, or
-- making a single forward cleanup commit on top of `c2f5324` that removes every rejected mechanism down to the target state in §7.
-
-Cherry-picking uncommitted code from the discarded sessions was explicitly disavowed by the owner.
+### Disposition of `c2f5324` and `10fd6d0`
+In session `72758016`, the owner rejected partial salvage of `c2f5324` and `10fd6d0` and directed discarding both back to `8bfc11a`. Neither commit's rejected code should be kept as the final foundation; the current source tree (at docs commit `0e89868`, on top of `c2f5324`) still contains all of `c2f5324`'s rejected Enrich structure.
 
 ---
 
@@ -109,13 +99,13 @@ These facts were checked directly against source and schemas. They explain *why*
      - Calls `prompt.RunCreatePrompt(G.CueValue)` (`pkg/prompt/prompt.go:31`): reads `Create.Questions` (falling back to `Create.Prompt`), pre-fills `Create.Output` from `Create.Input` so already-answered questions are skipped (`if i.Exists() && i.IsConcrete() { continue }`), interactively asks remaining survey questions, writes `Create.Output` back to `Create.Input`. Because pre-answered inputs are concrete and skipped, filling `Create.Input` from flags **before** running the prompt prevents re-asking answered questions.
    - Then historically ran `R.EnrichLoad(true)` (`Reload(true)` in pre-`c2f5324` code) — the comment says `// fast reload generators with filled in inputs` and `// so author can use create inputs in other fields`. This re-ran generator decode over the updated `R.Value` *without* re-running CUE `Load()`, so `G.In`, `Out` files, and CUE references to `Create.Input` reflected the user's answers.
    - Then runs `R.RunGenerators()` and `R.WriteOutput()`.
-- Why `create` is special: generator decode cannot happen only once *before* prompts if decoded `G.In`/`Out` must include prompt answers. To satisfy both "one `Enrich`" and fresh `G.In`, input/prompt CUE filling must happen **between `Load()` and the single `Enrich()`** (§7.6 in companion plan, and §8.4 below).
+- Why `create` needs input filling before decode: decoded `G.In`/`Out` must include prompt answers, and `DecodeFromCUE` must run exactly once. Therefore input/prompt CUE filling happens **between `Load()` and the single `Enrich()`** (companion plan §7.3).
 
 ### 2.6 Legacy `EnrichX` wrappers and `R.Stats` keys
 Before `c2f5324`, `pkg/runtime/{agentic,datamodel,env,flow,generator}.go` each defined `type XEnricher func(*Runtime, *T) error` and method `EnrichX(filters []string, fn XEnricher) error`:
 - Recorded `defer func() { R.Stats.Add("enrich/<key>", time.Since(start)) }()` with keys: `enrich/agent`, `enrich/data`, `enrich/env`, `enrich/gen`, `enrich/flow`.
 - All five of those exact keys are pre-listed in `RuntimeStats.String()` (`pkg/runtime/stats.go` `order` slice, alongside `cue/load`, `files/load`, `data/load`, `gen/load`, `gen/run`). When unified `R.Enrich()` bypasses wrappers, `Stats.String()` prints `0s` for all five `enrich/*` rows unless `R.Enrich()` records them.
-- `pkg/runtime/flow.go` and `pkg/runtime/generator.go` in `c2f5324` call `enrich.FilterNames`; `datamodel.go` calls local `matchRegexpName` (plain `regexp.MatchString` on `Metadata.Name`). If `pkg/enrich/filter.go` is deleted (owner preference, §7.2), those two wrappers still need a filter helper — so the pattern matcher must live in `package runtime` (e.g., restore a small private helper in `pkg/runtime`), not disappear or get imported back from `pkg/enrich`.
+- `pkg/runtime/flow.go` and `pkg/runtime/generator.go` in `c2f5324` call `enrich.FilterNames` (companion plan §5.2 ports that matcher into a private `package runtime` helper before `filter.go` is deleted).
 - Remaining external wrapper caller today: `pkg/extension/cmd.go:34` calls `r.EnrichAgentic(nil, AgenticEnricher)`. `pkg/agent/cmd/runtime.go` still defines a no-op `AgenticEnricher` function but does not call `EnrichAgentic`.
 
 ### 2.7 `pkg/gen/cmd/adhoc.go` (`-T` templates) mechanics
@@ -225,7 +215,7 @@ All session transcripts/summaries live under `.sessions/veg/<sid>/`. Directory o
    - Plan A's B3 caveat warned against wiring gen's flag-dependent decode blindly into `R.Enrich()` and suggested separating pure decode from flag/shadow binding.
    - Plan B §4.5 superseded that: watch is disabled, `Reload` removed, `GenOptions` plain struct in `pkg/enrich` carries gen settings so `R.Enrich()` covers all features without importing `pkg/gen/cmd`.
    - Plan A's "filter arguments on `Enrich*` are intentional" wording (research report §2 also said "Filter arguments on `Enrich*` are intentional") referred to *enrichment running unfiltered first and commands filtering afterwards* — agents repeatedly misread it as permission to keep pre-decode `-G`/`-D` filters inside wrappers or `EnrichLoad`.
-   - Owner now intends to delete these older documents so they stop causing contradiction. The replacement plan must inline all binding rules.
+   - Old plan A/B caused confusion and were deleted in `0e89868`. The companion pitstop plan inlines all binding rules.
 
 2. **Misidentifying what counts as "legacy cruft."**
    - Owner's "cruft" = `EnrichWith` / variadic option pass-through, `SkipAgenticConfig` and decode bools, pointer `Gen *GenOptions` toggle, `EnrichLoad(fast)` (`Reload` renamed), restored `Reload`/`Clear`, pre-decode `-G`/`-D` filtering, and `pkg/enrich` pattern-filter helpers/tests.
@@ -247,8 +237,7 @@ All session transcripts/summaries live under `.sessions/veg/<sid>/`. Directory o
    - Running stale `/usr/local/bin/veg` instead of a freshly installed/exported binary misled sessions until `go install ./cmd/veg` was run.
    - `./bins/veg-local gen list` only prints a table — never generates.
    - `./bins/veg-local gen -G cli ... | tail -30` masked exit codes and filtered away most generators.
-   - Unfiltered `veg gen` exit 0 with `NumSame 116` was meaningless when `UseDiff3` was false and shadow merging was bypassed.
-   - In a container without `/var/run/docker.sock`, `hfmt.UpdateFormatterStatus()` aborts `veg gen` **before `Load`/`Enrich`**, making end-to-end generation impossible until run in a Docker-enabled environment.
+   - Running `veg gen` with `UseDiff3=false` can exit 0 with `NumSame` only because shadow merging was bypassed. In the previous container (no `/var/run/docker.sock`), `hfmt.UpdateFormatterStatus()` also aborted `veg gen` before `Load`/`Enrich` (that session's environment limitation only).
 
 ---
 
@@ -304,11 +293,13 @@ Across all five sessions and plan review comments, the owner has stated these re
 9. **One `Enrich` on `Runtime`:** owner explicitly asked "how many Enrich functions exist" after demanding one; target is `R.Enrich()` with no `EnrichWith` sibling. `EnrichX` wrappers are separate per-feature legacy-named adapters, not the main pipeline.
 10. **`pkg/enrich` purity and `Needs` boundary:** `Enrich` feature set is **not** subsetted by `Needs`. `Needs` controls side-effecting infra/services/subsystem runtimes (`Database`, `Dagger`, `ContainerClient`, `Registry`, `DaggerEngine`, `Agent`, `Env`), while `Enrich()` always covers all features. `R.Agent()` returns the single core-owned `AR` built from decoded `R.AgentConfig()`.
 11. **Scope discipline:** stay strictly on the Enrich cleanup and required caller migrations. `pkg/extension` is compile-upkeep only (do not migrate it to `R.Enrich()` as a showcase). Do not start PR-8/PR-9 new TUI work, do not rewrite `incept`, do not drive-by fix unrelated vet errors or OCI network tests, and do not invent wrapper APIs or contract decisions reserved for the owner. When a genuinely unsettled contract choice arises, state it plainly once rather than oscillating or silently picking and reversing.
-12. **Validation means real behavior, not compilation:** must actually run `veg gen` (no extra flags, no output pipes hiding exit codes, fresh binary) and verify generator/diff3/shadow behavior, plus verify migrated commands and `create` input propagation. Report honestly anything blocked by environment (e.g., Docker daemon absence).
+12. **Validation means real behavior, not compilation:** run a freshly built `./bins/veg-local gen` (no extra flags, no pipes) and verify generator/diff3/shadow merging, migrated commands, and `create` input propagation.
 
 ---
 
-## 7. Remaining issues and risks the next plan must solve
+## 7. Design notes and risks covered by the companion plan
+
+The items below explain the risks that the companion plan's §5–§8 resolve; they are background, not a second open task list.
 
 ### 7.1 Getting `diff3`/`UseDiff3` and `NoFormat` right without `EnrichWith` or variadic `Enrich`
 - Core `R.Enrich()` has no access to `pkg/gen/cmd.Runtime.GenFlags`. Yet `GenOptions` exists in `pkg/enrich` and Plan B expects generator settings to flow through options rather than `pkg/gen/cmd` imports.
@@ -318,12 +309,11 @@ Across all five sessions and plan review comments, the owner has stated these re
   - Only `Diff3` (`GenFlags.Diff3`), `Diff3FlagSet` (`R.Diff3FlagSet`), and `NoFormat` (`GenFlags.NoFormat`) are gen-command flag overrides applied on top of decoded generators. If `DecodeGenerators` sets `Diff3FlagSet=false` for a plain `R.Enrich()`, `decodeDiff3()` fills `G.UseDiff3` from CUE (`Diff3` schema default `*true` or explicit CUE value) — a clean pure decode baseline.
   - Then `pkg/gen/cmd` (in `prepRuntime` after `Enrich`+`SelectGenerators`+`Initialize`, and `create` after `Enrich`+selection, before `RunGenerators`/`LoadShadow`) can apply CLI overrides `G.UseDiff3` (respecting resolved `Diff3FlagSet`/CUE semantics) and `G.NoFormat` directly to `R.Generators` — no re-decode, no second `Enrich`, no `GenFlags` field on core `Runtime`, and `runGen`'s diff3 default rule resolved *before* applying overrides (e.g., move the default computation to a helper called in `prepRuntime` before applying overrides, or right before `runGen` in `gen` where overrides are applied).
   - Caution on exact legacy flag semantics: in legacy code `G.Diff3FlagSet = R.Diff3FlagSet` and `G.UseDiff3 = R.GenFlags.Diff3` were assigned *before* `DecodeFromCUE`. If `Diff3FlagSet=false`, `decodeDiff3()` overwrote `UseDiff3` from CUE (default `true`). If the owner/legacy behavior intends `runGen`'s `Diff3=true` default to force `UseDiff3=true` for `veg gen` regardless, setting `UseDiff3=true` post-decode when `!Diff3FlagSet` (per `runGen` rule) reproduces `runGen`'s intent; setting `Diff3FlagSet=true` in `GenOptions` from a pre-resolved default would suppress CUE `Diff3: false` overrides. Whichever precise precedence is implemented (recommend: `GenOptions` pure decode with `Diff3FlagSet=false` letting CUE decide, then gen caller applies explicit `Diff3` flag/default override with documented precedence), it **must** be asserted by a unit test and verified on `veg gen` with a shadow merge/conflict check so `UseDiff3=false` can never silently pass again. Also account for subgenerators: `RunGenerator` (`runtime.go:115`) and `write.go:104` already copy `G.UseDiff3` to subgens at run/write time; `copyGenMeta` handles decode-time subgen values.
-  - Also note `-3` shorthand: `runGen` scans `os.Args` for `--diff3` or `-D`, missing `-3` (actual shorthand). Keep exact legacy rule unless intentionally fixing and noting `-3` — do not silently change flag precedence.
+  - `-3` shorthand note: `runGen` scans `os.Args` for `--diff3` or `-D`, missing `-3`. The companion plan preserves that exact legacy scan verbatim (`§6.2`).
 
 ### 7.2 Filter matcher placement when `pkg/enrich/filter.go` is deleted
 - Owner considers `pkg/enrich/filter.go` + `filter_test.go` pattern-filter helpers/tests slop.
-- But retained `EnrichX` wrappers in `pkg/runtime/flow.go` and `generator.go` currently call `enrich.FilterNames`, and `flow/cmd` uses `enrich.FilterNames` while `gen` uses it for `-G`.
-- Solution: move the pattern-matching helper (`KeepPattern`/`FilterNames` logic, including or intentionally documenting the `/re/` semantics) **out of `pkg/enrich`** into command-level packages (and a private `pkg/runtime` helper for the wrappers). Plain `regexp.MatchString` local helpers are fine where legacy used plain regexp (`datamodel` `-D`); preserve glob/prefix/regexp behavior expected by `-G` and `-F` CLI users rather than accidentally changing `-G` matching semantics.
+- Owner rule (companion plan §7.6): `pkg/flow/cmd` and `veg flow` behavior are out of scope for migration; only minimal compile-only edits are permitted because `EnrichWith` and `enrich.FilterNames` are deleted.
 
 ### 7.3 `create` sequencing with one `Load` and one `Enrich`
 - Verified mechanism: `DecodeFromCUE` looks up `G.CueValue = root.LookupPath(G.Veg.Path)` from the passed `root` value. So if `create` updates `R.Value` via `R.Value.FillPath(G.Veg.Path, G.CueValue)` **before** calling `R.Enrich()`, the single `Enrich()` decodes `G.In`/`Out` from the updated root value — no second decode needed and no stale `G.In`.
