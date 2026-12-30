@@ -6,10 +6,9 @@ import (
 
 	"github.com/spf13/cobra"
 
+	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
-
-
-	"github.com/verdverm/veg/pkg/gen/cmd"
 )
 
 var infoLong = `print details for about generators`
@@ -22,10 +21,7 @@ func init() {
 
 func InfoRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	// fmt.Println("not implemented")
-
-	err = cmd.Info(args, flags.RootPflags, flags.GenFlags, flags.Gen__InfoFlags)
+	err = gencmd.Info(args, flags.RootPflags, flags.GenFlags, flags.Gen__InfoFlags)
 
 	return err
 }
@@ -39,7 +35,6 @@ var InfoCmd = &cobra.Command{
 	Long: infoLong,
 
 	Run: func(cmd *cobra.Command, args []string) {
-
 
 		var err error
 
@@ -64,7 +59,6 @@ func init() {
 
 	help := func(cmd *cobra.Command, args []string) {
 
-
 		if extra(cmd) {
 			return
 		}
@@ -87,3 +81,4 @@ func init() {
 	InfoCmd.SetUsageFunc(tusage)
 
 }
+

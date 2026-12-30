@@ -47,9 +47,6 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, gflags flags.GenFlag
 	}
 
 	R.SelectGenerators()
-	if err = R.CreateAdhocGenerator(); err != nil {
-		return R, err
-	}
 	if len(R.Generators) == 0 {
 		return R, fmt.Errorf("no generators found")
 	}

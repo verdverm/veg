@@ -118,7 +118,7 @@ func (F *File) WriteOutput(basedir string) error {
 	F.FinalContent = append(F.FinalContent, '\n')
 
 	// print to stdout
-	if F.Filepath == "-" || strings.HasPrefix(F.Filepath, "veg-stdout-") {
+	if F.Filepath == "-" || strings.HasPrefix(F.Filepath, StdoutFilePrefix) {
 		fmt.Print(string(F.FinalContent))
 		return nil
 	}

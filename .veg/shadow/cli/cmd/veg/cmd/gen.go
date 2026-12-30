@@ -8,77 +8,32 @@ import (
 
 	"github.com/spf13/cobra"
 
+	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/cmd/gen"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
 var genLong = `veg unifies CUE with Go's text/template system and diff3
-  create on-liners to generate any file from any 
   build reusable and modular generators
   edit and regenerate those files while keeping changes
 
-# Render a template
-  veg gen input.cue -T template.txt
-  veg gen input.yaml schema.cue -T template.txt > output.txt
+# Run project generators declared in CUE
+  veg gen
+  veg gen -G Cli
 
-# Add partials to the template context
-  veg gen input.cue -T template.txt -P partial.txt
+# Render one-off template mappings with veg gen adhoc
+  veg gen adhoc input.cue -T template.txt
 
-# The template flag as code gen mappings
-  veg gen input.cue -T ... -T ...
-
-  # Generate multiple templates at once
-  -T templateA.txt -T templateB.txt
-
-  # Select a sub-input value by CUEpath
-  -T templateA.txt:foo
-  -T templateB.txt:sub.val
-
-  # Choose a schema with @
-  -T templateA.txt:foo@Foo
-  -T templateB.txt:sub.val@schemas.val
-
-  # Writing to file with = (semicolon)
-  -T templateA.txt=a.txt
-  -T templateB.txt:sub.val@schema=b.txt
-
-  # Templated output path, braces need quotes
-  -T templateA.txt:='{{ .name | lower }}.txt'
-
-	# Data Files are created when no template
-  -T :sub.val='{{ .name | lower }}.json'
-
-  # Repeated templates are used when
-  # 1. the output has a '[]' prefix
-  # 2. the input is a list or array
-  #   The template will be processed per entry
-  #   This also requires using a templated outpath
-  -T template.txt:items='[]out/{{ .filepath }}.txt'
-  -T :items='[]out/{{ .filepath }}.yaml'
-
-  # Output everything to a directory (out name is the same)
-  -O out -T types.go -T handlers.go
-
-# Turn any veg gen flags into a reusable generator module
-  veg gen [entrypoints] flags... --as-module [name]
-  veg gen [entrypoints] -G [name]
+# Turn adhoc flags into a reusable generator module
+  veg gen adhoc [entrypoints] -T ... --as-module [name]
 
 # Bootstrap a new generator module
   veg gen init github.com/verdverm/demos
 
-# List availabel generators
-	veg gen list
-
-# Learn about writing templates, with extra functions and helpers
-  https://github.com/verdverm/veg/wiki/code-generation/template-writing/
-
-# Check the tests for complete examples
-  https://github.com/verdverm/veg/tree/_dev/test/render
-
-# Compose code gen mappings into reusable modules with
-  veg gen app.cue -G frontend -G backend -G migrations -T ...
-  https://github.com/verdverm/veg/wiki/the-walkthrough/`
+# List available generators
+  veg gen list`
 
 func init() {
 
@@ -88,7 +43,7 @@ func init() {
 
 func GenRun(args []string) (err error) {
 
-	err = cmd.Run(args, flags.RootPflags, flags.GenFlags)
+	err = gencmd.Run(args, flags.RootPflags, flags.GenFlags)
 
 	return err
 }
@@ -157,6 +112,7 @@ func init() {
 	GenCmd.SetHelpFunc(thelp)
 	GenCmd.SetUsageFunc(tusage)
 
+	GenCmd.AddCommand(cmdgen.AdhocCmd)
 	GenCmd.AddCommand(cmdgen.InitCmd)
 	GenCmd.AddCommand(cmdgen.InfoCmd)
 	GenCmd.AddCommand(cmdgen.ListCmd)

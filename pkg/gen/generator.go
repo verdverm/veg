@@ -15,6 +15,9 @@ import (
 
 const CUE_VENDOR_DIR = "cue.mod/pkg"
 
+// StdoutFilePrefix is the synthetic filepath prefix for adhoc stdout output.
+const StdoutFilePrefix = "veg-stdout-"
+
 type TemplateGlobs struct {
 	// Globs to load
 	Globs []string

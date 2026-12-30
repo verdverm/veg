@@ -5,14 +5,17 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+
+	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
+
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
 var initLong = `initialize a new generator`
 
 func InitRun(module string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = gencmd.InitModule(module, flags.RootPflags, flags.GenFlags)
 
 	return err
 }

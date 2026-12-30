@@ -5,13 +5,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"cuelang.org/go/cue"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	hfmt "github.com/verdverm/veg/pkg/fmt"
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/templates"
 	"github.com/verdverm/veg/pkg/verinfo"
 	"github.com/verdverm/veg/pkg/yagu"
@@ -117,8 +117,8 @@ func InitModule(name string, rootflags flags.RootPflagpole, cmdflags flags.GenFl
 	return nil
 }
 
-func (R *Runtime) adhocAsModule() error {
-	name := R.GenFlags.AsModule
+func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
+	name := aopts.AsModule
 	module := "veg.io"
 	if strings.Contains(name, "/") {
 		i := strings.LastIndex(name, "/")
@@ -135,16 +135,14 @@ func (R *Runtime) adhocAsModule() error {
 	// parse template flags
 	tcfgs := []AdhocTemplateConfig{}
 	tfiles := make([]string, 0)
-	for _, tf := range R.GenFlags.Template {
+	for _, tf := range aopts.Template {
 		cfg, err := ParseTemplateFlag(tf)
 		if err != nil {
 			return err
 		}
 		tcfgs = append(tcfgs, cfg)
-		tfiles = append(tfiles, cfg.Filepath)
-
-		if R.Flags.Verbosity > 0 {
-			fmt.Printf("%#v\n", cfg)
+		if cfg.Filepath != "" {
+			tfiles = append(tfiles, cfg.Filepath)
 		}
 	}
 
@@ -187,18 +185,6 @@ func (R *Runtime) adhocAsModule() error {
 		}
 	}
 
-	// get generator names that were loaded by -G
-	gens := []string{}
-	for _, G := range R.Generators {
-		label := G.Veg.Label
-		if label == "AdhocGen" {
-			// this is probably no longer the case
-			continue
-		}
-		gens = append(gens, label)
-	}
-	sort.Strings(gens)
-
 	ver := verinfo.VegVersion
 	if !strings.HasPrefix(ver, "v") {
 		ver = "v" + ver
@@ -206,18 +192,18 @@ func (R *Runtime) adhocAsModule() error {
 
 	// construct template input data
 	data := map[string]interface{}{
-		"Configs":     tcfgs,
-		"CueVer":      verinfo.CueVersion,
-		"Entrypoints": R.Entrypoints,
-		"Generators":  gens,
-		"VegVer":      ver,
-		"Inputs":      ins,
-		"Module":      module,
-		"Name":        name,
-		"Outdir":      R.GenFlags.Outdir,
-		"Package":     pkg,
-		"Partials":    R.GenFlags.Partial,
-		"Templates":   tfiles,
+		"Configs":      tcfgs,
+		"CueVer":       verinfo.CueVersion,
+		"Entrypoints":  R.Entrypoints,
+		"VegSchemaVer": verinfo.VegSchemaVersion,
+		"VegVer":       ver,
+		"Inputs":       ins,
+		"Module":       module,
+		"Name":         name,
+		"Outdir":       aopts.Outdir,
+		"Package":      pkg,
+		"Partials":     aopts.Partial,
+		"Templates":    tfiles,
 	}
 
 	// local helper to render and write embedded templates
@@ -343,7 +329,7 @@ const asModuleGenTemplate = `
 package gen
 
 import (
-	"github.com/verdverm/veg/schema/gen"
+	"github.com/verdverm/veg/schemas/gen"
 )
 
 // This is your reusable generator module
@@ -410,16 +396,6 @@ Generator: gen.Generator & {
 	{{ end }}
 	Statics: []
 
-	{{ if .Generators -}}
-	// these should be in the same CUE package
-	// or you may have to manually import as needed
-	Generators: {
-		{{ range .Generators -}}
-		"{{.}}": {{.}},
-		{{- end }}
-	}
-	{{ end }}
-
 	// The final list of files for veg to generate
 	Out: [...gen.#File] & [
 		{{ range $i, $cfg := .Configs -}}
@@ -429,17 +405,22 @@ Generator: gen.Generator & {
 
 	// These are the -T mappings
 	{{ range $i, $cfg := .Configs -}}
-	t_{{ $i }}: {{ if not .Repeated }}{
-		{{ if .Cuepath }}In: In.{{.Cuepath}}{{ end }}
-		{{ if .Schema  }}In: {{.Schema}}{{end}}
-		TemplatePath: "{{ .Filepath }}"
-		Filepath:     "{{ .Outpath }}"
-	}{{ else }}[ for _,el in In.{{.Cuepath}} {
-		{{ if .Cuepath }}In: el{{ end }}
-		{{ if .Schema  }}In: {{.Schema}}{{end}}
-		TemplatePath: "{{ .Filepath }}"
-		Filepath:     "{{ .Outpath }}"
-	}]{{ end }}
+	{{ if $cfg.Repeated }}	t_{{ $i }}: [ for _, el in In.{{ $cfg.Cuepath }} {
+		{{ if $cfg.DataFormat }}Val: el
+		DatafileFormat: "{{ $cfg.DataFormat }}"
+		{{ else }}In: el
+		TemplatePath: "{{ $cfg.Filepath }}"
+		{{ end }}Filepath: "{{ $cfg.Outpath }}"
+	}]
+	{{ else }}	t_{{ $i }}: {
+		{{ if $cfg.DataFormat }}Val: {{ if $cfg.Cuepath }}In.{{ $cfg.Cuepath }}{{ else }}In{{ end }}
+		DatafileFormat: "{{ $cfg.DataFormat }}"
+		{{ else }}{{ if $cfg.Cuepath }}In: In.{{ $cfg.Cuepath }}{{ end }}
+		{{ if $cfg.Schema }}In: {{ $cfg.Schema }}{{ end }}
+		TemplatePath: "{{ $cfg.Filepath }}"
+		{{ end }}Filepath: "{{ $cfg.Outpath }}"
+	}
+	{{ end }}
 	{{ end }}
 
 	// so your users can build on this
@@ -476,7 +457,7 @@ const newModuleGenTemplate = `
 package gen
 
 import (
-	"github.com/verdverm/veg/schema/gen"
+	"github.com/verdverm/veg/schemas/gen"
 )
 
 // This is your reusable generator module

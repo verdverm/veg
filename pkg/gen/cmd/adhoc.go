@@ -7,15 +7,26 @@ import (
 
 	"cuelang.org/go/cue"
 
+	"github.com/verdverm/veg/cmd/veg/flags"
+	"github.com/verdverm/veg/pkg/cuetils"
+	hfmt "github.com/verdverm/veg/pkg/fmt"
 	"github.com/verdverm/veg/pkg/gen"
-	"github.com/verdverm/veg/pkg/veg"
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/templates"
+	"github.com/verdverm/veg/pkg/veg"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
+// AdhocOptions carries the one-off rendering and scaffolding inputs for adhoc generation.
+type AdhocOptions struct {
+	Template []string
+	Partial  []string
+	Outdir   string
+	AsModule string
+}
+
 // parsed version of the --template flag
 // semicolon separated: <filepath>:<?cuepath>@<schema>;[]<?outpath>
-// each extra section is
 type AdhocTemplateConfig struct {
 	// Template filepath
 	Filepath string
@@ -39,20 +50,52 @@ type AdhocTemplateConfig struct {
 	DataFormat string
 }
 
-func (R *Runtime) CreateAdhocGenerator() error {
-	if len(R.GenFlags.Template) == 0 {
-		if R.Flags.Verbosity > 1 {
-			fmt.Println("Skipping Ad-hoc Generator")
-		}
-		return nil
+// Adhoc renders flag-described template/data mappings using Load only.
+func Adhoc(args []string, rflags flags.RootPflagpole, aflags flags.Gen__AdhocFlagpole) error {
+	if err := hfmt.UpdateFormatterStatus(); err != nil {
+		return fmt.Errorf("update formatter status: %w", err)
 	}
 
-	// the complexity of the flag and code here is starting to get out of hand
-	// generally, the flag is probably close? but we could stand to refactor this code if we add anything more
+	rt, err := runtime.New(args, rflags)
+	if err != nil {
+		return err
+	}
+	if err := rt.Load(); err != nil {
+		cuetils.PrintCueError(err)
+		return fmt.Errorf("while loading inputs: %w", err)
+	}
 
-	// the latest addition was to support "veg gen data.cue -T _templates/+* -O output/
+	opts := AdhocOptions{
+		Template: aflags.Template,
+		Partial:  aflags.Partial,
+		Outdir:   aflags.Outdir,
+		AsModule: aflags.AsModule,
+	}
+	if len(opts.Template) == 0 {
+		return fmt.Errorf("adhoc generation requires at least one -T template mapping")
+	}
 
-	// we build up GEN configs and entrypoints for CUE here
+	if opts.AsModule != "" {
+		return adhocAsModule(rt, opts)
+	}
+
+	G, err := BuildAdhocGenerator(rt, opts)
+	if err != nil {
+		return err
+	}
+
+	outputBase := rt.OutputDir(opts.Outdir)
+	if errs := G.GenerateFiles(outputBase); len(errs) > 0 {
+		return fmt.Errorf("adhoc generation: %v", errs)
+	}
+	if errs := G.Write(outputBase, ""); len(errs) > 0 {
+		return fmt.Errorf("adhoc write: %v", errs)
+	}
+	return nil
+}
+
+// BuildAdhocGenerator builds and initializes the synthetic adhoc generator without touching project generators.
+func BuildAdhocGenerator(rt *runtime.Runtime, opts AdhocOptions) (*gen.Generator, error) {
 	tcfgs := []AdhocTemplateConfig{}
 	files := make([]string, 0)
 	add := func(c AdhocTemplateConfig) {
@@ -62,86 +105,78 @@ func (R *Runtime) CreateAdhocGenerator() error {
 		tcfgs = append(tcfgs, c)
 	}
 
-	// parse template flags
-	for _, tf := range R.GenFlags.Template {
+	for _, tf := range opts.Template {
 		cfg, err := ParseTemplateFlag(tf)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if R.Flags.Verbosity > 1 {
+		if rt.Flags.Verbosity > 1 {
 			fmt.Printf("%s -> %#v\n", tf, cfg)
 		}
 
-		// we need to manually deal with files in adhoc?
 		if strings.Contains(cfg.Filepath, "*") {
-			// de-glob here
-			files, err := yagu.FilepathsFromGlobs([]string{cfg.Filepath})
+			matched, err := yagu.FilepathsFromGlobs([]string{cfg.Filepath})
 			if err != nil {
-				return err
+				return nil, err
 			}
-			for _, file := range files {
+			for _, file := range matched {
 				cfg.Filepath = file
 				add(cfg)
 			}
 		} else {
-			// not a file, so we can append
 			add(cfg)
 		}
 	}
 
 	var h veg.Veg
 	h.Label = "AdhocGen"
-	h.Path = R.Value.Path().String()
+	h.Path = rt.Value.Path().String()
 	h.Gen.Root = true
 	h.Gen.Name = "AdhocGen"
+	h.Metadata.Name = "AdhocGen"
 	node := &veg.Node[gen.Generator]{
-		Value: R.Value,
+		Value: rt.Value,
 		Veg:   h,
 	}
 
 	G := gen.NewGenerator(node)
-	// reset some vals for ad-hoc
+	G.Verbosity = rt.Flags.Verbosity
+	G.CueModuleRoot = rt.CueModuleRoot
 	G.CwdToRoot = ""
 	G.Outdir = ""
+	G.UseDiff3 = false
 
-	G.Templates = []*gen.TemplateGlobs{&gen.TemplateGlobs{Globs: files}}
-	G.Partials = []*gen.TemplateGlobs{&gen.TemplateGlobs{Globs: R.GenFlags.Partial}}
+	G.Templates = []*gen.TemplateGlobs{{Globs: files}}
+	G.Partials = []*gen.TemplateGlobs{{Globs: opts.Partial}}
 
-	Val := R.Value
-
+	Val := rt.Value
 	stdout := 0
 	for _, cfg := range tcfgs {
 		val := Val
 		if cfg.Cuepath != "" {
 			p := cue.ParsePath(cfg.Cuepath)
 			if p.Err() != nil {
-				return fmt.Errorf("while parsing -T flag CUE path %w", p.Err())
+				return nil, fmt.Errorf("while parsing -T flag CUE path %w", p.Err())
 			}
 			val = val.LookupPath(p)
 		}
 		if cfg.Schema != "" {
 			p := cue.ParsePath(cfg.Schema)
 			if p.Err() != nil {
-				return fmt.Errorf("while parsing -T flag CUE schema %w", p.Err())
+				return nil, fmt.Errorf("while parsing -T flag CUE schema %w", p.Err())
 			}
 			schema := Val.LookupPath(p)
 			val = val.Unify(schema)
 		}
 
-		addFile := func(val cue.Value) (err error) {
-			f := new(gen.File)
-
-			// we need this for rendering the output
-			// and/or setting the input for the file
+		addFile := func(val cue.Value) error {
 			var V any
-			err = val.Decode(&V)
-			if err != nil {
+			if err := val.Decode(&V); err != nil {
 				return err
 			}
 
-			// data or template file
+			f := &gen.File{FormattingDisabled: false}
 			if cfg.DataFormat != "" {
-				// fmt.Println("data file:", cfg.DataFormat)
 				f.DatafileFormat = cfg.DataFormat
 				f.Value = val
 			} else {
@@ -149,19 +184,16 @@ func (R *Runtime) CreateAdhocGenerator() error {
 				f.In = V
 			}
 
-			// Set output filepath, always render as a template
 			op := cfg.Outpath
 			if op == "" {
-				// when -O is set, -T will replicate the template name to the outpath name
-				if R.GenFlags.Outdir != "" {
+				if opts.Outdir != "" {
 					op = cfg.Filepath
 				} else {
-					op = fmt.Sprintf("veg-stdout-%d", stdout)
-					stdout += 1
+					op = fmt.Sprintf("%s%d", gen.StdoutFilePrefix, stdout)
+					stdout++
 				}
 			}
 
-			//
 			ft, err := templates.CreateFromString("outpath", op, templates.Delims{})
 			if err != nil {
 				return err
@@ -171,113 +203,78 @@ func (R *Runtime) CreateAdhocGenerator() error {
 				return err
 			}
 			f.Filepath = string(bs)
-
 			if cfg.TrimPrefix != "" {
 				f.Filepath = strings.TrimPrefix(f.Filepath, cfg.TrimPrefix)
 			}
-
-			/*
-				if cfg.DataFormat != "" {
-					fmt.Println(*f)
-				}
-			*/
 
 			G.Out = append(G.Out, f)
 			return nil
 		}
 
 		if cfg.Repeated {
-			// check if val is a list
 			if iter, ierr := val.List(); ierr == nil {
 				for iter.Next() {
-					v := iter.Value()
-					err := addFile(v)
-					if err != nil {
-						return err
+					if err := addFile(iter.Value()); err != nil {
+						return nil, err
 					}
 				}
-				// check if val is a struct
 			} else if iter, ierr := val.Fields(); ierr == nil {
 				for iter.Next() {
-					v := iter.Value()
-					err := addFile(v)
-					if err != nil {
-						return err
+					if err := addFile(iter.Value()); err != nil {
+						return nil, err
 					}
 				}
 			} else {
-				return fmt.Errorf("repeated template value is not iterable")
+				return nil, fmt.Errorf("repeated template value is not iterable")
 			}
-		} else {
-			err := addFile(val)
-			if err != nil {
-				return err
-			}
+		} else if err := addFile(val); err != nil {
+			return nil, err
 		}
-
 	}
 
-	errs := G.Initialize()
-	if len(errs) > 0 {
-		fmt.Println(errs)
-		return fmt.Errorf("while initializing ad-hoc generator")
+	if errs := G.Initialize(); len(errs) > 0 {
+		return nil, fmt.Errorf("while initializing ad-hoc generator: %v", errs)
 	}
 
-	if R.Flags.Verbosity > 2 {
-		fmt.Printf("AdhocGen: %#v\n", G)
-	}
-
-	R.Generators = append(R.Generators, G)
-	return nil
+	return G, nil
 }
 
 // deconstructs the flag into struct
 // semicolon separated: <filepath>:<?cuepath>@<schema>=<?outpath>
 func ParseTemplateFlag(tf string) (cfg AdhocTemplateConfig, err error) {
-	// We work our way from end to start of the string,
 	orig := tf
 
-	// look for =  |  outpath spec
 	parts := strings.Split(tf, "=")
 	if len(parts) > 1 {
 		tf = parts[0]
 		cfg.Outpath = parts[1]
 	}
 
-	// repeated template | parse from outpath spec
 	if strings.HasPrefix(cfg.Outpath, "[]") {
 		cfg.Outpath = strings.TrimPrefix(cfg.Outpath, "[]")
 		cfg.Repeated = true
 	}
 
-	// TODO, trim prefix for template dir?
-
-	// look for @  |  takes new last part to find schema (like -d flag)
 	parts = strings.Split(tf, "@")
 	if len(parts) > 1 {
 		tf = parts[0]
 		cfg.Schema = parts[1]
 	}
 
-	// look for : \ takes new last part for value for in (like -e flag)
 	parts = strings.Split(tf, ":")
 	if len(parts) > 1 {
 		tf = parts[0]
 		cfg.Cuepath = parts[1]
-		// '.' is an alias for "" or the root value
 		if cfg.Cuepath == "." {
 			cfg.Cuepath = ""
 		}
 	}
 
-	// should only have template path left
-	// if no template, then data file format
-	// infer from Outpath ext
 	if tf == "" {
 		if cfg.Outpath == "" {
 			return cfg, fmt.Errorf("error parsing -T flag, expected output file for data file in %q", orig)
 		}
-		cfg.DataFormat = filepath.Ext(cfg.Outpath)[1:] // trim '.' from ext
+		cfg.DataFormat = filepath.Ext(cfg.Outpath)[1:]
 	} else {
 		parts = strings.Split(tf, "+")
 		if len(parts) > 1 {

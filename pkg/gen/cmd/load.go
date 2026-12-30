@@ -14,14 +14,9 @@ import (
 // all project generators. Adhoc template mode omits project generators unless
 // -G was explicitly set.
 func (R *Runtime) SelectGenerators() {
-	gens := R.GenFlags.Generator
-	if len(R.GenFlags.Template) > 0 && len(gens) == 0 {
-		R.Generators = nil
-		return
-	}
 	R.Generators = filterNames(R.Generators, func(g *gen.Generator) string {
 		return g.Veg.Metadata.Name
-	}, gens)
+	}, R.GenFlags.Generator)
 }
 
 func keepPattern(name string, patterns []string) bool {
