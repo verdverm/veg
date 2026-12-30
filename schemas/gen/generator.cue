@@ -33,10 +33,6 @@ Generator: {
 	// TODO, Generator wide cue.Value for writing incomplete values
 	Val: _
 
-	// File globs to watch and trigger regen when changed
-	WatchFull: [...string] // reloads & regens everything
-	WatchFast: [...string] // skips CUE reload, regens everything
-
 	// Enable Diff3
 	Diff3: bool | *true
 

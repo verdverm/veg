@@ -44,14 +44,6 @@ func (G *Generator) DecodeFromCUE(root cue.Value) (errs []error) {
 		errs = append(errs, err)
 	}
 
-	if err := G.decodeWatchFull(); err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := G.decodeWatchFast(); err != nil {
-		errs = append(errs, err)
-	}
-
 	if err := G.decodeFormattingBools(); err != nil {
 		errs = append(errs, err)
 	}
@@ -92,10 +84,8 @@ func (G *Generator) DecodeFromCUE(root cue.Value) (errs []error) {
 		errs = append(errs, err)
 	}
 
-	if !G.Diff3FlagSet {
-		if err := G.decodeDiff3(); err != nil {
-			errs = append(errs, err)
-		}
+	if err := G.decodeDiff3(); err != nil {
+		errs = append(errs, err)
 	}
 
 	// Initialize Generator
@@ -145,8 +135,6 @@ func (G *Generator) decodeDebug() error {
 
 func (G *Generator) PrintInfo() {
 	fmt.Println(G.Name, G.Outdir)
-	fmt.Println("WatchFull ", len(G.WatchFull))
-	fmt.Println("WatchFast ", len(G.WatchFast))
 	fmt.Println("Out:    ", len(G.Out))
 	fmt.Println("Tmpl:   ", len(G.Templates))
 	fmt.Println("Prtl:   ", len(G.Partials))
@@ -189,28 +177,6 @@ func (G *Generator) decodeIn() error {
 
 	G.In = make(map[string]interface{})
 	return val.Decode(&G.In)
-}
-
-func (G *Generator) decodeWatchFull() error {
-	G.WatchFull = make([]string, 0)
-	val := G.CueValue.LookupPath(cue.ParsePath("WatchFull"))
-	if val.Err() != nil {
-		return nil
-		return val.Err()
-	}
-
-	return val.Decode(&G.WatchFull)
-}
-
-func (G *Generator) decodeWatchFast() error {
-	G.WatchFast = make([]string, 0)
-	val := G.CueValue.LookupPath(cue.ParsePath("WatchFast"))
-	if val.Err() != nil {
-		return nil
-		return val.Err()
-	}
-
-	return val.Decode(&G.WatchFast)
 }
 
 func (G *Generator) decodeFormattingBools() (err error) {
@@ -391,7 +357,6 @@ func (G *Generator) decodeFile(file *File, val cue.Value) error {
 		}
 	}
 
-
 	// check template fields (See TODO in schema/gen/file.cue)
 	// error if none are set
 	if tcE && tpE && dfE {
@@ -441,7 +406,7 @@ func (G *Generator) decodeFile(file *File, val cue.Value) error {
 	if fval.Err() == nil && fval.Exists() {
 		fdval := fval.LookupPath(cue.ParsePath("Disabled"))
 		if fdval.Err() == nil && fdval.Exists() {
-			file.FormattingDisabled, err = fdval.Bool()	
+			file.FormattingDisabled, err = fdval.Bool()
 			if err != nil {
 				return err
 			}
@@ -470,7 +435,6 @@ func (G *Generator) decodeFile(file *File, val cue.Value) error {
 			}
 		}
 	}
-
 
 	G.Out = append(G.Out, file)
 
@@ -514,7 +478,7 @@ func (G *Generator) decodeSubgens(root cue.Value) (errs []error) {
 		h.Gen.Name = name
 		node := &veg.Node[Generator]{
 			Value: v,
-			Veg: h,
+			Veg:   h,
 		}
 		sg := NewGenerator(node)
 		sg.parent = G
@@ -540,13 +504,12 @@ func (G *Generator) decodeSubgens(root cue.Value) (errs []error) {
 }
 
 func copyGenMeta(from, to *Generator) {
-	to.Verbosity      = from.Verbosity
-	to.CueModuleRoot  = from.CueModuleRoot
+	to.Verbosity = from.Verbosity
+	to.CueModuleRoot = from.CueModuleRoot
 	to.RootModuleName = from.RootModuleName
-	to.WorkingDir     = from.WorkingDir
-	to.CwdToRoot      = from.CwdToRoot
-	to.Diff3FlagSet   = from.Diff3FlagSet
-	to.UseDiff3       = from.UseDiff3
+	to.WorkingDir = from.WorkingDir
+	to.CwdToRoot = from.CwdToRoot
+	to.UseDiff3 = from.UseDiff3
 
 	// todo, how might we pass the flag setting from runtime here?
 }

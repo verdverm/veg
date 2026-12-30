@@ -11,9 +11,9 @@ import (
 	"cuelang.org/go/cue"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
-	"github.com/verdverm/veg/pkg/verinfo"
 	hfmt "github.com/verdverm/veg/pkg/fmt"
 	"github.com/verdverm/veg/pkg/templates"
+	"github.com/verdverm/veg/pkg/verinfo"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
@@ -208,7 +208,6 @@ func (R *Runtime) adhocAsModule() error {
 	data := map[string]interface{}{
 		"Configs":     tcfgs,
 		"CueVer":      verinfo.CueVersion,
-		"Diff3":       R.GenFlags.Diff3,
 		"Entrypoints": R.Entrypoints,
 		"Generators":  gens,
 		"VegVer":      ver,
@@ -219,8 +218,6 @@ func (R *Runtime) adhocAsModule() error {
 		"Package":     pkg,
 		"Partials":    R.GenFlags.Partial,
 		"Templates":   tfiles,
-		"WatchFast":   R.GenFlags.WatchFast,
-		"WatchFull":   R.GenFlags.WatchFull,
 	}
 
 	// local helper to render and write embedded templates
@@ -332,21 +329,10 @@ import (
 	{{- end }}
 
 	// other settings
-	Diff3: {{ .Diff3 }}
 	{{ if .Outdir }}
 	Outdir: "{{ .Outdir }}"
 	{{ end }}
 	
-	{{ if .WatchFull }}
-	// File globs to watch and trigger regen when changed
-	// Normally, a user would set this to their designs / datamodel
-	WatchFull: [ {{ range .WatchFull }}"{{.}}", {{ end }} ]
-	{{ end }}
-	{{ if .WatchFast }}
-	// This is really only useful for module authors
-	WatchFast:  [ {{ range .WatchFast  }}"{{.}}", {{ end }} ]
-	{{ end }}
-
 	// required by examples inside the same module
 	// your users do not set or see this field
 	ModuleName: ""
@@ -480,12 +466,6 @@ import (
 	Data: { ... }
 	Outdir: "./out/"
 	
-	// File globs to watch and trigger regen when changed
-	// Normally, a user would set this to their designs / datamodel
-	WatchFull: [...string]
-	// This is helpful when authoring generator modules
-	WatchFast:  [...string]
-
 	// required by examples inside the same module
 	// your users do not set or see this field
 	ModuleName: ""

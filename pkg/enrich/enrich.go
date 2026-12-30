@@ -157,8 +157,7 @@ func Datamodels(nodes []*veg.Node[any]) []*datamodel.Datamodel {
 	return dms
 }
 
-// Generators collects @gen root nodes without running template discovery
-// or watch setup (that stays in generator execution).
+// Generators collects @gen root nodes without running template discovery.
 func Generators(nodes []*veg.Node[any], rootModuleName string) []*gen.Generator {
 	gens := []*gen.Generator{}
 	for _, node := range nodes {

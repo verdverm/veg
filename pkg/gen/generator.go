@@ -9,8 +9,8 @@ import (
 	"cuelang.org/go/cue"
 	"github.com/mattn/go-zglob"
 
-	"github.com/verdverm/veg/pkg/veg"
 	"github.com/verdverm/veg/pkg/templates"
+	"github.com/verdverm/veg/pkg/veg"
 )
 
 const CUE_VENDOR_DIR = "cue.mod/pkg"
@@ -62,10 +62,6 @@ type Generator struct {
 	In  map[string]any
 	Val cue.Value
 
-	// File globs to watch and trigger regen on change
-	WatchFull []string
-	WatchFast []string
-
 	// Formatting
 	FormattingDisabled bool
 	FormatData         bool
@@ -105,9 +101,7 @@ type Generator struct {
 	ModuleName string
 
 	// Use Diff3 & Shadow
-	Diff3FlagSet bool // set by flag
-	UseDiff3     bool
-	NoFormat     bool
+	UseDiff3 bool
 
 	// enable pre/post-flows
 	ExecFlows bool

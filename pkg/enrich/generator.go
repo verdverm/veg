@@ -13,9 +13,6 @@ import (
 // depending on command flagpole types or pkg/runtime.
 type GenOptions struct {
 	Verbosity      int
-	Diff3          bool
-	Diff3FlagSet   bool
-	NoFormat       bool
 	RootModuleName string
 	CueModuleRoot  string
 	CueExtractDir  string
@@ -33,9 +30,6 @@ func DecodeGenerators(gens []*gen.Generator, root cue.Value, opts GenOptions) ([
 		}
 
 		G.Verbosity = opts.Verbosity
-		G.Diff3FlagSet = opts.Diff3FlagSet
-		G.UseDiff3 = opts.Diff3
-		G.NoFormat = opts.NoFormat
 
 		G.RootModuleName = opts.RootModuleName
 		G.CueModuleRoot = opts.CueModuleRoot

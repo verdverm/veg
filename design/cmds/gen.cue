@@ -6,11 +6,12 @@ import (
 
 GenCommand: schema.Command & {
 	// TBD:   "✓"
-	Name:  "gen"
-	Usage: "gen [files...]"
+	Name:    "gen"
+	Usage:   "gen [files...]"
 	Aliases: ["G"]
-	Short: "CUE powered code generation"
-	Long:  GenLongHelp
+	Short:   "CUE powered code generation"
+	Long:    GenLongHelp
+	Body:    "err = cmd.Run(args, flags.RootPflags, flags.GenFlags)"
 
 	Flags: [...schema.Flag] & [{
 		Name:    "generator"
@@ -34,19 +35,6 @@ GenCommand: schema.Command & {
 		Long:    "partial"
 		Short:   "P"
 	}, {
-		Name:    "diff3"
-		Type:    "bool"
-		Default: "false"
-		Help:    "enable diff3 support for custom code"
-		Long:    "diff3"
-		Short:   "3"
-	}, {
-		Name:    "NoFormat"
-		Type:    "bool"
-		Default: "false"
-		Help:    "disable formatting during code gen (ad-hoc only)"
-		Long:    "no-format"
-	}, {
 		Name:    "KeepDeleted"
 		Type:    "bool"
 		Default: "false"
@@ -58,27 +46,6 @@ GenCommand: schema.Command & {
 		Default: "false"
 		Help:    "enable pre/post-exec support when generating code"
 		Long:    "exec"
-	}, {
-		Name:    "watch"
-		Type:    "bool"
-		Default: "false"
-		Help:    "run in watch mode, regenerating when files change, implied by -W/X"
-		Long:    "watch"
-		Short:   "w"
-	}, {
-		Name:    "WatchFull"
-		Type:    "[]string"
-		Default: "nil"
-		Help:    "filepath globs to watch for changes and trigger full regen"
-		Long:    "watch-globs"
-		Short:   "W"
-	}, {
-		Name:    "WatchFast"
-		Type:    "[]string"
-		Default: "nil"
-		Help:    "filepath globs to watch for changes and trigger fast regen"
-		Long:    "watch-fast"
-		Short:   "X"
 	}, {
 		Name:    "AsModule"
 		Type:    "string"
@@ -173,9 +140,6 @@ GenLongHelp: """
 	
 	  # Output everything to a directory (out name is the same)
 	  -O out -T types.go -T handlers.go
-	
-	  # Watch files and directories, doing full or Xcue-less reloads
-	  -W *.cue -X *.go -O out -T types.go -T handlers.go
 	
 	# Turn any veg gen flags into a reusable generator module
 	  veg gen [entrypoints] flags... --as-module [name]

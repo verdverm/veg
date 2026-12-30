@@ -25,13 +25,6 @@ func (R *Runtime) runGen() (err error) {
 		return err
 	}
 
-	// Watch mode is temporarily disabled during runtime cleanup. Run once
-	// above and exit rather than spawning Reload loops that contend with
-	// live consumers of the runtime.
-	if shouldWatch(R.GenFlags) {
-		fmt.Println("warning: gen watch mode is temporarily disabled; ran once and exiting")
-	}
-
 	return nil
 }
 

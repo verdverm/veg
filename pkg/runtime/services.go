@@ -136,7 +136,6 @@ func (R *Runtime) Enrich() error {
 			WorkingDir:     R.WorkingDir,
 			CwdToRoot:      R.CwdToRoot,
 			DepMapping:     R.DepMapping,
-			Diff3FlagSet:   false,
 		},
 	})
 	if err != nil {

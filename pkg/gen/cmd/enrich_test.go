@@ -42,33 +42,16 @@ G: {
 }
 `
 
-func TestApplyGeneratorFlagsDiff3(t *testing.T) {
+func TestDecodeCUEHoldsDiff3(t *testing.T) {
 	root, node := compileGenRoot(t, baseGenCUE)
 	nodes := []*veg.Node[any]{node}
 
-	gens, err := enrich.DecodeGenerators(enrich.Generators(nodes, ""), root, enrich.GenOptions{Diff3FlagSet: false})
+	gens, err := enrich.DecodeGenerators(enrich.Generators(nodes, ""), root, enrich.GenOptions{})
 	if err != nil {
 		t.Fatalf("DecodeGenerators: %v", err)
 	}
 	if !gens[0].UseDiff3 {
 		t.Fatal("expected schema-default Diff3 to decode as UseDiff3=true")
-	}
-
-	R := NewGenRuntime(&runtime.Runtime{}, flags.GenFlagpole{NoFormat: true})
-	R.Generators = gens
-	R.ApplyGeneratorFlags()
-	if !gens[0].UseDiff3 {
-		t.Fatal("expected UseDiff3 to remain true without explicit flag override")
-	}
-	if !gens[0].NoFormat {
-		t.Fatal("expected NoFormat to be applied")
-	}
-
-	R.Diff3FlagSet = true
-	R.GenFlags.Diff3 = false
-	R.ApplyGeneratorFlags()
-	if gens[0].UseDiff3 || !gens[0].Diff3FlagSet {
-		t.Fatalf("expected explicit Diff3FlagSet override to set UseDiff3=false, got %v", gens[0].UseDiff3)
 	}
 
 	rootFalse, nodeFalse := compileGenRoot(t, "G: {Name: \"test-gen\", Outdir: \"out\", In: {}, Val: {}, Diff3: false, Out: [], Templates: [], Partials: [], Statics: [], Generators: {}, Debug: false, ModuleName: \"\", EmbeddedTemplates: {}, EmbeddedPartials: {}, EmbeddedStatics: {}}")

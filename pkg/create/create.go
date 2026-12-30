@@ -197,7 +197,6 @@ func Create(module string, extra []string, rootflags flags.RootPflagpole, cmdfla
 	if err = R.Load(); err != nil {
 		return err
 	}
-	R.ResolveGenDiff3Defaults()
 
 	rootModule := ""
 	if len(R.BuildInstances) > 0 {
@@ -364,7 +363,9 @@ func runCreator(R *gencmd.Runtime, cflags flags.CreateFlagpole, extra, inputs []
 		return err
 	}
 	R.SelectGenerators()
-	R.ApplyGeneratorFlags()
+	for _, G := range R.Generators {
+		G.UseDiff3 = false
+	}
 
 	// fmt.Printf("map: %#+v\n", inputMap)
 

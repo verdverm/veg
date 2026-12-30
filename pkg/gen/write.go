@@ -27,7 +27,7 @@ func (G *Generator) GenerateFiles(outdir string) []error {
 		// TODO, merge G.In with F.In (this should be happening, cannot find)
 
 		// this handles the diff logic
-		err := F.Render(outdir, G.UseDiff3, G.NoFormat)
+		err := F.Render(outdir, G.UseDiff3)
 		if err != nil {
 			F.IsErr = 1
 			F.Errors = append(F.Errors, err)
@@ -55,7 +55,6 @@ func (G *Generator) Write(outputBase, shadowBase string) (errs []error) {
 	// do we have to figure out if we can walk cue import tree?
 	// and not a prefix of the current module
 	// can we extract this base path logic out into a function on the generator?
-
 
 	writestart := time.Now()
 
@@ -113,7 +112,6 @@ func (G *Generator) Write(outputBase, shadowBase string) (errs []error) {
 
 	return errs
 }
-
 
 func (F *File) WriteOutput(basedir string) error {
 	// add newline to user output

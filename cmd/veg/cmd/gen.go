@@ -62,9 +62,6 @@ var genLong = `veg unifies CUE with Go's text/template system and diff3
   # Output everything to a directory (out name is the same)
   -O out -T types.go -T handlers.go
 
-  # Watch files and directories, doing full or Xcue-less reloads
-  -W *.cue -X *.go -O out -T types.go -T handlers.go
-
 # Turn any veg gen flags into a reusable generator module
   veg gen [entrypoints] flags... --as-module [name]
   veg gen [entrypoints] -G [name]
@@ -92,9 +89,6 @@ func init() {
 }
 
 func GenRun(args []string) (err error) {
-
-	// you can safely comment this print out
-	// fmt.Println("not implemented")
 
 	err = cmd.Run(args, flags.RootPflags, flags.GenFlags)
 
@@ -129,10 +123,6 @@ var GenCmd = &cobra.Command{
 			extra = extra + "adhoc"
 		}
 
-		// check watch
-		if flags.GenFlags.Watch || len(flags.GenFlags.WatchFull) > 0 || len(flags.GenFlags.WatchFull) > 0 {
-			extra = extra + " watch"
-		}
 
 
 		var err error

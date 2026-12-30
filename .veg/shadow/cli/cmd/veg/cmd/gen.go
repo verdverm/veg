@@ -60,9 +60,6 @@ var genLong = `veg unifies CUE with Go's text/template system and diff3
   # Output everything to a directory (out name is the same)
   -O out -T types.go -T handlers.go
 
-  # Watch files and directories, doing full or Xcue-less reloads
-  -W *.cue -X *.go -O out -T types.go -T handlers.go
-
 # Turn any veg gen flags into a reusable generator module
   veg gen [entrypoints] flags... --as-module [name]
   veg gen [entrypoints] -G [name]
@@ -91,8 +88,7 @@ func init() {
 
 func GenRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = cmd.Run(args, flags.RootPflags, flags.GenFlags)
 
 	return err
 }
