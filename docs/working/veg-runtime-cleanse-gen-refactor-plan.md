@@ -84,6 +84,11 @@ For project files, `FormatRendered` continues honoring CUE `File.FormattingDisab
 
 ### Decode-only generator options
 
+
+> - (imo) There should NOT be a GenOptions to enrich at all, this continues to be a code smell (imo)
+> - DecodeFromCUE is redundent as a function name, we only ever decode from cue
+
+
 `enrich.GenOptions` contains only values required by `DecodeFromCUE` / `Initialize`: verbosity, module roots/directories, working-directory relationships, and dependency mapping. Run/write policy does not belong there.
 
 `RootModuleName` has one owner in `enrich.Options`. `enrich.Generators` already assigns it to collected generators, so duplicate assignment and silent backfill in `enrich.All` can disappear. The module-author warning can use each generator's recorded value.
@@ -137,6 +142,12 @@ This does not remove unrelated watch mechanisms in other subsystems.
 
 ## 5. Create and selection preserve important behavior
 
+> This seems to be reintroducint multi-phase decode
+> Decode/Enrich happens ONCE, before the create is even understood, creates cannot be found without the enrich first and foremost, they are part of generators.
+> They only get a targeted Fill after the prompt handling - NO SECOND DECODE/ENRICH SHOULD BE NEEDED (aiui)
+
+> Additionally, this section is merging to separate concepts, it should be split
+
 ### Create
 
 Create retains one `Load` and one full `Enrich`, but has two distinct phases around it:
@@ -176,12 +187,18 @@ These rules matter more than matching any proposed function name or file layout:
 
 Validation must demonstrate behavior, not merely successful compilation.
 
+> it needs to be clear that...
+> 1. veg env sync is redundent, it should just be `veg env export veg-cli-local`
+> 2. veg (/usr/bin/local/veg) is not updated by this command, any validation should be using ./bins/veg-local
+
 ### Structural evidence
 
 - Repository validation via `veg env sync veg-cli-local`, focused gen/enrich/runtime/create tests, and DAG tests pass.
 - Generated CLI output matches design and is stable across repeated `gen -G Cli` runs.
 - Removed flags fail as unknown. Adhoc help exposes only its own flags plus globals.
 - Source/dependency sweeps find no remaining diff/format flag stack, generator watch fields/helpers/settings, duplicate gen/flow matcher, or stale `GenFlags.Template` / `Partial` / `AsModule` access.
+
+> for the love of god, DO NOT ADD tests to check for removed flags
 
 ### Behavioral evidence
 
@@ -191,5 +208,7 @@ Validation must demonstrate behavior, not merely successful compilation.
 - **Real scaffolding:** generated adhoc modules, including template/data/repeated mappings, evaluate as CUE and contain no watch or CLI-diff settings.
 - **Real create:** a non-interactive command-path run with `path=value` input places that input in rendered output through one Load/Enrich and performs direct writes. Helper-only tests are insufficient.
 - **Regression smokes:** `gen list`, `gen info`, `gen init`, `datamodel list`, `env list`, `agent list`, `eval`/`export`, and flow `-F` / positional `@flow` selection work.
+
+> these are not really regression "smokes" - they are wholly inadequate
 
 Use a fresh exported `./bins/veg-local`, explicit paths, and no output pipes. Restore controlled divergence/temp output afterward. A formatter-status failure caused by an unavailable Docker socket is an environment blocker, not a passing behavioral test.
