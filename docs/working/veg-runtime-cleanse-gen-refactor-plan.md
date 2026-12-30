@@ -1,218 +1,195 @@
-# Veg gen / adhoc / diff-flag / watch removal plan
+# Veg generation architecture: project gen, adhoc, and feature removal
 
-Rewrite of the earlier plan after review against `b030e37` and defect report `8be246b`. The two execution modes are separate commands, and generator watch support is removed completely.
+## Purpose and scope
 
----
+This document defines the **target behavior and ownership boundaries** for generation after the runtime-cleanse work. It is not an implementation script. Code structure and call sites should be chosen from the current tree and these invariants, not copied mechanically from an earlier plan.
 
-## 1. Target contract
+The change has four related goals:
 
-### `veg gen`
+1. Separate CUE-defined project generation from one-off template/data rendering.
+2. Give diff3 and formatting each one source of truth.
+3. Remove generator watch support completely rather than retaining its disabled shell.
+4. Remove duplicated mechanisms introduced during earlier Enrich attempts without reopening the settled core runtime architecture.
 
-- Loads the supplied CUE entrypoints and runs only generators decoded from CUE.
-- Runs `runtime.New` > `Load` > `Enrich`, then filters decoded generators by `-G/--generator` on `Veg.Metadata.Name`; empty `-G` selects all.
-- Takes `Diff3` from CUE (`schemas/gen/generator.cue` defaults to `*true`) and formatting behavior from CUE `Formatting` and per-file settings.
-- Keeps only `-G`, `-O/--outdir`, `--keep-deleted`, and `--exec` as command flags.
-- Runs exactly once. It has no ad-hoc mode, watch mode, CLI diff override, or CLI formatting override.
-
-### `veg gen adhoc`
-
-- Loads only the supplied entrypoint CUE/data files, builds one synthetic generator from `-T` and `-P`, and writes its output. It never decodes or runs project generators.
-- Supports `-T/--template`, `-P/--partial`, `-O/--outdir`, and `--as-module`; each is declared on adhoc's own flagpole.
-- Never reads, writes, or cleans `.veg/shadow`; force `UseDiff3=false` and bypass shadow load/cleanup.
-- Always attempts template formatting: force `FormattingDisabled=false` on every ad-hoc file and retain `FormatRendered`'s existing `NoFormatterError` tolerance. Data-file encoding remains unchanged.
-- Requires at least one `-T` mapping, including with `--as-module`; return a clear error otherwise.
-- Does not run PreFlow/PostFlow, select project generators, or support watch mode.
-
-### Removed surface
-
-- Remove `--diff3`/`-3`, `--no-format`, `-w/--watch`, `-W/--watch-globs`, and `-X/--watch-fast`.
-- Remove generator `WatchFull` and `WatchFast` CUE schema fields and all associated Go decode/runtime state. These settings no longer silently do nothing.
-- Preserve unrelated watch mechanisms in other subsystems; this change covers generator watch only.
-
-### Preserved boundaries
-
-- Keep `R.Enrich()` eager and non-variadic. Do not reintroduce enrichment toggles, reload methods, pre-decode filtering, or other runtime-cleanse APIs.
-- Keep `pkg/enrich` independent of `pkg/runtime`, `pkg/gen/cmd`, and `cmd/veg`.
-- Preserve `create`'s two-phase collection/decode and empty-`-G`-means-all semantics. Force `UseDiff3=false` after its final decode so project scaffolding retains its prior direct-write behavior.
-- Do not alter unrelated diff commands, formatting commands, TUI work, or dependency layout.
+Evidence reviewed includes the runtime-cleanse pitstop plan/report/review, the repeated-failure analysis, all six session summaries under `.sessions/veg/`, and the current gen/cmd, gen engine, runtime loading, create, CLI generator, schema, watch, and shadow code.
 
 ---
 
-## 2. CLI design and generated code
+## 1. Architecture, not another compatibility layer
 
-Edit `design/cmds/gen.cue`; do not hand-edit generated `cmd/veg/cmd` or `cmd/veg/flags` output.
+### Core runtime remains settled
 
-1. Trim `GenCommand.Flags` to `generator`, `Outdir`, `KeepDeleted`, and `exec`.
-2. Remove `template`, `partial`, `AsModule`, `diff3`, `NoFormat`, `watch`, `WatchFull`, and `WatchFast` from `GenCommand`.
-3. Add `adhoc` beside `init`, `info`, and `list`, with only `template`, `partial`, `Outdir`, and `AsModule`. The generator derives `Gen__AdhocFlagpole` and `Gen__AdhocFlags`.
-4. Split help into `GenLongHelp` and `AdhocLongHelp`. Move all `-T`, `-P`, mapping, repeated-output, data-file, and `--as-module` examples to adhoc. Remove watch examples and mixed `-G`/`-T` examples.
-5. Make generated run bodies explicit in CUE rather than relying on diff3-preserved edits:
-   - gen: import `pkg/gen/cmd` and use `Body: "err = cmd.Run(args, flags.RootPflags, flags.GenFlags)"`.
-   - adhoc: import `pkg/gen/cmd` and use `Body: "err = cmd.RunAdhoc(args, flags.RootPflags, flags.Gen__AdhocFlags)"`.
-6. Give `init`, `list`, and `info` explicit `Body` values too, matching their current generated hand edits. Simplify `InitModule` to `InitModule(name string, rootflags flags.RootPflagpole)` since its `GenFlagpole` argument is unused; update its design body accordingly. `List` and `Info` continue receiving `GenFlagpole`.
-7. Regeneration must produce `cmd/veg/cmd/gen/adhoc.go` and `cmd/veg/flags/gen__adhoc.go`, remove obsolete flag fields, remove generated mode/watch inspection, and register `adhoc` exactly once.
+`0d79faf` established the correct main architecture and it must remain intact:
 
-Final command surface:
+- One non-variadic `R.Enrich()` calls one eager, unfiltered `enrich.All` pass.
+- Every feature is decoded once; command selection happens afterward.
+- There are no decode toggles, `EnrichWith`, variadic enrichment, `EnrichLoad`, `Reload`, or `Clear`.
+- The five `EnrichX` adapters retain their signatures, callbacks, stats, and matcher behavior. `pkg/extension` remains on its current path; its duplicate agentic decode is a known deferral, not part of this work.
+- `pkg/enrich` remains independent of `pkg/runtime`, `pkg/gen/cmd`, and the CLI.
 
-| Command | Flags |
-| --- | --- |
-| `veg gen` | `-G`, `-O`, `--keep-deleted`, `--exec` |
-| `veg gen adhoc` | `-T`, `-P`, `-O`, `--as-module` |
-| `veg gen init` | unchanged arguments, no gen flags |
-| `veg gen list` | `-G`, `-O`, `--keep-deleted`, `--exec` are local to the parent, not inherited; preserve current invocation behavior |
-| `veg gen info` | `-e/--expr` plus existing parent-flag passing behavior |
+Adhoc is not a new selective-enrichment exception to that architecture. It is a different operation with no project features to enrich. Its input needs `Load`; constructing and rendering a synthetic generator does not require agentic config, datamodel history, flows, envs, or decoded project generators.
 
----
+### Two commands, two ownership models
 
-## 3. Separate runtime preparation
+| Concern | `veg gen` | `veg gen adhoc` |
+| --- | --- | --- |
+| Purpose | Run generators declared in CUE | Render flag-described template/data mappings |
+| CUE work | `Load` → full `Enrich` | `Load` only |
+| Generator source | Fresh instances decoded by `enrich.All` | One synthetic generator built from flags |
+| Selection | Post-decode `-G` on `Veg.Metadata.Name`; empty selects all | None; never touches project generator slices |
+| Diff3 | CUE `Diff3`, default true | Always false |
+| Formatting | CUE generator/file `Formatting` | Always enabled for template output |
+| Shadows | Project diff3 behavior | Never read, written, or cleaned |
+| Flows | Existing PreFlow/PostFlow and `--exec` behavior | None |
+| Execution | Exactly once | Exactly once |
+| Watch | Removed | Removed |
+| Flags | `-G`, `-O`, `--keep-deleted`, `--exec` | `-T`, `-P`, `-O`, `--as-module` |
 
-Refactor `pkg/gen/cmd/runtime.go` and `run.go` around two command paths.
+`-O` has the same purpose in both commands but belongs independently to each flagpole. It is not shared runtime state. Adhoc must not synthesize a `GenFlagpole`, call project `prepRuntime`, append to `R.Generators`, or use the project `genOnce` path.
 
-### Shared project path
+The remaining `init`, `list`, and `info` commands retain their current behavior. Parent flags are local Cobra flags, not persistent inherited flags. `info` owns `-e/--expr`; `list` has no local flags even though generated glue currently passes the global gen flagpole.
 
-- Keep `Runtime.GenFlags flags.GenFlagpole` for project generation, list/info, and create.
-- `prepRuntime(args, rflags, gflags)` performs `runtime.New`, `NewGenRuntime`, `Load`, `Enrich`, and project `-G` filtering. It returns `"no generators found"` when filtering leaves none.
-- Delete `ResolveGenDiff3Defaults`, `ApplyGeneratorFlags`, `applyGeneratorFlagsTo`, `Runtime.Diff3FlagSet`, the `os.Args` scan, ad-hoc creation, and the redundant AdhocGen flag loop.
-- Move `SelectGenerators` to a small project-only selection helper using one shared matcher. It must no longer inspect `Template`.
-- `Run` retains formatter initialization, project PreFlow handling, `runGen`, generation, writing, shadow cleanup, conflict reporting, and PostFlow behavior. Remove its `AsModule` branch.
-- `runGen` becomes one `genOnce()` call. Delete the disabled-watch warning.
+### Generated CLI remains source-driven
 
-### Dedicated ad-hoc path
+`design/cmds/gen.cue` is the source of truth. Generated command and flag files must not be hand-maintained. The new adhoc command naturally gets `Gen__AdhocFlagpole` / `Gen__AdhocFlags` from the existing generator.
 
-Implement `RunAdhoc(args, rflags, aflags)` independently:
-
-1. Initialize formatter status.
-2. Construct `runtime.New(args, rflags)` and call `Load`; do **not** call `Enrich`.
-3. Require non-empty `aflags.Template`.
-4. Build the synthetic generator with an explicit options value such as:
-
-   ```go
-   type AdhocOptions struct {
-       Templates []string
-       Partials  []string
-       Outdir    string
-   }
-   ```
-
-   Refactor `CreateAdhocGenerator` into a builder accepting those options and returning `(*gen.Generator, error)`; it must not read `Runtime.GenFlags` or append to `Runtime.Generators`.
-5. Explicitly set `G.UseDiff3=false` and every output file's `FormattingDisabled=false`. Preserve `veg-stdout-%d` naming, ideally via a shared prefix constant with `WriteOutput`.
-6. For `--as-module`, pass the module path and `AdhocOptions` explicitly to `adhocAsModule`; do not enrich first and do not source generator names from `R.Generators`.
-7. Otherwise run and write the one ad-hoc generator through dedicated helpers that take explicit output base/flag options and do not call `LoadShadow`, `WriteShadow`, `CleanupRemainingShadow`, conflict handling, or flows. Aggregate render/write errors and retain useful stats/verbosity behavior.
-
-Adhoc may reuse low-level `Generator.GenerateFiles`/`Write` once `RunGenerator` and runtime write helpers no longer load shadows for `UseDiff3=false`, but it must not reuse the project `prepRuntime` or `genOnce` command paths.
+The design should explicitly describe gen/adhoc run bodies and the existing init/list/info bodies rather than depending on user edits preserved by diff3. Current `.veg/shadow/cli/cmd/veg/cmd/gen.go` still contains `not implemented`, while the working file carries execution and mode-inspection edits. Moving those intentions into design removes both the hidden hand-edit dependency and obsolete mode/watch inspection.
 
 ---
 
-## 4. Remove generator watch completely
+## 2. One source of truth per behavior
 
-1. Delete `pkg/gen/cmd/watch.go`, including `shouldWatch` and `buildWatchLists`; do not merely remove their AdhocGen branches.
-2. Delete `Watch`, `WatchFull`, and `WatchFast` from the gen CLI design/flagpole and all help output.
-3. Delete `WatchFull` and `WatchFast` from `schemas/gen/generator.cue`.
-4. Delete the fields from `gen.Generator`, their decode calls and `decodeWatchFull`/`decodeWatchFast` methods, and their `PrintInfo` lines.
-5. Remove watch fields from `adhocAsModule` template data and both `asModuleTopTemplate` and `newModuleTopTemplate` watch blocks.
-6. Delete `TestRunGenWatchDisabledRunsOnceAndReturns`; replace it with a direct one-shot `runGen` test only if it still adds useful coverage without watch setup.
-7. Do not leave schema compatibility fields, ignored CLI shims, or dormant watch helpers.
+### Diff3
 
----
+For project generation, CUE `Diff3` is the only authority. The schema default remains true. Adhoc has a fixed false value; create has a fixed direct-write policy.
 
-## 5. CUE-owned diff/format behavior
+Remove the entire competing flag-resolution stack, not just its worst function:
 
-### Enrichment and decoding
+- `--diff3` / `-3` and `GenFlags.Diff3`
+- `ResolveGenDiff3Defaults` and its `os.Args` scan
+- `ApplyGeneratorFlags` / `applyGeneratorFlagsTo`
+- `Runtime.Diff3FlagSet`
+- `Generator.Diff3FlagSet`
+- `GenOptions.Diff3` and `GenOptions.Diff3FlagSet`
 
-- In `pkg/enrich/generator.go`, remove `Diff3`, `Diff3FlagSet`, and `NoFormat` from `GenOptions`; stop assigning them to generators.
-- Remove the `Diff3FlagSet` literal entry in `pkg/runtime/services.go`.
-- Keep `Options.RootModuleName` as the canonical root module value. Remove `GenOptions.RootModuleName` and its backfill in `enrich.All`; `enrich.Generators` already records the root module, and `DecodeGenerators` can compare against each generator's `RootModuleName` for its warning.
-- In `pkg/gen/generator.go` and `decode.go`, delete `Generator.Diff3FlagSet`, remove its `copyGenMeta` assignment, and call `decodeDiff3()` unconditionally. Preserve subgenerator propagation behavior during run/write.
+There is no replacement override and therefore no need for a Cobra `Changed` bit. `decodeDiff3()` always decodes CUE. Existing parent-to-subgenerator propagation during run/write remains; it is runtime composition behavior, not another configuration source.
 
-### Rendering and writing
+Shadow behavior follows the decoded value. Project generators with diff3 disabled should avoid `LoadShadow` as well as shadow writes and cleanup. Adhoc bypasses the project shadow path categorically, even though its false value would also make low-level shadow branches no-ops.
 
-- Delete `Generator.NoFormat`.
-- Change `File.Render(outdir, UseDiff3)` and `File.RenderTemplate()` to remove the `NoFmt` argument. `RenderTemplate` always calls `FormatRendered`; CUE `File.FormattingDisabled` still controls project formatting there.
-- Update `GenerateFiles` and any tests/callers for the new signatures.
-- In `RunGenerator`, call `G.LoadShadow` only when `G.UseDiff3` is true. Project CUE `Diff3:false` then avoids shadow reads as well as writes/cleanup.
-- Preserve `WriteOutput`'s stdout detection and direct writes for `UseDiff3=false`.
+### Formatting
 
-### Shared generator selection
+Remove `--no-format`, `GenFlags.NoFormat`, `Generator.NoFormat`, `GenOptions.NoFormat`, and the `NoFmt` render parameter. `RenderTemplate` always reaches `FormatRendered`.
 
-- Export the existing generic matcher from `pkg/runtime/filter.go` (for example `FilterNames`) and use it for project `-G` selection. Remove duplicate `keepPattern`/`filterNames` from `pkg/gen/cmd/load.go`; delete that file if empty.
-- Preserve exact `/re/`, glob, and prefix behavior, including empty patterns selecting all. Add focused matcher tests; do not change flow/datamodel filtering semantics.
+For project files, `FormatRendered` continues honoring CUE `File.FormattingDisabled` and custom formatting config. Adhoc explicitly sets every file's `FormattingDisabled=false`, so "always format" is true by construction. Existing `NoFormatterError` tolerance and data-file encoding remain intact; "always format" does not mean routing data output through template formatting.
+
+### Decode-only generator options
+
+`enrich.GenOptions` contains only values required by `DecodeFromCUE` / `Initialize`: verbosity, module roots/directories, working-directory relationships, and dependency mapping. Run/write policy does not belong there.
+
+`RootModuleName` has one owner in `enrich.Options`. `enrich.Generators` already assigns it to collected generators, so duplicate assignment and silent backfill in `enrich.All` can disappear. The module-author warning can use each generator's recorded value.
 
 ---
 
-## 6. Module scaffolding and create
+## 3. Adhoc behavior is complete and self-contained
 
-### `adhocAsModule`
+The current adhoc builder contains useful parsing and mapping behavior that should be retained, but its inputs and output should no longer depend on project runtime flags.
 
-- Accept the requested module name and `AdhocOptions` explicitly; remove all `R.GenFlags` reads.
-- Use only ad-hoc template, partial, outdir, entrypoint, and top-level input information.
-- Emit an empty `Generators` set/list: adhoc has no `-G` and no decoded project generator names. Remove the old `R.Generators` collection and now-unused sorting logic rather than inventing a replacement source.
-- Remove `"Diff3": R.GenFlags.Diff3`, the `Diff3:` template line, and all watch data/template blocks. The generated module therefore inherits CUE `Diff3:*true`.
-- Keep existing rendering, formatting, module initialization, and output messages otherwise unchanged.
+An explicit adhoc options value carries template mappings, partials, and outdir. The builder returns the synthetic generator rather than mutating a project generator slice. Its hand-built metadata should include `Veg.Metadata.Name = "AdhocGen"`; `FindVegs`' normal metadata fallback does not run for synthetic nodes.
 
-### `pkg/create/create.go`
+Adhoc requires at least one `-T`, including when scaffolding a module. Empty invocation should explain that requirement rather than silently produce no output.
 
-- Keep pre-prompt `enrich.Generators` + `SelectGenerators`, input filling, final `R.Enrich()`, and second `SelectGenerators` unchanged apart from the project-only helper.
-- Delete `ResolveGenDiff3Defaults` and `ApplyGeneratorFlags` calls.
-- After final filtering, recursively set selected create generators' `UseDiff3=false` before run/write to preserve scaffolding's direct-write behavior and prevent stale shadow merges.
-- Do not add create flags or change selection/prompt behavior.
+The stdout path convention `veg-stdout-%d` is shared knowledge between construction and `File.WriteOutput`; make it a named `pkg/gen` constant/prefix rather than duplicating string literals. File output overwrites directly and never merges existing content.
 
----
+At the engine boundary, adhoc can use `GenerateFiles` and `Write` directly with its computed output base. Those are rendering primitives. It should not call `Runtime.RunGenerator`, `Runtime.WriteOutput`, or `genOnce`, which own project shadow loading, cleanup, flows, and merge reporting. `UseDiff3=false` prevents low-level shadow writes; skipping `LoadShadow` prevents shadow reads.
 
-## 7. Tests
+### `--as-module` scaffolds only what adhoc knows
 
-1. Rewrite `pkg/gen/cmd/enrich_test.go`:
-   - CUE default `Diff3:true` and explicit `Diff3:false` decode correctly with trimmed `GenOptions`.
-   - `-G` selection filters by metadata name/glob and no longer has a template branch.
-   - Ad-hoc construction returns one generator with `UseDiff3=false` and all files formatting-enabled.
-   - Bare adhoc options return a clear missing-`-T` error.
-2. Add/adjust an ad-hoc test with a deliberately invalid project `@gen` node to prove adhoc loads its input but does not enrich/decode unrelated generators.
-3. Add an ad-hoc filesystem test proving direct overwrite and no `.veg/shadow` creation or mutation; include stdout and a formatted Go template case.
-4. Add rendering coverage for `RenderTemplate()` always formatting unless CUE/file `FormattingDisabled` is true.
-5. Preserve `TestCreateInputFillsDecodedGeneratorIn`; add coverage that create forces direct writes after CUE decode.
-6. Remove the obsolete watch-disabled test and add regression checks that generator watch schema fields and CLI flags are gone.
-7. Keep runtime DAG tests green.
+Scaffolding receives the module name and adhoc options explicitly. It uses entrypoints, top-level input fields, templates, partials, and outdir. It has no project generator names and emits no composed subgenerator references.
+
+Remove diff3 and watch values from scaffold data/templates so generated project modules inherit normal CUE defaults. Preserve the existing module rendering and initialization behavior unless required by the new input model.
+
+The existing mapping logic also needs to represent its own configurations correctly:
+
+- Data mappings (`DataFormat != ""`) emit `Val` and `DatafileFormat`, not an empty `TemplatePath`.
+- Template mappings emit `TemplatePath`.
+- Repeated mappings express iteration through CUE comprehensions; the generated output path does not retain the CLI-only `[]` marker.
+- Per-element template input uses the iterated element (`In: el`), not the parent collection path.
+
+Scaffold validation must compile/evaluate the generated CUE, not just prove files were written.
 
 ---
 
-## 8. Implementation and regeneration order
+## 4. Watch removal means removal
 
-1. Confirm a clean tree and baseline validation.
-2. Update `design/cmds/gen.cue` first; format it with CUE tooling.
-3. Regenerate CLI using the pre-change `/usr/local/bin/veg gen -G Cli` so generated flags match the design before compiling code that depends on removed/moved fields. Never hand-edit generated files.
-4. Implement the Go/schema changes: command separation, watch removal, decode/render cleanup, matcher consolidation, adhoc scaffolding, and create adjustments.
-5. Run `gofmt` only on edited Go files and `cue fmt` on edited CUE files.
-6. Regenerate again with the fresh binary and confirm zero drift.
+Watch is already disabled by `a14713b`; deleting its warning while leaving its schema and helpers would be cosmetic. The target has no generator watch surface or dormant support:
+
+- CLI `-w/--watch`, `-W/--watch-globs`, `-X/--watch-fast`, associated flagpole fields, and help examples.
+- CUE `WatchFull` / `WatchFast` in `schemas/gen/generator.cue`.
+- Go fields, decode methods/calls, and debug output in `pkg/gen`.
+- `pkg/gen/cmd/watch.go`, `shouldWatch`, `buildWatchLists`, and the disabled-watch warning/test.
+- Watch values emitted by `gen init` and adhoc module scaffolding.
+- Residual `WatchGlobs` / `WatchExec` in root `veg.cue` and `WatchGlobs` in the CLI creator template. These are ignored by today's open generator schema but still document/scaffold a removed feature.
+- Now-unreferenced `pkg/watch/watch.go` and direct `github.com/fsnotify/fsnotify` dependency. Confirm the dependency sweep before module cleanup and preserve intentional local replace directives.
+
+This does not remove unrelated watch mechanisms in other subsystems.
 
 ---
 
-## 9. Verification
+## 5. Create and selection preserve important behavior
 
-1. Primary repository validation:
+### Create
 
-   ```sh
-   veg env sync veg-cli-local
-   ```
+Create retains one `Load` and one full `Enrich`, but has two distinct phases around it:
 
-2. Focused tests as needed:
+1. Collect and select **undecoded** creator candidates so prompt/input handling can operate on CUE values.
+2. Fill `Create.Args`, inputs, and optional flows into `R.Value`.
+3. Run the single full `Enrich`, which creates fresh decoded generators from the filled root, then select again because enrichment rebuilds the slice.
 
-   ```sh
-   go test ./pkg/enrich ./pkg/runtime ./pkg/gen/... ./pkg/create
-   go test ./pkg/runtime -run 'TestAgentRuntimeAndEnrichDAG|TestRuntimesDoNotDependOnTheCLI'
-   ```
+The pre-decode generator objects are intentionally discarded. `DecodeFromCUE` is not idempotent on the same pointers because `Initialize()` retains template/partial registrations. Do not "optimize" this into an early decode, a second decode, or a reload shim.
 
-3. Source sweeps should find no remaining generator references to:
+Create has no gen diff/format flags. Delete all default resolution and flag application from its path. Its direct-write policy is explicit: selected create generators use `UseDiff3=false` before run/write, including subgenerators through existing propagation. This preserves scaffolding behavior without allowing CUE's normal project default to reintroduce shadow merging into new projects.
 
-   ```sh
-   rg 'ResolveGenDiff3Defaults|ApplyGeneratorFlags|Diff3FlagSet|NoFormat' pkg cmd design schemas
-   rg 'WatchFull|WatchFast|shouldWatch|buildWatchLists|watch-globs|watch-fast' pkg/gen pkg/create cmd/veg design/cmds/gen.cue schemas/gen
-   rg 'GenFlags\.(Template|Partial|AsModule)' pkg
-   ```
+### Selection and matcher ownership
 
-4. Export/build a fresh binary and verify without output pipes:
-   - `veg gen --diff3=false`, `--no-format`, `-w`, `-W`, `-X`, and `-T` fail as unknown flags.
-   - `veg gen adhoc --help` exposes only `-T`, `-P`, `-O`, `--as-module`, and global flags.
-   - Bare `veg gen adhoc` errors clearly.
-   - Project gen honors CUE `Diff3` and formatting settings.
-   - Adhoc stdout, direct file output, data output, formatting, and `--as-module` work without shadow changes or project generator decode.
-   - `gen list`, `gen info`, `gen init`, and a non-interactive create smoke retain expected behavior.
-   - Two consecutive `gen -G Cli` runs leave no generated-file drift.
+`pkg/enrich` remains free of filtering frameworks. There should be one shared implementation for the existing `/re/` (slashes retained), glob, prefix, and empty-selects-all convention, reachable from runtime wrappers, gen, and flow through `pkg/runtime`.
+
+The duplicate copies in `pkg/gen/cmd/load.go` and `pkg/flow/cmd/runtime.go` both disappear. Gen selection belongs with generator runtime/selection logic, not in a file named `load.go` that performs no loading. Datamodel plain-regexp and agent matcher conventions are independent and stay unchanged.
+
+The shared matcher keeps the established print-and-reject error behavior; flow's current silent-skip divergence disappears rather than becoming a fourth convention. Focused tests restore the deleted matcher coverage, including invalid patterns and slash semantics. `-G` continues matching `Metadata.Name` (`Cli`), not the `gen list` display value (`cli,veg`).
+
+---
+
+## 6. Decision rules for implementation
+
+These rules matter more than matching any proposed function name or file layout:
+
+- Delete a mechanism rather than relocating, renaming, or wrapping it.
+- Keep configuration ownership visible at the command/engine boundary. Do not add exported APIs for simple internal field assignments.
+- Do not reintroduce old behavior to satisfy a sentence in an earlier plan. Earlier plans themselves generated several defects.
+- Do not alter core Enrich, wrapper, extension, agentic-config, TUI, datamodel, or unrelated command scope to make this refactor more uniform.
+- Preserve generator composition, formatting config, flow behavior, create input timing, and diff3 merging unless this contract explicitly changes them.
+- Choose the smallest coherent implementation that satisfies these invariants; do not add a parallel runtime solely to avoid editing existing helpers.
+
+---
+
+## 7. Evidence required for completion
+
+Validation must demonstrate behavior, not merely successful compilation.
+
+### Structural evidence
+
+- Repository validation via `veg env sync veg-cli-local`, focused gen/enrich/runtime/create tests, and DAG tests pass.
+- Generated CLI output matches design and is stable across repeated `gen -G Cli` runs.
+- Removed flags fail as unknown. Adhoc help exposes only its own flags plus globals.
+- Source/dependency sweeps find no remaining diff/format flag stack, generator watch fields/helpers/settings, duplicate gen/flow matcher, or stale `GenFlags.Template` / `Partial` / `AsModule` access.
+
+### Behavioral evidence
+
+- **Real project diff3:** using controlled divergence among generated content, user output, and shadow content, observe merge behavior and shadow updates. Clean regeneration, exit 0, or `NumSame` is not proof. CUE `Diff3:false` bypasses shadow reads/writes as intended.
+- **Real formatting:** project CUE file settings still disable/customize formatting; adhoc template output formats even with unformatted template input; data encodings remain valid.
+- **Real adhoc isolation:** stdout and file output work, existing files are overwritten, no shadow files change, and an unrelated broken project generator does not get decoded. Bare adhoc reports missing `-T`.
+- **Real scaffolding:** generated adhoc modules, including template/data/repeated mappings, evaluate as CUE and contain no watch or CLI-diff settings.
+- **Real create:** a non-interactive command-path run with `path=value` input places that input in rendered output through one Load/Enrich and performs direct writes. Helper-only tests are insufficient.
+- **Regression smokes:** `gen list`, `gen info`, `gen init`, `datamodel list`, `env list`, `agent list`, `eval`/`export`, and flow `-F` / positional `@flow` selection work.
+
+Use a fresh exported `./bins/veg-local`, explicit paths, and no output pipes. Restore controlled divergence/temp output afterward. A formatter-status failure caused by an unavailable Docker socket is an environment blocker, not a passing behavioral test.
