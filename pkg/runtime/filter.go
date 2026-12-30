@@ -8,7 +8,12 @@ import (
 	"github.com/mattn/go-zglob"
 )
 
-func keepPattern(name string, patterns []string) bool {
+// KeepPattern reports whether name matches any of patterns.
+// An empty pattern list matches everything. Slash-wrapped patterns are passed
+// to regexp.MatchString with their slashes retained; patterns containing "*"
+// match via glob; otherwise name must have the pattern as a prefix. Invalid
+// patterns are printed and rejected.
+func KeepPattern(name string, patterns []string) bool {
 	if len(patterns) == 0 {
 		return true
 	}
@@ -38,13 +43,14 @@ func keepPattern(name string, patterns []string) bool {
 	return false
 }
 
-func filterNames[T any](items []T, nameFn func(T) string, patterns []string) []T {
+// FilterNames returns the veg items whose Metadata.Name matches patterns.
+func FilterNames[T interface{ VegName() string }](items []T, patterns []string) []T {
 	if len(patterns) == 0 {
 		return items
 	}
 	out := make([]T, 0, len(items))
 	for _, item := range items {
-		if keepPattern(nameFn(item), patterns) {
+		if KeepPattern(item.VegName(), patterns) {
 			out = append(out, item)
 		}
 	}

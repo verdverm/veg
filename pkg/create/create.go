@@ -203,7 +203,7 @@ func Create(module string, extra []string, rootflags flags.RootPflagpole, cmdfla
 		rootModule = R.BuildInstances[0].Module
 	}
 	R.Generators = enrich.Generators(R.Nodes, rootModule)
-	R.SelectGenerators()
+	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	for _, G := range R.Generators {
 		G.Verbosity = R.Flags.Verbosity
 		G.CueValue = R.Value.LookupPath(cue.ParsePath(G.Veg.Path))
@@ -362,7 +362,7 @@ func runCreator(R *gencmd.Runtime, cflags flags.CreateFlagpole, extra, inputs []
 	if err = R.Enrich(); err != nil {
 		return err
 	}
-	R.SelectGenerators()
+	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	for _, G := range R.Generators {
 		G.UseDiff3 = false
 	}

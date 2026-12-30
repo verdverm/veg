@@ -77,14 +77,14 @@ func TestFilledInAndPostFilter(t *testing.T) {
 
 	R := NewGenRuntime(&runtime.Runtime{}, flags.GenFlagpole{Generator: []string{"other-"}})
 	R.Generators = []*gen.Generator{gens[0]}
-	R.SelectGenerators()
+	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	if len(R.Generators) != 0 {
 		t.Fatalf("expected -G other- to filter out test-gen, got %d", len(R.Generators))
 	}
 
 	R.GenFlags.Generator = []string{"test-*"}
 	R.Generators = []*gen.Generator{gens[0]}
-	R.SelectGenerators()
+	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	if len(R.Generators) != 1 {
 		t.Fatalf("expected -G test-* to keep test-gen, got %d", len(R.Generators))
 	}

@@ -46,7 +46,7 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, gflags flags.GenFlag
 		return R, fmt.Errorf("while loading generators: %w", err)
 	}
 
-	R.SelectGenerators()
+	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	if len(R.Generators) == 0 {
 		return R, fmt.Errorf("no generators found")
 	}
