@@ -27,7 +27,7 @@ func compileGenRoot(t *testing.T, src string) (cue.Value, *veg.Node[any]) {
 
 const baseGenCUE = `
 G: {
-	Debug: false, Val: {}, ModuleName: ""
+	Debug: false, Val: {}
 	EmbeddedTemplates: {}, EmbeddedPartials: {}, EmbeddedStatics: {}
 	Name:       "test-gen"
 	Outdir:     "out"
@@ -35,9 +35,6 @@ G: {
 	Val:        {}
 	Diff3:      bool | *true
 	Out:        []
-	Templates:  []
-	Partials:   []
-	Statics:    []
 	Generators: {}
 }
 `
@@ -46,7 +43,7 @@ func TestDecodeCUEHoldsDiff3(t *testing.T) {
 	root, node := compileGenRoot(t, baseGenCUE)
 	nodes := []*veg.Node[any]{node}
 
-	gens, err := enrich.DecodeGenerators(enrich.Generators(nodes, ""), root, enrich.GenOptions{})
+	gens, err := enrich.DecodeGenerators(enrich.Generators(nodes), root, 0)
 	if err != nil {
 		t.Fatalf("DecodeGenerators: %v", err)
 	}
@@ -54,8 +51,8 @@ func TestDecodeCUEHoldsDiff3(t *testing.T) {
 		t.Fatal("expected schema-default Diff3 to decode as UseDiff3=true")
 	}
 
-	rootFalse, nodeFalse := compileGenRoot(t, "G: {Name: \"test-gen\", Outdir: \"out\", In: {}, Val: {}, Diff3: false, Out: [], Templates: [], Partials: [], Statics: [], Generators: {}, Debug: false, ModuleName: \"\", EmbeddedTemplates: {}, EmbeddedPartials: {}, EmbeddedStatics: {}}")
-	gensFalse, err := enrich.DecodeGenerators(enrich.Generators([]*veg.Node[any]{nodeFalse}, ""), rootFalse, enrich.GenOptions{})
+	rootFalse, nodeFalse := compileGenRoot(t, "G: {Name: \"test-gen\", Outdir: \"out\", In: {}, Val: {}, Diff3: false, Out: [], Generators: {}, Debug: false, EmbeddedTemplates: {}, EmbeddedPartials: {}, EmbeddedStatics: {}}")
+	gensFalse, err := enrich.DecodeGenerators(enrich.Generators([]*veg.Node[any]{nodeFalse}), rootFalse, 0)
 	if err != nil {
 		t.Fatalf("DecodeGenerators false: %v", err)
 	}
@@ -67,7 +64,7 @@ func TestDecodeCUEHoldsDiff3(t *testing.T) {
 func TestFilledInAndPostFilter(t *testing.T) {
 	root, node := compileGenRoot(t, baseGenCUE)
 	filled := root.FillPath(cue.ParsePath("G.In.name"), cuecontext.New().CompileString(`"filled"`))
-	gens, err := enrich.DecodeGenerators(enrich.Generators([]*veg.Node[any]{node}, ""), filled, enrich.GenOptions{})
+	gens, err := enrich.DecodeGenerators(enrich.Generators([]*veg.Node[any]{node}), filled, 0)
 	if err != nil {
 		t.Fatalf("DecodeGenerators: %v", err)
 	}

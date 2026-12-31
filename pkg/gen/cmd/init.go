@@ -318,10 +318,6 @@ import (
 	{{ if .Outdir }}
 	Outdir: "{{ .Outdir }}"
 	{{ end }}
-	
-	// required by examples inside the same module
-	// your users do not set or see this field
-	ModuleName: ""
 }
 `
 
@@ -376,25 +372,13 @@ Generator: gen.Generator & {
 		...
 	}
 
-	// required for veg CUE modules to work
-	// your users do not set or see this field
-	ModuleName: string | *"{{ .Module }}/{{ .Name }}"
-
-	{{ if .Templates -}}
-	// Templates: [gen.#Templates & {Globs: ["./templates/**/*"], TrimPrefix: "./templates/"}]
-	Templates: [ { Globs: [ {{ range .Templates }}"{{.}}", {{ end }} ] } ]
-	{{ else }}
-	// Templates: [gen.#Templates & {Globs: ["./templates/**/*"], TrimPrefix: "./templates/"}]
-	Templates: []
-	{{ end }}
-	{{ if .Partials -}}
-	// Partials: [gen.#Templates & {Globs: ["./partials/**/*"], TrimPrefix: "./partials/"}]
-	Partials:  [ { Globs: [ {{ range .Partials  }}"{{.}}", {{ end }} ] } ]
-	{{ else }}
-	// Partials: [gen.#Templates & {Globs: ["./partials/**/*"], TrimPrefix: "./partials/"}]
-	Partials: []
-	{{ end }}
-	Statics: []
+	// Templates and partials are provided via CUE @embed:
+	// @extern(embed)
+	// _templates: _ @embed(glob="templates/*",type=text)
+	// EmbeddedTemplates: {for k, v in _templates {(k): {Content: v}}}
+	EmbeddedTemplates: {}
+	EmbeddedPartials: {}
+	EmbeddedStatics: {}
 
 	// The final list of files for veg to generate
 	Out: [...gen.#File] & [
@@ -446,10 +430,6 @@ import (
 	// inputs to the generator
 	Data: { ... }
 	Outdir: "./out/"
-	
-	// required by examples inside the same module
-	// your users do not set or see this field
-	ModuleName: ""
 }
 `
 
@@ -485,11 +465,10 @@ Generator: gen.Generator & {
 		...
 	}
 
-	// required for veg CUE modules to work
-	// your users do not set or see this field
-	ModuleName: string | *"{{ .Module }}/{{ .Name }}"
-
-	// The final list of files for veg to generate
+	// Templates and partials are provided via CUE @embed into EmbeddedTemplates/EmbeddedPartials
+	EmbeddedTemplates: {}
+	EmbeddedPartials: {}
+	EmbeddedStatics: {}
 	// fill this with file values
 	Out: [...gen.#File] & [
 	]

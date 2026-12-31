@@ -1,9 +1,12 @@
+@extern(embed)
 package creators
 
 import (
 	"github.com/verdverm/veg/schemas/common"
 	"github.com/verdverm/veg/schemas/gen"
 )
+
+_cliFiles: _ @embed(glob="templates/.veg/cli.cue",type=text)
 
 Creator: gen.Generator & {
 	@gen(creator)
@@ -12,12 +15,12 @@ Creator: gen.Generator & {
 		Message: {
 			let name = Input.name
 			Before: "Creating a new Go Cli"
-			After:  """
-			Your new Cli generator is ready, run the following
-			to generate the code, build the binary, and run \(name).
+			After: """
+				Your new Cli generator is ready, run the following
+				to generate the code, build the binary, and run \(name).
 
-			now run 'make first'    (cd to the --outdir if used)
-			"""
+				now run 'make first'    (cd to the --outdir if used)
+				"""
 		}
 
 		Args: [...string]
@@ -80,27 +83,23 @@ Creator: gen.Generator & {
 	}
 
 	Out: [...gen.File] & [
-		for file in [
-			// "debug.yaml",
-			"cue.mod/module.cue",
-			".veg/cli.cue",
-		] {TemplatePath: file, Filepath: file},
+		{TemplatePath: ".veg/cli.cue", Filepath: ".veg/cli.cue"},
+		{TemplatePath: "cue.mod/module.cue", Filepath: "cue.mod/module.cue"},
 	]
 
-	Templates: [{
-		Globs: ["catalogs/gen/cli/creators/templates/**/*"]
-		TrimPrefix: "catalogs/gen/cli/creators/templates/"
-	}]
-	Statics: []
-	Partials: []
-
 	EmbeddedTemplates: {
-		"debug.yaml": {
+		".veg/cli.cue": {Content: _cliFiles["templates/.veg/cli.cue"]}
+		"debug.yaml":   {Content: "{{ yaml . }}"}
+		"cue.mod/module.cue": {
 			Content: """
-				{{ yaml . }}
+				module: "{{ .repo }}"
+				"cue":  "0.6.0"
+
+				require: {
+					"github.com/verdverm/vegmod-cli": "v0.8.9"
+					"github.com/verdverm/veg":        "v0.6.8"
+				}
 				"""
 		}
 	}
-
-	ModuleName: ""
 }

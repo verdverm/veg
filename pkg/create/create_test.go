@@ -15,7 +15,7 @@ func TestCreateInputFillsDecodedGeneratorIn(t *testing.T) {
 	val := cuecontext.New().CompileString(`
 Gen: {
 	Name: "creator"
-	Debug: false, Val: {}, ModuleName: ""
+	Debug: false, Val: {}
 	EmbeddedTemplates: {}, EmbeddedPartials: {}, EmbeddedStatics: {}
 	Diff3: bool | *true
 	Create: {
@@ -25,9 +25,6 @@ Gen: {
 	In: name: Create.Input.name
 	Outdir: "out"
 	Out: []
-	Templates: []
-	Partials: []
-	Statics: []
 	Generators: {}
 }`)
 	if val.Err() != nil {
@@ -37,7 +34,7 @@ Gen: {
 	v.Gen.Root = true
 	v.Metadata.Name = "creator"
 	n := &veg.Node[any]{Value: val.LookupPath(cue.ParsePath("Gen")), Veg: v}
-	gens := enrich.Generators([]*veg.Node[any]{n}, "")
+	gens := enrich.Generators([]*veg.Node[any]{n})
 	G := gens[0]
 	G.CueValue = val.LookupPath(cue.ParsePath("Gen"))
 
@@ -45,7 +42,7 @@ Gen: {
 		t.Fatalf("handleGeneratorCreate: %v", err)
 	}
 	root := val.FillPath(cue.ParsePath("Gen"), G.CueValue)
-	decoded, err := enrich.DecodeGenerators(gens, root, enrich.GenOptions{})
+	decoded, err := enrich.DecodeGenerators(gens, root, 0)
 	if err != nil {
 		t.Fatalf("DecodeGenerators: %v", err)
 	}

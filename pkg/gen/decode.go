@@ -52,18 +52,6 @@ func (G *Generator) DecodeFromCUE(root cue.Value) (errs []error) {
 		errs = append(errs, err)
 	}
 
-	if err := G.decodeTemplates(); err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := G.decodePartials(); err != nil {
-		errs = append(errs, err)
-	}
-
-	if err := G.decodeStatics(); err != nil {
-		errs = append(errs, err)
-	}
-
 	if err := G.decodeEmbeddedTemplates(); err != nil {
 		errs = append(errs, err)
 	}
@@ -78,10 +66,6 @@ func (G *Generator) DecodeFromCUE(root cue.Value) (errs []error) {
 
 	if serr := G.decodeOut(); serr != nil {
 		errs = append(errs, serr...)
-	}
-
-	if err := G.decodeModuleName(); err != nil {
-		errs = append(errs, err)
 	}
 
 	if err := G.decodeDiff3(); err != nil {
@@ -136,14 +120,11 @@ func (G *Generator) decodeDebug() error {
 func (G *Generator) PrintInfo() {
 	fmt.Println(G.Name, G.Outdir)
 	fmt.Println("Out:    ", len(G.Out))
-	fmt.Println("Tmpl:   ", len(G.Templates))
-	fmt.Println("Prtl:   ", len(G.Partials))
-	fmt.Println("Stcs:   ", len(G.Statics))
-	fmt.Println("ETmpl:  ", len(G.EmbeddedTemplates))
-	fmt.Println("EPrtl:  ", len(G.EmbeddedPartials))
-	fmt.Println("EStcs:  ", len(G.EmbeddedStatics))
+	fmt.Println("Tmpl:   ", len(G.EmbeddedTemplates))
+	fmt.Println("Prtl:   ", len(G.EmbeddedPartials))
+	fmt.Println("Stcs:   ", len(G.EmbeddedStatics))
 	fmt.Println()
-	fmt.Println(G.ModuleName, G.Disabled)
+	fmt.Println(G.Disabled)
 	fmt.Println("Diff3:  ", G.UseDiff3)
 	fmt.Println("TMap:   ", len(G.TemplateMap))
 	fmt.Println("PMap:   ", len(G.PartialsMap))
@@ -206,41 +187,10 @@ func (G *Generator) decodeFormattingConfigs() error {
 	val := G.CueValue.LookupPath(cue.ParsePath("Formatting.Formatters"))
 	if val.Err() != nil {
 		return nil
-		return val.Err()
 	}
 
 	G.FormattingConfigs = make(map[string]FmtConfig)
 	return val.Decode(&G.FormattingConfigs)
-}
-
-func (G *Generator) decodeTemplates() error {
-	val := G.CueValue.LookupPath(cue.ParsePath("Templates"))
-	if val.Err() != nil {
-		return val.Err()
-	}
-
-	G.Templates = make([]*TemplateGlobs, 0)
-	return val.Decode(&G.Templates)
-}
-
-func (G *Generator) decodePartials() error {
-	val := G.CueValue.LookupPath(cue.ParsePath("Partials"))
-	if val.Err() != nil {
-		return val.Err()
-	}
-
-	G.Partials = make([]*TemplateGlobs, 0)
-	return val.Decode(&G.Partials)
-}
-
-func (G *Generator) decodeStatics() error {
-	val := G.CueValue.LookupPath(cue.ParsePath("Statics"))
-	if val.Err() != nil {
-		return val.Err()
-	}
-
-	G.Statics = make([]*StaticGlobs, 0)
-	return val.Decode(&G.Statics)
 }
 
 func (G *Generator) decodeEmbeddedTemplates() error {
@@ -441,20 +391,6 @@ func (G *Generator) decodeFile(file *File, val cue.Value) error {
 	return nil
 }
 
-func (G *Generator) decodeModuleName() error {
-	val := G.CueValue.LookupPath(cue.ParsePath("ModuleName"))
-	if val.Err() != nil {
-		pval := G.CueValue.LookupPath(cue.ParsePath("ModuleName"))
-		if pval.Err() != nil {
-			return fmt.Errorf("while decoding ModuleName: %w %w", val.Err(), pval.Err())
-		}
-		fmt.Println("warning, PackageName is being deprecated, use ModuleName going forward")
-		val = pval
-	}
-
-	return val.Decode(&G.ModuleName)
-}
-
 func (G *Generator) decodeSubgens(root cue.Value) (errs []error) {
 
 	val := G.CueValue.LookupPath(cue.ParsePath("Generators"))
@@ -505,11 +441,5 @@ func (G *Generator) decodeSubgens(root cue.Value) (errs []error) {
 
 func copyGenMeta(from, to *Generator) {
 	to.Verbosity = from.Verbosity
-	to.CueModuleRoot = from.CueModuleRoot
-	to.RootModuleName = from.RootModuleName
-	to.WorkingDir = from.WorkingDir
-	to.CwdToRoot = from.CwdToRoot
 	to.UseDiff3 = from.UseDiff3
-
-	// todo, how might we pass the flag setting from runtime here?
 }

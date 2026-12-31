@@ -25,21 +25,8 @@ Generator: veg.Generator & {
 
 	basedir: "cmd/\(In.CLI.cliName)"
 
-	// NOTE: this generator is vendored in-tree, not a published CUE module.
-	// ModuleName stays empty so template/partial globs resolve from the veg module root.
-	ModuleName: ""
-
-	Templates: [{
-		Globs: ["catalogs/gen/cli/templates/*"]
-		TrimPrefix: "catalogs/gen/cli/templates/"
-	}]
-
-	Partials: [{
-		Globs: ["catalogs/gen/cli/partials/**/*"]
-		TrimPrefix: "catalogs/gen/cli/partials/"
-	}]
-
-	Statics: []
+	// Templates and partials are embedded via CUE @embed in embedded.cue.
+	EmbeddedStatics: {}
 
 	// Combine everything together and output files that might need to be generated
 	// We simulate recursive tree walk, unrolled with vars, we might find a loopy way to do this, from abuse of cue
@@ -114,7 +101,7 @@ Generator: veg.Generator & {
 	S2C: list.FlattenN([for P in S1_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands {C, Parent: {Name: P.In.CMD.Name}}]
 	}], 1)
-	S2_Cmds: [...veg.File] & [// List comprehension
+	S2_Cmds: [...veg.File] & [ // List comprehension
 		for _, C in S2C {
 			In: {
 				CMD: C
@@ -127,7 +114,7 @@ Generator: veg.Generator & {
 	S3C: list.FlattenN([for P in S2_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S3_Cmds: [...veg.File] & [// List comprehension
+	S3_Cmds: [...veg.File] & [ // List comprehension
 		for _, C in S3C {
 			In: {
 				CMD: C
@@ -140,7 +127,7 @@ Generator: veg.Generator & {
 	S4C: list.FlattenN([for P in S3_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S4_Cmds: [...veg.File] & [// List comprehension
+	S4_Cmds: [...veg.File] & [ // List comprehension
 		for _, C in S4C {
 			In: {
 				CMD: C
@@ -153,7 +140,7 @@ Generator: veg.Generator & {
 	S5C: list.FlattenN([for P in S4_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S5_Cmds: [...veg.File] & [// List comprehension
+	S5_Cmds: [...veg.File] & [ // List comprehension
 		for _, C in S5C {
 			In: {
 				CMD: C
@@ -164,7 +151,7 @@ Generator: veg.Generator & {
 	]
 
 	// Persistent Flags
-	S1_Flags: [...veg.File] & [// List comprehension
+	S1_Flags: [...veg.File] & [ // List comprehension
 		for _, C in Cli.Commands if C.Pflags != _|_ || C.Flags != _|_ {
 			In: {
 				// CLI
@@ -181,7 +168,7 @@ Generator: veg.Generator & {
 	S2F: list.FlattenN([for P in S1_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands if C.Pflags != _|_ || C.Flags != _|_ {C, Parent: {Name: P.In.CMD.Name}}]
 	}], 1)
-	S2_Flags: [...veg.File] & [// List comprehension
+	S2_Flags: [...veg.File] & [ // List comprehension
 		for _, C in S2F {
 			In: {
 				CMD: {
@@ -197,7 +184,7 @@ Generator: veg.Generator & {
 	S3F: list.FlattenN([for P in S2_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands if C.Pflags != _|_ || C.Flags != _|_ {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S3_Flags: [...veg.File] & [// List comprehension
+	S3_Flags: [...veg.File] & [ // List comprehension
 		for _, C in S3F {
 			In: {
 				CMD: {
@@ -213,7 +200,7 @@ Generator: veg.Generator & {
 	S4F: list.FlattenN([for P in S3_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands if C.Pflags != _|_ || C.Flags != _|_ {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S4_Flags: [...veg.File] & [// List comprehension
+	S4_Flags: [...veg.File] & [ // List comprehension
 		for _, C in S4F {
 			In: {
 				CMD: {
@@ -229,7 +216,7 @@ Generator: veg.Generator & {
 	S5F: list.FlattenN([for P in S4_Cmds if len(P.In.CMD.Commands) > 0 {
 		[for C in P.In.CMD.Commands if C.Pflags != _|_ || C.Flags != _|_ {C, Parent: {Name: P.In.CMD.Name, Parent: P.In.CMD.Parent}}]
 	}], 1)
-	S5_Flags: [...veg.File] & [// List comprehension
+	S5_Flags: [...veg.File] & [ // List comprehension
 		for _, C in S5F {
 			In: {
 				CMD: {

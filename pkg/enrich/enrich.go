@@ -22,13 +22,11 @@ type Options struct {
 	// Cwd is the working directory used to locate cfg.EmbedDir for templates.
 	// Defaults to "." when empty.
 	Cwd string
-	// RootModuleName is recorded on enriched generators.
-	RootModuleName string
+	// Verbosity is copied onto decoded generators for diagnostic logging.
+	Verbosity int
 	// Value is the root CUE value after Load, used for datamodel fill-back and
 	// generator decoding.
 	Value cue.Value
-	// Gen supplies generator decode settings.
-	Gen GenOptions
 }
 
 // Result holds enriched collections and the decoded agentic config.
@@ -80,11 +78,8 @@ func All(nodes []*veg.Node[any], opts Options) (*Result, error) {
 	timings["enrich/data"] = time.Since(start)
 
 	start = time.Now()
-	if opts.Gen.RootModuleName == "" {
-		opts.Gen.RootModuleName = opts.RootModuleName
-	}
-	gens := Generators(nodes, opts.RootModuleName)
-	gens, err = DecodeGenerators(gens, rootVal, opts.Gen)
+	gens := Generators(nodes)
+	gens, err = DecodeGenerators(gens, rootVal, opts.Verbosity)
 	if err != nil {
 		return nil, err
 	}
@@ -158,14 +153,12 @@ func Datamodels(nodes []*veg.Node[any]) []*datamodel.Datamodel {
 }
 
 // Generators collects @gen root nodes without running template discovery.
-func Generators(nodes []*veg.Node[any], rootModuleName string) []*gen.Generator {
+func Generators(nodes []*veg.Node[any]) []*gen.Generator {
 	gens := []*gen.Generator{}
 	for _, node := range nodes {
 		if node.Veg.Gen.Root {
 			u := veg.Upgrade[any, gen.Generator](node, func(n *veg.Node[gen.Generator]) *gen.Generator {
-				v := gen.NewGenerator(n)
-				v.RootModuleName = rootModuleName
-				return v
+				return gen.NewGenerator(n)
 			}, nil)
 			g := u.T
 			g.Node = u

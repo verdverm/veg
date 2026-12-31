@@ -198,11 +198,7 @@ func Create(module string, extra []string, rootflags flags.RootPflagpole, cmdfla
 		return err
 	}
 
-	rootModule := ""
-	if len(R.BuildInstances) > 0 {
-		rootModule = R.BuildInstances[0].Module
-	}
-	R.Generators = enrich.Generators(R.Nodes, rootModule)
+	R.Generators = enrich.Generators(R.Nodes)
 	R.Generators = runtime.FilterNames(R.Generators, R.GenFlags.Generator)
 	for _, G := range R.Generators {
 		G.Verbosity = R.Flags.Verbosity

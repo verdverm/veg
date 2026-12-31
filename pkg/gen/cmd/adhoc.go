@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -97,12 +98,18 @@ func Adhoc(args []string, rflags flags.RootPflagpole, aflags flags.Gen__AdhocFla
 // BuildAdhocGenerator builds and initializes the synthetic adhoc generator without touching project generators.
 func BuildAdhocGenerator(rt *runtime.Runtime, opts AdhocOptions) (*gen.Generator, error) {
 	tcfgs := []AdhocTemplateConfig{}
-	files := make([]string, 0)
-	add := func(c AdhocTemplateConfig) {
+	embeddedTemplates := make(map[string]*gen.TemplateContent)
+	embeddedPartials := make(map[string]*gen.TemplateContent)
+	add := func(c AdhocTemplateConfig) error {
 		if c.Filepath != "" {
-			files = append(files, c.Filepath)
+			bs, err := os.ReadFile(c.Filepath)
+			if err != nil {
+				return fmt.Errorf("while reading adhoc template %q: %w", c.Filepath, err)
+			}
+			embeddedTemplates[c.Filepath] = &gen.TemplateContent{Content: string(bs)}
 		}
 		tcfgs = append(tcfgs, c)
+		return nil
 	}
 
 	for _, tf := range opts.Template {
@@ -121,10 +128,12 @@ func BuildAdhocGenerator(rt *runtime.Runtime, opts AdhocOptions) (*gen.Generator
 			}
 			for _, file := range matched {
 				cfg.Filepath = file
-				add(cfg)
+				if err := add(cfg); err != nil {
+					return nil, err
+				}
 			}
-		} else {
-			add(cfg)
+		} else if err := add(cfg); err != nil {
+			return nil, err
 		}
 	}
 
@@ -141,13 +150,17 @@ func BuildAdhocGenerator(rt *runtime.Runtime, opts AdhocOptions) (*gen.Generator
 
 	G := gen.NewGenerator(node)
 	G.Verbosity = rt.Flags.Verbosity
-	G.CueModuleRoot = rt.CueModuleRoot
-	G.CwdToRoot = ""
+	for _, partial := range opts.Partial {
+		bs, err := os.ReadFile(partial)
+		if err != nil {
+			return nil, fmt.Errorf("while reading adhoc partial %q: %w", partial, err)
+		}
+		embeddedPartials[partial] = &gen.TemplateContent{Content: string(bs)}
+	}
 	G.Outdir = ""
 	G.UseDiff3 = false
-
-	G.Templates = []*gen.TemplateGlobs{{Globs: files}}
-	G.Partials = []*gen.TemplateGlobs{{Globs: opts.Partial}}
+	G.EmbeddedTemplates = embeddedTemplates
+	G.EmbeddedPartials = embeddedPartials
 
 	Val := rt.Value
 	stdout := 0
