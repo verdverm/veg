@@ -94,9 +94,13 @@ func InitModule(name string, rootflags flags.RootPflagpole, cmdflags flags.GenFl
 	if err != nil {
 		return err
 	}
-	// todo, fetch deps
-	msg, err := yagu.Shell("veg mod tidy", "")
-	fmt.Println(msg)
+	// fetch deps with the currently running executable
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command(executable, "mod", "tidy").CombinedOutput()
+	fmt.Println(string(out))
 	if err != nil {
 		return err
 	}
@@ -135,14 +139,55 @@ func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
 	// parse template flags
 	tcfgs := []AdhocTemplateConfig{}
 	tfiles := make([]string, 0)
+	copies := map[string]string{}
+	copyEmbedded := func(source, dir string) (string, error) {
+		basename := filepath.Base(source)
+		destination := filepath.Join(dir, basename)
+		if previous, ok := copies[destination]; ok && previous != source {
+			return "", fmt.Errorf("cannot scaffold both %q and %q as %q", previous, source, destination)
+		}
+		copies[destination] = source
+		return destination, nil
+	}
 	for _, tf := range aopts.Template {
 		cfg, err := ParseTemplateFlag(tf)
 		if err != nil {
 			return err
 		}
-		tcfgs = append(tcfgs, cfg)
-		if cfg.Filepath != "" {
-			tfiles = append(tfiles, cfg.Filepath)
+		paths := []string{cfg.Filepath}
+		if strings.Contains(cfg.Filepath, "*") {
+			paths, err = yagu.FilepathsFromGlobs(paths)
+			if err != nil {
+				return err
+			}
+		}
+		for _, path := range paths {
+			mapped := cfg
+			if path != "" {
+				mapped.Filepath, err = copyEmbedded(path, "templates")
+				if err != nil {
+					return err
+				}
+				tfiles = append(tfiles, mapped.Filepath)
+			}
+			tcfgs = append(tcfgs, mapped)
+		}
+	}
+	partials := []string{}
+	for _, partial := range aopts.Partial {
+		paths, err := yagu.FilepathsFromGlobs([]string{partial})
+		if err != nil {
+			return err
+		}
+		if len(paths) == 0 {
+			return fmt.Errorf("adhoc partial %q matched no files", partial)
+		}
+		for _, path := range paths {
+			destination, err := copyEmbedded(path, "partials")
+			if err != nil {
+				return err
+			}
+			partials = append(partials, destination)
 		}
 	}
 
@@ -202,7 +247,7 @@ func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
 		"Name":         name,
 		"Outdir":       aopts.Outdir,
 		"Package":      pkg,
-		"Partials":     aopts.Partial,
+		"Partials":     partials,
 		"Templates":    tfiles,
 	}
 
@@ -257,6 +302,10 @@ func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
 		if err != nil {
 			return err
 		}
+		err = render(name, asModuleEmbedTemplate)
+		if err != nil {
+			return err
+		}
 	} else {
 		err = render(name+".cue", asModuleTopTemplate)
 		if err != nil {
@@ -266,13 +315,34 @@ func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
 		if err != nil {
 			return err
 		}
+		err = render("gen/embed.cue", asModuleEmbedTemplate)
+		if err != nil {
+			return err
+		}
 		err = render("cue.mod/module.cue", cuemodFileTemplate)
 		if err != nil {
 			return err
 		}
 
-		// fetch deps
-		cmd := exec.Command("veg", "mod", "tidy")
+		for destination, source := range copies {
+			bs, err := os.ReadFile(source)
+			if err != nil {
+				return fmt.Errorf("while reading adhoc scaffold input %q: %w", source, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(destination, bs, 0644); err != nil {
+				return err
+			}
+		}
+
+		// fetch deps with the currently running executable
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd := exec.Command(executable, "mod", "tidy")
 		out, err := cmd.CombinedOutput()
 		fmt.Println(string(out))
 		if err != nil {
@@ -372,12 +442,17 @@ Generator: gen.Generator & {
 		...
 	}
 
-	// Templates and partials are provided via CUE @embed:
-	// @extern(embed)
-	// _templates: _ @embed(glob="templates/*",type=text)
-	// EmbeddedTemplates: {for k, v in _templates {(k): {Content: v}}}
-	EmbeddedTemplates: {}
-	EmbeddedPartials: {}
+	// Templates and partials are copied into this module and loaded with CUE @embed.
+	{{ if .Templates }}EmbeddedTemplates: {
+		{{ range .Templates }}"{{ . }}": {Content: _templates["{{ . }}"]}
+		{{ end }}
+	}{{ else }}EmbeddedTemplates: {}
+	{{ end }}
+	{{ if .Partials }}EmbeddedPartials: {
+		{{ range .Partials }}"{{ . }}": {Content: _partials["{{ . }}"]}
+		{{ end }}
+	}{{ else }}EmbeddedPartials: {}
+	{{ end }}
 	EmbeddedStatics: {}
 
 	// The final list of files for veg to generate
@@ -410,6 +485,13 @@ Generator: gen.Generator & {
 	// so your users can build on this
 	...
 }
+`
+
+const asModuleEmbedTemplate = `@extern(embed)
+package gen
+
+_templates: _ @embed(glob="templates/*",type=text)
+_partials:  _ @embed(glob="partials/*",type=text)
 `
 
 const initMsg = `To run the '{{.Name}}' generator...
