@@ -1,12 +1,18 @@
+@extern(embed)
 package gen
 
 import (
 	"list"
+	"strings"
 
 	veg "github.com/verdverm/veg/schemas/gen"
 
 	"github.com/verdverm/veg/catalogs/gen/cli/schema"
 )
+
+_templates: _ @embed(glob="templates/*",type=text)
+_partials:  _ @embed(glob="partials/*",type=text)
+
 
 Generator: veg.Generator & {
 	Cli:     schema.Cli
@@ -25,7 +31,19 @@ Generator: veg.Generator & {
 
 	basedir: "cmd/\(In.CLI.cliName)"
 
-	// Templates and partials are embedded via CUE @embed in embedded.cue.
+	// trim dir prefixes to simplify names below
+	EmbeddedTemplates: {
+		for path, content in _templates {
+			let p = strings.TrimPrefix(path, "templates/")
+			(p): { Content: content }
+		}
+	}
+	EmbeddedPartials: {
+		for path, content in _partials {
+			let p = strings.TrimPrefix(path, "partials/")
+			(p): { Content: content }
+		}
+	}
 	EmbeddedStatics: {}
 
 	// Combine everything together and output files that might need to be generated
