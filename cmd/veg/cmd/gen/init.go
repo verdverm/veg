@@ -6,19 +6,16 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/verdverm/veg/cmd/veg/flags"
+	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
 
-	"github.com/verdverm/veg/pkg/gen/cmd"
+	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
 var initLong = `initialize a new generator`
 
 func InitRun(module string) (err error) {
 
-	// you can safely comment this print out
-	// fmt.Println("not implemented")
-
-	err = cmd.InitModule(module, flags.RootPflags, flags.GenFlags)
+	err = gencmd.InitModule(module, flags.RootPflags, flags.GenFlags)
 
 	return err
 }
@@ -32,7 +29,6 @@ var InitCmd = &cobra.Command{
 	Long: initLong,
 
 	Run: func(cmd *cobra.Command, args []string) {
-
 
 		var err error
 
@@ -71,7 +67,6 @@ func init() {
 
 	help := func(cmd *cobra.Command, args []string) {
 
-
 		if extra(cmd) {
 			return
 		}
@@ -94,3 +89,4 @@ func init() {
 	InitCmd.SetUsageFunc(tusage)
 
 }
+

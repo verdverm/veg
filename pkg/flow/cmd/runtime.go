@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
-	"github.com/verdverm/veg/pkg/flow/flow"
 	"github.com/verdverm/veg/pkg/cuetils"
 	"github.com/verdverm/veg/pkg/runtime"
 )
@@ -15,12 +14,12 @@ type Runtime struct {
 	*runtime.Runtime
 
 	// Setup options
-	FlowFlags     flags.FlowPflagpole
+	FlowFlags flags.FlowPflagpole
 }
 
-func NewFlowRuntime(RT *runtime.Runtime, cflags flags.FlowPflagpole) (*Runtime) {
+func NewFlowRuntime(RT *runtime.Runtime, cflags flags.FlowPflagpole) *Runtime {
 	return &Runtime{
-		Runtime:  RT,
+		Runtime:   RT,
 		FlowFlags: cflags,
 	}
 
@@ -66,10 +65,10 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, cflags flags.FlowPfl
 		return R, cuetils.ExpandCueError(R.Value.Validate())
 	}
 
-	err = R.EnrichFlows(cflags.Flow, NoOp)
-	if err != nil {
+	if err = R.Enrich(); err != nil {
 		return R, cuetils.ExpandCueError(err)
 	}
+	R.Workflows = runtime.FilterNames(R.Workflows, cflags.Flow)
 
 	// log cue dirs
 	if R.Flags.Verbosity > 1 {
@@ -79,12 +78,5 @@ func prepRuntime(args []string, rflags flags.RootPflagpole, cflags flags.FlowPfl
 		return R, fmt.Errorf("no workflows found")
 	}
 
-
 	return R, nil
 }
-
-func NoOp(R *runtime.Runtime, flow *flow.Flow) error {
-
-	return nil
-}
-

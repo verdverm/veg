@@ -24,8 +24,8 @@ import (
 
 	"github.com/verdverm/veg/pkg/config"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/veg"
 	"github.com/verdverm/veg/pkg/singletons"
+	"github.com/verdverm/veg/pkg/veg"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
@@ -204,7 +204,7 @@ func (R *Runtime) prepPlacedUserfiles() error {
 		if strings.Contains(filePath, "%") {
 			parts := strings.Split(filePath, "%")
 			if len(parts) != 2 {
-				return fmt.Errorf("-U/--user-files only supports one % to trim prefix")
+				return fmt.Errorf("-U/--user-files only supports one %% to trim prefix")
 			}
 			trimPath = parts[0]
 			if !strings.HasSuffix(trimPath, "/") {
@@ -299,7 +299,7 @@ func (R *Runtime) load() (err error) {
 	//
 
 	if l := len(R.BuildInstances); l == 0 {
-		return fmt.Errorf("expected at least one build instance, got none", l)
+		return fmt.Errorf("expected at least one build instance, got %d", l)
 	} else if l >= 2 {
 		// this looks to always be empty when it is created, so we just ignore it
 		// fmt.Printf("warning, go more than one instance: %#v %#v\n", R.BuildInstances[0], R.BuildInstances[1])
@@ -318,22 +318,6 @@ func (R *Runtime) load() (err error) {
 	err = R.prepOrphanedFiles(bi)
 	if err != nil {
 		return err
-	}
-
-	// map dependencies module names to their cache dir
-	R.DepMapping[strings.Split(bi.Module, "@")[0]] = R.CueModuleRoot
-	deps := bi.Dependencies()
-	for _, dep := range deps {
-		p1 := strings.Split(dep.Dir, "@")
-		if len(p1) > 1 {
-			// only care about external imports really
-			a, b := p1[0], p1[1]
-			c := strings.Split(b, "/")[0]
-			d := fmt.Sprintf("%s@%s", a, c)
-
-			p := strings.Split(dep.Module, "@")[0]
-			R.DepMapping[p] = d
-		}
 	}
 
 	// Build the Instance

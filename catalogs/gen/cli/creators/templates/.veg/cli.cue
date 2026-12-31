@@ -10,7 +10,6 @@ import (
 	Name: "{{ .name }}"
 	Outdir: "./"
 	Cli: cli
-	WatchGlobs: ["./*.cue"]
 }
 
 cli: schema.Cli & {

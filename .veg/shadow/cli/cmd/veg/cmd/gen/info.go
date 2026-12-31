@@ -6,6 +6,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	gencmd "github.com/verdverm/veg/pkg/gen/cmd"
+
 	"github.com/verdverm/veg/cmd/veg/flags"
 )
 
@@ -19,8 +21,7 @@ func init() {
 
 func InfoRun(args []string) (err error) {
 
-	// you can safely comment this print out
-	fmt.Println("not implemented")
+	err = gencmd.Info(args, flags.RootPflags, flags.GenFlags, flags.Gen__InfoFlags)
 
 	return err
 }

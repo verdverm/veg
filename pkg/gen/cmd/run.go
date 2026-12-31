@@ -8,9 +8,9 @@ import (
 	"cuelang.org/go/cue"
 
 	flowcontext "github.com/verdverm/veg/pkg/flow/context"
+	"github.com/verdverm/veg/pkg/flow/flow"
 	"github.com/verdverm/veg/pkg/flow/middleware"
 	"github.com/verdverm/veg/pkg/flow/tasks"
-	"github.com/verdverm/veg/pkg/flow/flow"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
 	hfmt "github.com/verdverm/veg/pkg/fmt"
@@ -46,11 +46,6 @@ func run(args []string, rflags flags.RootPflagpole, gflags flags.GenFlagpole) er
 	R, err := prepRuntime(args, rflags, gflags)
 	if err != nil {
 		return err
-	}
-
-	// we need generators loaded at this point
-	if R.GenFlags.AsModule != "" {
-		return R.adhocAsModule()
 	}
 
 	// run pre-exec here
@@ -104,4 +99,3 @@ func run(args []string, rflags flags.RootPflagpole, gflags flags.GenFlagpole) er
 
 	return R.runGen()
 }
-

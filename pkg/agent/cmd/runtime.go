@@ -1,12 +1,10 @@
 package cmd
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -17,9 +15,7 @@ import (
 	"github.com/verdverm/veg/cmd/veg/flags"
 	"github.com/verdverm/veg/pkg/agent"
 	aruntime "github.com/verdverm/veg/pkg/agent/runtime"
-	"github.com/verdverm/veg/pkg/agent/runtime/handlers/ws"
 	"github.com/verdverm/veg/pkg/cuetils"
-	"github.com/verdverm/veg/pkg/env/incept"
 	"github.com/verdverm/veg/pkg/runtime"
 )
 
@@ -30,38 +26,12 @@ type agentFilter func(*agent.Agentic) bool
 // (chat) can ignore it and use the agent runtime directly.
 var ErrNoMatches = errors.New("no matches found for given args and flags")
 
-func prepRuntime(args []string, rflags flags.RootPflagpole) (*runtime.Runtime, *aruntime.Runtime, error) {
-
-	// create our core runtime
-	r, err := runtime.New(args, rflags)
+func prepRuntime(args []string, rflags flags.RootPflagpole, needs runtime.Needs) (*runtime.Runtime, *aruntime.Runtime, error) {
+	R, err := runtime.NewWithNeeds(args, rflags, needs)
 	if err != nil {
-		return nil, nil, err
+		return R, nil, err
 	}
-
-	err = r.Load()
-	if err != nil {
-		return nil, nil, cuetils.ExpandCueError(err)
-	}
-
-	err = r.InitServices()
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to init services: %v", err)
-	}
-
-	err = r.EnrichAgentic(nil, AgenticEnricher)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	ar, err := aruntime.NewRuntime(r)
-	if err != nil {
-		return nil, nil, fmt.Errorf("failed to create agent runtime: %v", err)
-	}
-
-	ar.BackfillAgentic()
-
-	ws.SetupHandlers(r, ar)
-	return r, ar, nil
+	return R, R.Agent(), nil
 }
 
 func AgenticEnricher(R *runtime.Runtime, e *agent.Agentic) error {
@@ -73,6 +43,7 @@ func commonStart(
 	args []string,
 	rflags flags.RootPflagpole,
 	aflags flags.AgentPflagpole,
+	needAgent bool,
 	filters ...agentFilter,
 ) (
 	R *runtime.Runtime,
@@ -82,8 +53,8 @@ func commonStart(
 ) {
 	args, cueargs := cuetils.PercentSplitArgs(args)
 
-	// check the runtime first before starting dagger
-	R, AR, err = prepRuntime(cueargs, rflags)
+	needs := runtime.Needs{Database: !needAgent, Agent: needAgent, Dagger: needAgent}
+	R, AR, err = prepRuntime(cueargs, rflags, needs)
 	if err != nil {
 		return R, AR, nil, err
 	}
@@ -213,31 +184,6 @@ func commonStart(
 	}
 
 	return R, AR, matches, err
-}
-
-func daggerInceptFlags(rflags flags.RootPflagpole, eflags flags.EnvPflagpole) (bool, error) {
-	return daggerInceptOpts(&incept.InceptOptions{
-		Verbose:     rflags.Verbosity,
-		Progress:    eflags.Renderer,
-		Interactive: eflags.OnFailure,
-		NoExit:      eflags.NoExit,
-		Stdout:      os.Stdout,
-		Stderr:      os.Stderr,
-		Stdin:       os.Stdin,
-	})
-}
-
-func daggerInceptOpts(opts *incept.InceptOptions) (bool, error) {
-	dst := os.Getenv("DAGGER_SESSION_TOKEN")
-	if dst == "" {
-		err := incept.Incept(context.Background(), os.Args, opts)
-		if err != nil {
-			return true, err
-		}
-
-		return true, nil
-	}
-	return false, nil
 }
 
 func extractMeta(a *agent.Agentic) (aname, akind, mname string) {

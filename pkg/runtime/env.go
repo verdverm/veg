@@ -1,47 +1,25 @@
 package runtime
 
 import (
-	"fmt"
 	"time"
 
+	"github.com/verdverm/veg/pkg/enrich"
 	"github.com/verdverm/veg/pkg/env"
 )
 
 type EnvEnricher func(*Runtime, *env.Env) error
 
-func (R *Runtime) EnrichEnv(envs []string, enrich EnvEnricher) error {
+func (R *Runtime) EnrichEnv(envs []string, fn EnvEnricher) error {
 	start := time.Now()
 	defer func() {
-		end := time.Now()
-		R.Stats.Add("enrich/env", end.Sub(start))
+		R.Stats.Add("enrich/env", time.Since(start))
 	}()
 
-	if R.Flags.Verbosity > 1 {
-		fmt.Println("Runtime.Env: ", envs)
-		for _, node := range R.Nodes {
-			node.Print()
-		}
-	}
-
-	// Find only the datamodel nodes
-	// TODO, dedup any references
-	cs := []*env.Env{}
-	for _, node := range R.Nodes {
-		// check for DM root
-		if node.Veg.Env.Root {
-
-			cs = append(cs, &env.Env{Node: node})
-		}
-	}
-
-	R.Envs = cs
-
+	R.Envs = enrich.Envs(R.Nodes)
 	for _, c := range R.Envs {
-		err := enrich(R, c)
-		if err != nil {
+		if err := fn(R, c); err != nil {
 			return err
 		}
 	}
-
 	return nil
 }

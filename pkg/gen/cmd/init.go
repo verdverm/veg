@@ -5,15 +5,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"cuelang.org/go/cue"
 
 	"github.com/verdverm/veg/cmd/veg/flags"
-	"github.com/verdverm/veg/pkg/verinfo"
 	hfmt "github.com/verdverm/veg/pkg/fmt"
+	"github.com/verdverm/veg/pkg/runtime"
 	"github.com/verdverm/veg/pkg/templates"
+	"github.com/verdverm/veg/pkg/verinfo"
 	"github.com/verdverm/veg/pkg/yagu"
 )
 
@@ -94,9 +94,13 @@ func InitModule(name string, rootflags flags.RootPflagpole, cmdflags flags.GenFl
 	if err != nil {
 		return err
 	}
-	// todo, fetch deps
-	msg, err := yagu.Shell("veg mod tidy", "")
-	fmt.Println(msg)
+	// fetch deps with the currently running executable
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	out, err := exec.Command(executable, "mod", "tidy").CombinedOutput()
+	fmt.Println(string(out))
 	if err != nil {
 		return err
 	}
@@ -117,8 +121,8 @@ func InitModule(name string, rootflags flags.RootPflagpole, cmdflags flags.GenFl
 	return nil
 }
 
-func (R *Runtime) adhocAsModule() error {
-	name := R.GenFlags.AsModule
+func adhocAsModule(R *runtime.Runtime, aopts AdhocOptions) error {
+	name := aopts.AsModule
 	module := "veg.io"
 	if strings.Contains(name, "/") {
 		i := strings.LastIndex(name, "/")
@@ -135,16 +139,55 @@ func (R *Runtime) adhocAsModule() error {
 	// parse template flags
 	tcfgs := []AdhocTemplateConfig{}
 	tfiles := make([]string, 0)
-	for _, tf := range R.GenFlags.Template {
+	copies := map[string]string{}
+	copyEmbedded := func(source, dir string) (string, error) {
+		basename := filepath.Base(source)
+		destination := filepath.Join(dir, basename)
+		if previous, ok := copies[destination]; ok && previous != source {
+			return "", fmt.Errorf("cannot scaffold both %q and %q as %q", previous, source, destination)
+		}
+		copies[destination] = source
+		return destination, nil
+	}
+	for _, tf := range aopts.Template {
 		cfg, err := ParseTemplateFlag(tf)
 		if err != nil {
 			return err
 		}
-		tcfgs = append(tcfgs, cfg)
-		tfiles = append(tfiles, cfg.Filepath)
-
-		if R.Flags.Verbosity > 0 {
-			fmt.Printf("%#v\n", cfg)
+		paths := []string{cfg.Filepath}
+		if strings.Contains(cfg.Filepath, "*") {
+			paths, err = yagu.FilepathsFromGlobs(paths)
+			if err != nil {
+				return err
+			}
+		}
+		for _, path := range paths {
+			mapped := cfg
+			if path != "" {
+				mapped.Filepath, err = copyEmbedded(path, "templates")
+				if err != nil {
+					return err
+				}
+				tfiles = append(tfiles, mapped.Filepath)
+			}
+			tcfgs = append(tcfgs, mapped)
+		}
+	}
+	partials := []string{}
+	for _, partial := range aopts.Partial {
+		paths, err := yagu.FilepathsFromGlobs([]string{partial})
+		if err != nil {
+			return err
+		}
+		if len(paths) == 0 {
+			return fmt.Errorf("adhoc partial %q matched no files", partial)
+		}
+		for _, path := range paths {
+			destination, err := copyEmbedded(path, "partials")
+			if err != nil {
+				return err
+			}
+			partials = append(partials, destination)
 		}
 	}
 
@@ -187,18 +230,6 @@ func (R *Runtime) adhocAsModule() error {
 		}
 	}
 
-	// get generator names that were loaded by -G
-	gens := []string{}
-	for _, G := range R.Generators {
-		label := G.Veg.Label
-		if label == "AdhocGen" {
-			// this is probably no longer the case
-			continue
-		}
-		gens = append(gens, label)
-	}
-	sort.Strings(gens)
-
 	ver := verinfo.VegVersion
 	if !strings.HasPrefix(ver, "v") {
 		ver = "v" + ver
@@ -206,21 +237,18 @@ func (R *Runtime) adhocAsModule() error {
 
 	// construct template input data
 	data := map[string]interface{}{
-		"Configs":     tcfgs,
-		"CueVer":      verinfo.CueVersion,
-		"Diff3":       R.GenFlags.Diff3,
-		"Entrypoints": R.Entrypoints,
-		"Generators":  gens,
-		"VegVer":      ver,
-		"Inputs":      ins,
-		"Module":      module,
-		"Name":        name,
-		"Outdir":      R.GenFlags.Outdir,
-		"Package":     pkg,
-		"Partials":    R.GenFlags.Partial,
-		"Templates":   tfiles,
-		"WatchFast":   R.GenFlags.WatchFast,
-		"WatchFull":   R.GenFlags.WatchFull,
+		"Configs":      tcfgs,
+		"CueVer":       verinfo.CueVersion,
+		"Entrypoints":  R.Entrypoints,
+		"VegSchemaVer": verinfo.VegSchemaVersion,
+		"VegVer":       ver,
+		"Inputs":       ins,
+		"Module":       module,
+		"Name":         name,
+		"Outdir":       aopts.Outdir,
+		"Package":      pkg,
+		"Partials":     partials,
+		"Templates":    tfiles,
 	}
 
 	// local helper to render and write embedded templates
@@ -274,6 +302,10 @@ func (R *Runtime) adhocAsModule() error {
 		if err != nil {
 			return err
 		}
+		err = render(name, asModuleEmbedTemplate)
+		if err != nil {
+			return err
+		}
 	} else {
 		err = render(name+".cue", asModuleTopTemplate)
 		if err != nil {
@@ -283,13 +315,34 @@ func (R *Runtime) adhocAsModule() error {
 		if err != nil {
 			return err
 		}
+		err = render("gen/embed.cue", asModuleEmbedTemplate)
+		if err != nil {
+			return err
+		}
 		err = render("cue.mod/module.cue", cuemodFileTemplate)
 		if err != nil {
 			return err
 		}
 
-		// fetch deps
-		cmd := exec.Command("veg", "mod", "tidy")
+		for destination, source := range copies {
+			bs, err := os.ReadFile(source)
+			if err != nil {
+				return fmt.Errorf("while reading adhoc scaffold input %q: %w", source, err)
+			}
+			if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+				return err
+			}
+			if err := os.WriteFile(destination, bs, 0644); err != nil {
+				return err
+			}
+		}
+
+		// fetch deps with the currently running executable
+		executable, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		cmd := exec.Command(executable, "mod", "tidy")
 		out, err := cmd.CombinedOutput()
 		fmt.Println(string(out))
 		if err != nil {
@@ -332,24 +385,9 @@ import (
 	{{- end }}
 
 	// other settings
-	Diff3: {{ .Diff3 }}
 	{{ if .Outdir }}
 	Outdir: "{{ .Outdir }}"
 	{{ end }}
-	
-	{{ if .WatchFull }}
-	// File globs to watch and trigger regen when changed
-	// Normally, a user would set this to their designs / datamodel
-	WatchFull: [ {{ range .WatchFull }}"{{.}}", {{ end }} ]
-	{{ end }}
-	{{ if .WatchFast }}
-	// This is really only useful for module authors
-	WatchFast:  [ {{ range .WatchFast  }}"{{.}}", {{ end }} ]
-	{{ end }}
-
-	// required by examples inside the same module
-	// your users do not set or see this field
-	ModuleName: ""
 }
 `
 
@@ -357,7 +395,7 @@ const asModuleGenTemplate = `
 package gen
 
 import (
-	"github.com/verdverm/veg/schema/gen"
+	"github.com/verdverm/veg/schemas/gen"
 )
 
 // This is your reusable generator module
@@ -404,35 +442,18 @@ Generator: gen.Generator & {
 		...
 	}
 
-	// required for veg CUE modules to work
-	// your users do not set or see this field
-	ModuleName: string | *"{{ .Module }}/{{ .Name }}"
-
-	{{ if .Templates -}}
-	// Templates: [gen.#Templates & {Globs: ["./templates/**/*"], TrimPrefix: "./templates/"}]
-	Templates: [ { Globs: [ {{ range .Templates }}"{{.}}", {{ end }} ] } ]
-	{{ else }}
-	// Templates: [gen.#Templates & {Globs: ["./templates/**/*"], TrimPrefix: "./templates/"}]
-	Templates: []
+	// Templates and partials are copied into this module and loaded with CUE @embed.
+	{{ if .Templates }}EmbeddedTemplates: {
+		{{ range .Templates }}"{{ . }}": {Content: _templates["{{ . }}"]}
+		{{ end }}
+	}{{ else }}EmbeddedTemplates: {}
 	{{ end }}
-	{{ if .Partials -}}
-	// Partials: [gen.#Templates & {Globs: ["./partials/**/*"], TrimPrefix: "./partials/"}]
-	Partials:  [ { Globs: [ {{ range .Partials  }}"{{.}}", {{ end }} ] } ]
-	{{ else }}
-	// Partials: [gen.#Templates & {Globs: ["./partials/**/*"], TrimPrefix: "./partials/"}]
-	Partials: []
+	{{ if .Partials }}EmbeddedPartials: {
+		{{ range .Partials }}"{{ . }}": {Content: _partials["{{ . }}"]}
+		{{ end }}
+	}{{ else }}EmbeddedPartials: {}
 	{{ end }}
-	Statics: []
-
-	{{ if .Generators -}}
-	// these should be in the same CUE package
-	// or you may have to manually import as needed
-	Generators: {
-		{{ range .Generators -}}
-		"{{.}}": {{.}},
-		{{- end }}
-	}
-	{{ end }}
+	EmbeddedStatics: {}
 
 	// The final list of files for veg to generate
 	Out: [...gen.#File] & [
@@ -443,22 +464,34 @@ Generator: gen.Generator & {
 
 	// These are the -T mappings
 	{{ range $i, $cfg := .Configs -}}
-	t_{{ $i }}: {{ if not .Repeated }}{
-		{{ if .Cuepath }}In: In.{{.Cuepath}}{{ end }}
-		{{ if .Schema  }}In: {{.Schema}}{{end}}
-		TemplatePath: "{{ .Filepath }}"
-		Filepath:     "{{ .Outpath }}"
-	}{{ else }}[ for _,el in In.{{.Cuepath}} {
-		{{ if .Cuepath }}In: el{{ end }}
-		{{ if .Schema  }}In: {{.Schema}}{{end}}
-		TemplatePath: "{{ .Filepath }}"
-		Filepath:     "{{ .Outpath }}"
-	}]{{ end }}
+	{{ if $cfg.Repeated }}	t_{{ $i }}: [ for _, el in In.{{ $cfg.Cuepath }} {
+		{{ if $cfg.DataFormat }}Val: el
+		DatafileFormat: "{{ $cfg.DataFormat }}"
+		{{ else }}In: el
+		TemplatePath: "{{ $cfg.Filepath }}"
+		{{ end }}Filepath: "{{ $cfg.Outpath }}"
+	}]
+	{{ else }}	t_{{ $i }}: {
+		{{ if $cfg.DataFormat }}Val: {{ if $cfg.Cuepath }}In.{{ $cfg.Cuepath }}{{ else }}In{{ end }}
+		DatafileFormat: "{{ $cfg.DataFormat }}"
+		{{ else }}{{ if $cfg.Cuepath }}In: In.{{ $cfg.Cuepath }}{{ end }}
+		{{ if $cfg.Schema }}In: {{ $cfg.Schema }}{{ end }}
+		TemplatePath: "{{ $cfg.Filepath }}"
+		{{ end }}Filepath: "{{ $cfg.Outpath }}"
+	}
+	{{ end }}
 	{{ end }}
 
 	// so your users can build on this
 	...
 }
+`
+
+const asModuleEmbedTemplate = `@extern(embed)
+package gen
+
+_templates: _ @embed(glob="templates/*",type=text)
+_partials:  _ @embed(glob="partials/*",type=text)
 `
 
 const initMsg = `To run the '{{.Name}}' generator...
@@ -479,16 +512,6 @@ import (
 	// inputs to the generator
 	Data: { ... }
 	Outdir: "./out/"
-	
-	// File globs to watch and trigger regen when changed
-	// Normally, a user would set this to their designs / datamodel
-	WatchFull: [...string]
-	// This is helpful when authoring generator modules
-	WatchFast:  [...string]
-
-	// required by examples inside the same module
-	// your users do not set or see this field
-	ModuleName: ""
 }
 `
 
@@ -496,7 +519,7 @@ const newModuleGenTemplate = `
 package gen
 
 import (
-	"github.com/verdverm/veg/schema/gen"
+	"github.com/verdverm/veg/schemas/gen"
 )
 
 // This is your reusable generator module
@@ -524,11 +547,10 @@ Generator: gen.Generator & {
 		...
 	}
 
-	// required for veg CUE modules to work
-	// your users do not set or see this field
-	ModuleName: string | *"{{ .Module }}/{{ .Name }}"
-
-	// The final list of files for veg to generate
+	// Templates and partials are provided via CUE @embed into EmbeddedTemplates/EmbeddedPartials
+	EmbeddedTemplates: {}
+	EmbeddedPartials: {}
+	EmbeddedStatics: {}
 	// fill this with file values
 	Out: [...gen.#File] & [
 	]

@@ -93,7 +93,7 @@ func (F *File) MergeIn(other map[string]any) {
 	}
 }
 
-func (F *File) Render(outdir string, UseDiff3, NoFmt bool) error {
+func (F *File) Render(outdir string, UseDiff3 bool) error {
 	// fmt.Println("F.Render:", F.Filepath, UseDiff3)
 
 	if F.Filepath == "" {
@@ -114,7 +114,7 @@ func (F *File) Render(outdir string, UseDiff3, NoFmt bool) error {
 	} else if F.StaticFile {
 
 	} else {
-		err = F.RenderTemplate(NoFmt)
+		err = F.RenderTemplate()
 		if err != nil {
 			F.FileStats.IsErr = 1
 			F.Errors = append(F.Errors, err)
@@ -303,16 +303,12 @@ func (F *File) RenderData() (err error) {
 	return nil
 }
 
-func (F *File) RenderTemplate(nofmt bool) (err error) {
+func (F *File) RenderTemplate() (err error) {
 
 	F.RenderContent, err = F.TemplateInstance.Render(F.In)
 	if err != nil {
 		F.Errors = append(F.Errors, err)
 		return err
-	}
-
-	if nofmt {
-		return
 	}
 
 	err = F.FormatRendered()

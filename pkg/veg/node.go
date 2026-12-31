@@ -14,17 +14,21 @@ type Node[T any] struct {
 	T *T
 
 	// heirarchy of tracked values
-	Parent   *Node[T]
+	Parent *Node[T]
 	// we (this node) are in between
 	Children []*Node[T]
 
 	// cue paths to get up/down hierarchy
 }
 
+func (n *Node[T]) VegName() string {
+	return n.Veg.Metadata.Name
+}
+
 func New[T any](label string, val cue.Value, curr *T, parent *Node[T]) *Node[T] {
 	n := &Node[T]{
 		Veg: Veg{
-			Path: val.Path().String(),
+			Path:  val.Path().String(),
 			Label: label,
 		},
 		Value:    val,
@@ -36,10 +40,10 @@ func New[T any](label string, val cue.Value, curr *T, parent *Node[T]) *Node[T] 
 	return n
 }
 
-func Upgrade[S, T any](src *Node[S], upgrade func(*Node[T]) (*T), parent *Node[T]) *Node[T] {
+func Upgrade[S, T any](src *Node[S], upgrade func(*Node[T]) *T, parent *Node[T]) *Node[T] {
 	n := &Node[T]{
 		Veg:      src.Veg,
-		Value:     src.Value,
+		Value:    src.Value,
 		Parent:   parent,
 		Children: make([]*Node[T], 0, len(src.Children)),
 	}
