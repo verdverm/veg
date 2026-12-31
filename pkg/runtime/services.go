@@ -120,23 +120,10 @@ func (R *Runtime) AgentConfig() *agentconfig.Config {
 
 // Enrich performs one eager, unfiltered enrichment pass across all features.
 func (R *Runtime) Enrich() error {
-	rootModule := ""
-	if len(R.BuildInstances) > 0 {
-		rootModule = R.BuildInstances[0].Module
-	}
 	res, err := enrich.All(R.Nodes, enrich.Options{
-		Cwd:            R.WorkingDir,
-		RootModuleName: rootModule,
-		Value:          R.Value,
-		Gen: enrich.GenOptions{
-			Verbosity:      R.Flags.Verbosity,
-			RootModuleName: rootModule,
-			CueModuleRoot:  R.CueModuleRoot,
-			CueExtractDir:  R.CueExtractDir,
-			WorkingDir:     R.WorkingDir,
-			CwdToRoot:      R.CwdToRoot,
-			DepMapping:     R.DepMapping,
-		},
+		Cwd:       R.WorkingDir,
+		Verbosity: R.Flags.Verbosity,
+		Value:     R.Value,
 	})
 	if err != nil {
 		return err

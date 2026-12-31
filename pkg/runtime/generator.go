@@ -15,11 +15,10 @@ func (R *Runtime) EnrichGenerators(generators []string, fn GeneratorEnricher) er
 		R.Stats.Add("enrich/gen", time.Since(start))
 	}()
 
-	var rootModule string
-	if len(R.BuildInstances) > 0 {
-		rootModule = R.BuildInstances[0].Module
+	gs := enrich.Generators(R.Nodes)
+	for _, g := range gs {
+		g.Verbosity = R.Flags.Verbosity
 	}
-	gs := enrich.Generators(R.Nodes, rootModule)
 	R.Generators = FilterNames(gs, generators)
 
 	for _, G := range R.Generators {

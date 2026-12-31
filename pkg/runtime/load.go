@@ -320,22 +320,6 @@ func (R *Runtime) load() (err error) {
 		return err
 	}
 
-	// map dependencies module names to their cache dir
-	R.DepMapping[strings.Split(bi.Module, "@")[0]] = R.CueModuleRoot
-	deps := bi.Dependencies()
-	for _, dep := range deps {
-		p1 := strings.Split(dep.Dir, "@")
-		if len(p1) > 1 {
-			// only care about external imports really
-			a, b := p1[0], p1[1]
-			c := strings.Split(b, "/")[0]
-			d := fmt.Sprintf("%s@%s", a, c)
-
-			p := strings.Split(dep.Module, "@")[0]
-			R.DepMapping[p] = d
-		}
-	}
-
 	// Build the Instance
 	R.Value = R.CueContext.BuildInstance(bi)
 

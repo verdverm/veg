@@ -66,8 +66,6 @@ type Runtime struct {
 	// OutputDir     string  // where gen wants to write (tbd, other commands too)
 	OriginalWkdir string // when we need to cd and then output back to this directory (create related, but could expand)
 
-	DepMapping map[string]string // map of module paths to module names, used for loading modules
-
 	// CUE related fields
 	Entrypoints    []string
 	CueContext     *cue.Context
@@ -190,7 +188,6 @@ func New(entrypoints []string, rflags flags.RootPflagpole) (*Runtime, error) {
 		Entrypoints:     entrypoints,
 		origEntrypoints: entrypoints,
 		CueConfig:       cfg,
-		DepMapping:      make(map[string]string),
 		dataMappings:    make(map[string]string),
 		userFiles:       make(map[string]string),
 		modFiles:        make(map[string]string),
