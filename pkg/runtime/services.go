@@ -246,6 +246,10 @@ func (R *Runtime) InitAgent() error {
 		ar.Close()
 		return err
 	}
+	if err := ar.RecoverPrompts(R.Ctx); err != nil {
+		ar.Close()
+		return fmt.Errorf("while recovering interrupted prompts: %w", err)
+	}
 	ar.StartModelInfoFetch()
 	R.agentRT = ar
 	return nil

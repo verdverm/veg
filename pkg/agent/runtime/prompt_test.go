@@ -20,13 +20,13 @@ type stubSessionSvc struct {
 	session.Service
 }
 
-func TestFailureHaltsQueueDraining(t *testing.T) {
-	// First claim fails execution (unmarshal error on invalid payload);
-	// second batch must never be claimed or executed.
+func TestFailureRestartsPromptNotifiedDuringRun(t *testing.T) {
+	// The first claim fails execution (invalid payload). A notification that
+	// arrived during execution starts a fresh claim for the newly queued row.
 	q := &stubPromptQueue{
 		claims: [][]*vegsession.Prompt{
 			{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte("not-json")}},
-			{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte(`{"text":"second"}`)}},
+			{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte("not-json")}},
 		},
 	}
 	r := newPromptTestRuntime(q)
@@ -35,14 +35,30 @@ func TestFailureHaltsQueueDraining(t *testing.T) {
 
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	if q.claimN != 1 {
-		t.Fatalf("claimed %d batches, want 1 (queue did not halt on failure)", q.claimN)
+	if q.claimN != 2 {
+		t.Fatalf("claimed %d batches, want 2 (pending notification was lost)", q.claimN)
 	}
-	if len(q.failed) != 1 {
-		t.Fatalf("failed prompts = %d, want 1", len(q.failed))
+	if len(q.failed) != 2 {
+		t.Fatalf("failed prompts = %d, want 2", len(q.failed))
 	}
 	if s := r.sessions["s1"]; s.PromptRunning || s.PromptPending {
-		t.Fatalf("queue flags left set after failure: %+v", s)
+		t.Fatalf("queue flags left set after restarted drain: %+v", s)
+	}
+}
+
+func TestFailureWithoutPendingDoesNotRestart(t *testing.T) {
+	q := &stubPromptQueue{claims: [][]*vegsession.Prompt{
+		{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte("not-json")}},
+		{{AppName: "app", UserID: "u", SessionID: "s1", Payload: []byte(`{"text":"older"}`)}},
+	}}
+	r := newPromptTestRuntime(q)
+	r.sessions["s1"] = &common.Session{Sid: "s1", PromptRunning: true}
+	r.runPrompts(context.Background(), "s1")
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.claimN != 1 {
+		t.Fatalf("claimed %d batches, want 1 (older queued work was resumed)", q.claimN)
 	}
 }
 

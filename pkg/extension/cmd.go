@@ -55,7 +55,12 @@ func Run(args []string, rflags flags.RootPflagpole) error {
 		return err
 	}
 	if err := ar.SetupTokenizer(); err != nil {
+		ar.Close()
 		return err
+	}
+	if err := ar.RecoverPrompts(r.Ctx); err != nil {
+		ar.Close()
+		return fmt.Errorf("failed to recover interrupted prompts: %v", err)
 	}
 	ar.StartModelInfoFetch()
 

@@ -59,7 +59,7 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 			if ctx.Err() == nil {
 				r.publishPrompt(sessionID, PromptUpdate{Err: err})
 			}
-			r.haltSessionQueue(sessionID)
+			r.finishPrompts(sessionID, false)
 			return
 		}
 		if len(prompts) == 0 {
@@ -80,8 +80,8 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 			r.publishPrompt(sessionID, PromptUpdate{Prompt: prompt})
 		}
 		if err := r.executePrompt(ctx, prompts); err != nil {
-			// Failure (not user cancellation) halts queue draining so later
-			// queued rows stay queued and unexecuted.
+			// Failure (not user cancellation) stops the failed batch. Only new
+			// work notified during it is restarted, never older queued rows.
 			if ctx.Err() == nil {
 				r.haltSessionQueue(sessionID)
 				return
@@ -94,20 +94,26 @@ func (r *Runtime) runPrompts(ctx context.Context, sessionID string) {
 	}
 }
 
-// haltSessionQueue clears running/pending flags without re-spawning a drain.
+// haltSessionQueue stops a failed drain inline, restarting only prompts
+// notified while it was running. Older durable rows are not re-executed.
 func (r *Runtime) haltSessionQueue(sessionID string) {
 	r.sessionsMx.Lock()
-	if s := r.sessions[sessionID]; s != nil {
-		s.PromptRunning = false
+	s := r.sessions[sessionID]
+	pending := s != nil && s.PromptPending
+	if s != nil {
 		s.PromptPending = false
-		s.StopFunc = nil
 	}
 	r.sessionsMx.Unlock()
+	if pending {
+		r.runPrompts(r.Ctx, sessionID)
+		return
+	}
+	r.finishPrompts(sessionID, false)
 }
 
-// finishPrompts consumes PromptPending only when restartPending is true
-// (clean batch completion or intentional interruption), never on failure
-// or claim error.
+// finishPrompts clears the drain state and optionally restarts a pending
+// notification. restartPending is false on context cancellation, when no new
+// work should be scheduled; execution failures use haltSessionQueue instead.
 func (r *Runtime) finishPrompts(sessionID string, restartPending bool) {
 	r.sessionsMx.Lock()
 	pending := restartPending

@@ -32,7 +32,7 @@ The repository uses the CUE path directly: `.veg/agents.cue:4-10` imports `.veg/
 
 `TestDecodeAgenticsEmbeds` and `TestPrepareTemplatesLoadsAndCrossRegisters` test the stages separately, so both pass without covering their composition through `enrich.All`.
 
-### 3. Queue recovery and resume APIs have no production callers (High)
+### [FIXED] 3. Queue recovery and resume APIs have no production callers (High)
 
 `NewRuntime` deliberately performs no recovery or resume (`pkg/agent/runtime/runtime.go:86-89`), but no replacement startup path calls `RecoverPrompts` or `ResumeSessionQueue`. Repository-wide references to those methods are confined to their definitions and tests (`pkg/agent/runtime/prompt.go:182,198`).
 
@@ -43,7 +43,7 @@ Effects after restart:
 
 `TestNewRuntimeDoesNotRecoverOrResume` proves constructor behavior but does not prove that another layer supplies the required lifecycle.
 
-### 4. Failure handling strands prompts enqueued during a failed run (High)
+### [FIXED] 4. Failure handling strands prompts enqueued during a failed run (High)
 
 `NotifyPrompt` records arrivals during execution as `PromptPending` (`pkg/agent/runtime/prompt.go:35-48`). On execution failure, `runPrompts` calls `haltSessionQueue`, which clears both `PromptRunning` and `PromptPending` (`:82-86,98-104`).
 

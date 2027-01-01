@@ -168,6 +168,7 @@ func (m *listModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.root.clearSession()
 					sid := m.table.SelectedRow()[SESSION_LIST_ID_POS]
 					m.root.currSid = sid
+					m.root.resumeSessionQueue(sid)
 					cmd = tea.Batch(m.root.updateCurrName("chat"), m.root.chat.refresh())
 				}
 			}

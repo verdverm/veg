@@ -285,6 +285,7 @@ func (m *Model) Init() tea.Cmd {
 	if m.initialSid != "" {
 		m.currSid = m.initialSid
 		m.initialSid = ""
+		m.resumeSessionQueue(m.currSid)
 		loadCmd := m.requestSessionLoad(m.currSid)
 		cmds = append(cmds, loadCmd)
 		return tea.Batch(cmds...)
@@ -1017,6 +1018,12 @@ func (m *Model) setState(key string, val any) tea.Cmd {
 	}
 }
 
+func (m *Model) resumeSessionQueue(sid string) {
+	if m.AR != nil && m.AR.GetPromptQueue() != nil && sid != "" {
+		m.AR.ResumeSessionQueue(sid)
+	}
+}
+
 func (m *Model) setSession(session session.Session) error {
 	// Reloading the same session (after each send and each terminal event)
 	// must not blank the git line, so git-info state is only reset when the
@@ -1025,6 +1032,9 @@ func (m *Model) setSession(session session.Session) error {
 
 	m.session = session
 	m.currSid = session.ID()
+	if switched {
+		m.resumeSessionQueue(session.ID())
+	}
 	m.subscribeSession(session.ID())
 
 	state := maps.Collect(session.State().All())
