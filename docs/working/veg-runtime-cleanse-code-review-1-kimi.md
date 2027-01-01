@@ -10,7 +10,9 @@ The six runtime-cleanse working documents and six referenced session summaries w
 
 ## Findings
 
-### 1. `pkg/gen/cmd` tests do not compile (High)
+### [FIXED] 1. `pkg/gen/cmd` tests do not compile (High)
+
+<!-- dumb agent gave me a diff that removed it... -->
 
 `pkg/gen/cmd/init_test.go:82` calls `load.Instances`, but the import block at lines 3–13 does not import `cuelang.org/go/cue/load`.
 
