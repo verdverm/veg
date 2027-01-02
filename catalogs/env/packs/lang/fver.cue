@@ -78,3 +78,67 @@ lean: {
 		}
 	}
 }
+
+quint: {
+	#ver: string | *"0.35.0"
+	#ever: string | *"0.8.0"
+
+	#goos:   string | *flags.goos
+	#goarch: string | *flags.arch
+
+
+
+	defaultSteps: [
+		install.tools,
+	]
+
+	install: {
+		tools: [
+			env.Sh & {
+
+				_file: "quint-linux-\(#goarch)"
+
+				_src: "https://github.com/quint-co/quint/releases/download/v\(#ver)/\(_file)"
+
+				script: """
+					set -euo pipefail
+					cd /tmp
+					wget -q \(_src)
+					chmod +x \(_file)
+					mv \(_file) /usr/local/bin/quint
+					"""
+			},
+			env.Sh & {
+
+				_name: string
+				if #goarch == "arm64" {
+					_name: "quint_evaluator-aarch64-unknown-linux-gnu"
+				}
+				if #goarch == "amd64" {
+					_name: "quint_evaluator-X86_64-unknown-linux-gnu"
+				}
+				_file: "\(_name).tar.gz"
+
+				_src: "https://github.com/quint-co/quint/releases/download/evaluator%2Fv\(#ever)/\(_file)"
+
+				script: """
+					set -euo pipefail
+					cd /tmp
+					wget -q \(_src)
+					tar -xf \(_file)
+					mv quint_evaluator /usr/local/bin
+					"""
+			},
+		]
+	}
+
+	ctr: {
+
+		// base container with lean toolchain
+		base: env.#Container & {
+			@env(pack-lang-lean-ctr-base)
+			from:  bases.debian13.minimal
+			steps: [defaultSteps]
+		}
+	}
+}
